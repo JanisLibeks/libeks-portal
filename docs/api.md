@@ -29,7 +29,7 @@ All responses are JSON. Errors: `{ "error": "<code>" }` with status 401 (not aut
   "email": "janis@example.com",
   "isAdmin": true,
   "apps": [
-    { "id": "ha", "name": "MÄja", "description": "Home Assistant", "icon": "home", "path": "/apps/ha" }
+    { "id": "ha", "name": "Māja", "description": "Home Assistant", "icon": "home", "path": "/apps/ha" }
   ]
 }
 ```
