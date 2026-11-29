@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
-import { apiGet } from './client';
-import type { HaEntitiesResponse, Me } from './types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { optimisticEntity, replaceEntity } from '../apps/ha/controls';
+import { apiGet, apiPost } from './client';
+import type { HaActionRequest, HaActionResponse, HaEntitiesResponse, Me } from './types';
 
 export const useMe = () =>
   useQuery({
@@ -9,10 +10,50 @@ export const useMe = () =>
     staleTime: 5 * 60_000,
   });
 
+const ENTITIES_KEY = ['ha', 'entities'] as const;
+
 export const useHaEntities = () =>
   useQuery({
-    queryKey: ['ha', 'entities'],
+    queryKey: ENTITIES_KEY,
     queryFn: ({ signal }) => apiGet<HaEntitiesResponse>('/api/apps/ha/entities', signal),
     refetchInterval: 10_000,
     refetchIntervalInBackground: false,
   });
+
+/** How long after an action to re-read all states (HA needs a moment, e.g. for covers). */
+const REFRESH_AFTER_ACTION_MS = 1_500;
+
+/**
+ * Sends an action. The entities cache is updated optimistically (e.g. a light flips at once),
+ * rolled back on error, replaced with Home Assistant's answer on success, and re-read shortly after.
+ */
+export function useHaAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (req: HaActionRequest) => apiPost<HaActionResponse>('/api/apps/ha/actions', req),
+    onMutate: async (req) => {
+      await qc.cancelQueries({ queryKey: ENTITIES_KEY });
+      const previous = qc.getQueryData<HaEntitiesResponse>(ENTITIES_KEY);
+      if (previous) {
+        const current = previous.entities.find((e) => e.entityId === req.entityId);
+        if (current) {
+          qc.setQueryData<HaEntitiesResponse>(ENTITIES_KEY, {
+            entities: replaceEntity(previous.entities, optimisticEntity(current, req)),
+          });
+        }
+      }
+      return { previous };
+    },
+    onError: (_err, _req, ctx) => {
+      if (ctx?.previous) qc.setQueryData(ENTITIES_KEY, ctx.previous);
+    },
+    onSuccess: (res) => {
+      qc.setQueryData<HaEntitiesResponse>(ENTITIES_KEY, (old) =>
+        old ? { entities: replaceEntity(old.entities, res.entity) } : old,
+      );
+    },
+    onSettled: () => {
+      setTimeout(() => void qc.invalidateQueries({ queryKey: ENTITIES_KEY }), REFRESH_AFTER_ACTION_MS);
+    },
+  });
+}

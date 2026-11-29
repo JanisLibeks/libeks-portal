@@ -104,12 +104,66 @@ describe('buildUpstreamRequest', () => {
       req('/api/apps/ha/actions', {
         method: 'POST',
         body: JSON.stringify({ entityId: 'light.virtuve', action: 'toggle' }),
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', origin: 'https://libeks.eu' },
       }),
       env,
     )) as Request;
     expect(up.method).toBe('POST');
     expect(await up.json()).toEqual({ entityId: 'light.virtuve', action: 'toggle' });
+  });
+
+  describe('POST CSRF protection', () => {
+    const post = (headers: Record<string, string>, host = 'libeks.eu') =>
+      new Request(`https://${host}/api/apps/ha/actions`, {
+        method: 'POST',
+        body: '{"entityId":"light.virtuve","action":"toggle"}',
+        headers: { 'cf-access-jwt-assertion': 'user-jwt', ...headers },
+      });
+
+    it('rejects POST without Origin', async () => {
+      const res = (await buildUpstreamRequest(post({ 'content-type': 'application/json' }), env)) as Response;
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'forbidden' });
+    });
+
+    it('rejects POST from another site', async () => {
+      const res = (await buildUpstreamRequest(
+        post({ 'content-type': 'application/json', origin: 'https://evil.example' }),
+        env,
+      )) as Response;
+      expect(res.status).toBe(403);
+    });
+
+    it('rejects www origin on the apex host (origins must match exactly)', async () => {
+      const res = (await buildUpstreamRequest(
+        post({ 'content-type': 'application/json', origin: 'https://www.libeks.eu' }),
+        env,
+      )) as Response;
+      expect(res.status).toBe(403);
+    });
+
+    it('accepts each host with its own origin', async () => {
+      for (const host of ['libeks.eu', 'www.libeks.eu']) {
+        const up = await buildUpstreamRequest(
+          post({ 'content-type': 'application/json; charset=utf-8', origin: `https://${host}` }, host),
+          env,
+        );
+        expect(up).toBeInstanceOf(Request);
+      }
+    });
+
+    it('rejects non-JSON POST with 415', async () => {
+      for (const ct of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+        const res = (await buildUpstreamRequest(post({ 'content-type': ct, origin: 'https://libeks.eu' }), env)) as Response;
+        expect(res.status).toBe(415);
+        expect(await res.json()).toEqual({ error: 'unsupported_media_type' });
+      }
+    });
+
+    it('does not apply origin checks to GET', async () => {
+      const up = await buildUpstreamRequest(req('/api/me'), env);
+      expect(up).toBeInstanceOf(Request);
+    });
   });
 });
 

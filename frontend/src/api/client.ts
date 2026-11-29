@@ -33,6 +33,21 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
     credentials: 'same-origin',
     signal,
   });
+  return handle<T>(res);
+}
+
+export async function apiPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+    signal,
+  });
+  return handle<T>(res);
+}
+
+async function handle<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let code = 'error';
     try {

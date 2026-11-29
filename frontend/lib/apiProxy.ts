@@ -66,8 +66,19 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
   const assertion = userAssertion(request);
   if (!assertion) return json(401, { error: 'unauthorized' });
 
-  const origin = new URL(env.API_ORIGIN).origin;
   const incoming = new URL(request.url);
+
+  // CSRF protection for state-changing requests: only the portal's own pages may POST,
+  // and only JSON (a cross-site HTML form can't send application/json).
+  if (request.method === 'POST') {
+    if (request.headers.get('origin') !== incoming.origin) return json(403, { error: 'forbidden' });
+    const contentType = request.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().startsWith('application/json')) {
+      return json(415, { error: 'unsupported_media_type' });
+    }
+  }
+
+  const origin = new URL(env.API_ORIGIN).origin;
   if (!incoming.pathname.startsWith('/api/')) return json(404, { error: 'not_found' });
   const target = new URL(origin + incoming.pathname + incoming.search);
   if (target.origin !== origin) return json(400, { error: 'bad_request' });
