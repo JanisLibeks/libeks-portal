@@ -1,0 +1,32 @@
+name: Libeks Portal
+version: "0.1.0"
+slug: libeks_portal
+description: Backend for the libeks.eu portal (permissions + Home Assistant remote control)
+url: https://github.com/JanisLibeks/libeks-portal
+arch:
+  - aarch64
+startup: application
+boot: auto
+# Gives the add-on a built-in token for the Home Assistant API (no long-lived token needed)
+homeassistant_api: true
+# Stop the add-on during HA backups so the SQLite database is copied consistently
+backup: cold
+# Port is NOT published on the host: only other add-ons (Cloudflare Tunnel) can reach it.
+ports:
+  8099/tcp: null
+ports_description:
+  8099/tcp: Portal API - leave empty; only for local debugging
+options:
+  access_team_domain: ""
+  access_portal_aud: ""
+  access_api_aud: ""
+  admin_emails: []
+  ha_entities: []
+schema:
+  access_team_domain: str?
+  access_portal_aud: str?
+  access_api_aud: str?
+  admin_emails:
+    - email
+  ha_entities:
+    - str

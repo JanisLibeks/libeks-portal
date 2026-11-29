@@ -1,0 +1,38 @@
+import { Link, Outlet } from 'react-router';
+import { useMe } from '../api/queries';
+import { t } from '../i18n/lv';
+import { Icon } from './Icon';
+
+export function Layout() {
+  const me = useMe();
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      {/* Compact sticky top bar; extends under the status bar when installed as an app */}
+      <header className="pt-safe sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to="/" className="tap -ml-2 flex h-11 items-center gap-2 rounded-xl px-2 text-lg font-semibold tracking-tight">
+            <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent">
+              <Icon name="home" className="size-5" />
+            </span>
+            {t.brand}
+          </Link>
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            {me.data && <span className="hidden truncate text-muted sm:inline">{me.data.email}</span>}
+            <a
+              href="/cdn-cgi/access/logout"
+              aria-label={t.logout}
+              className="tap grid size-11 place-items-center rounded-xl text-muted active:bg-surface-2 sm:flex sm:h-9 sm:w-auto sm:gap-1.5 sm:border sm:border-line sm:px-3 sm:hover:border-accent sm:hover:text-text"
+            >
+              <Icon name="logout" className="size-5 sm:size-4" />
+              <span className="hidden sm:inline">{t.logout}</span>
+            </a>
+          </div>
+        </div>
+      </header>
+      <main className="pb-safe mx-auto w-full max-w-5xl flex-1 px-4 pt-5 sm:px-6">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

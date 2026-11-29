@@ -1,0 +1,107 @@
+import { DatabaseSync } from 'node:sqlite';
+
+const MIGRATIONS: string[] = [
+  `CREATE TABLE users (
+     email      TEXT PRIMARY KEY,
+     is_admin   INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+   );
+   CREATE TABLE app_permissions (
+     email TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,
+     app   TEXT NOT NULL,
+     role  TEXT NOT NULL DEFAULT 'user',
+     PRIMARY KEY (email, app)
+   );
+   CREATE TABLE audit_log (
+     id      INTEGER PRIMARY KEY,
+     ts      TEXT NOT NULL DEFAULT (datetime('now')),
+     email   TEXT NOT NULL,
+     app     TEXT NOT NULL,
+     action  TEXT NOT NULL,
+     target  TEXT,
+     result  TEXT NOT NULL,
+     ip      TEXT
+   );
+   CREATE INDEX audit_log_ts ON audit_log(ts);`,
+];
+
+export function openDb(path: string): DatabaseSync {
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA foreign_keys = ON;');
+  migrate(db);
+  return db;
+}
+
+function migrate(db: DatabaseSync): void {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  for (let v = row.user_version; v < MIGRATIONS.length; v++) {
+    db.exec('BEGIN');
+    try {
+      db.exec(MIGRATIONS[v]!);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+}
+
+export interface User {
+  email: string;
+  isAdmin: boolean;
+}
+
+/** Make sure every configured admin email exists and is admin. */
+export function ensureAdmins(db: DatabaseSync, emails: string[]): void {
+  const stmt = db.prepare(
+    `INSERT INTO users (email, is_admin) VALUES (?, 1)
+     ON CONFLICT(email) DO UPDATE SET is_admin = 1`,
+  );
+  for (const email of emails) stmt.run(email.toLowerCase());
+}
+
+export function getUser(db: DatabaseSync, email: string): User | undefined {
+  const row = db.prepare('SELECT email, is_admin FROM users WHERE email = ?').get(email.toLowerCase()) as
+    | { email: string; is_admin: number }
+    | undefined;
+  return row ? { email: row.email, isAdmin: row.is_admin === 1 } : undefined;
+}
+
+export function getUserAppIds(db: DatabaseSync, email: string): string[] {
+  const rows = db.prepare('SELECT app FROM app_permissions WHERE email = ?').all(email.toLowerCase()) as {
+    app: string;
+  }[];
+  return rows.map((r) => r.app);
+}
+
+export function grantApp(db: DatabaseSync, email: string, app: string, role = 'user'): void {
+  db.prepare(
+    `INSERT INTO app_permissions (email, app, role) VALUES (?, ?, ?)
+     ON CONFLICT(email, app) DO UPDATE SET role = excluded.role`,
+  ).run(email.toLowerCase(), app, role);
+}
+
+export function addUser(db: DatabaseSync, email: string, isAdmin = false): void {
+  db.prepare('INSERT OR IGNORE INTO users (email, is_admin) VALUES (?, ?)').run(email.toLowerCase(), isAdmin ? 1 : 0);
+}
+
+export interface AuditEntry {
+  email: string;
+  app: string;
+  action: string;
+  target?: string;
+  result: string;
+  ip?: string;
+}
+
+export function audit(db: DatabaseSync, e: AuditEntry): void {
+  db.prepare('INSERT INTO audit_log (email, app, action, target, result, ip) VALUES (?, ?, ?, ?, ?, ?)').run(
+    e.email,
+    e.app,
+    e.action,
+    e.target ?? null,
+    e.result,
+    e.ip ?? null,
+  );
+}

@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from 'vitest';
+import { buildUpstreamRequest, proxy, toClientResponse, type ProxyEnv } from '../lib/apiProxy';
+
+const env: ProxyEnv = {
+  API_ORIGIN: 'https://api.libeks.eu',
+  ACCESS_CLIENT_ID: 'client-id.access',
+  ACCESS_CLIENT_SECRET: 'client-secret',
+};
+
+function req(path: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
+  return new Request(`https://libeks.eu${path}`, {
+    ...init,
+    headers: { 'cf-access-jwt-assertion': 'user-jwt', ...init.headers },
+  });
+}
+
+describe('buildUpstreamRequest', () => {
+  it('returns 401 when the Access assertion is missing', async () => {
+    const res = await buildUpstreamRequest(new Request('https://libeks.eu/api/me'), env);
+    expect(res).toBeInstanceOf(Response);
+    expect((res as Response).status).toBe(401);
+    expect(await (res as Response).json()).toEqual({ error: 'unauthorized' });
+  });
+
+  it('returns 500 when the proxy is not configured', async () => {
+    const res = (await buildUpstreamRequest(req('/api/me'), { API_ORIGIN: 'https://api.libeks.eu' })) as Response;
+    expect(res.status).toBe(500);
+  });
+
+  it('rejects methods other than GET/POST', async () => {
+    const res = (await buildUpstreamRequest(req('/api/me', { method: 'DELETE' }), env)) as Response;
+    expect(res.status).toBe(405);
+  });
+
+  it('preserves path and query and targets API_ORIGIN', async () => {
+    const up = (await buildUpstreamRequest(req('/api/apps/ha/entities?x=1&y=%C4%81'), env)) as Request;
+    expect(up).toBeInstanceOf(Request);
+    expect(up.url).toBe('https://api.libeks.eu/api/apps/ha/entities?x=1&y=%C4%81');
+    expect(up.method).toBe('GET');
+  });
+
+  it('ignores a path on API_ORIGIN and cannot be redirected to another host', async () => {
+    const up = (await buildUpstreamRequest(req('/api//evil.com/x'), { ...env, API_ORIGIN: 'https://api.libeks.eu/base/' })) as Request;
+    expect(new URL(up.url).origin).toBe('https://api.libeks.eu');
+  });
+
+  it('sets service token and forwards the user JWT as X-Portal-User-Jwt', async () => {
+    const up = (await buildUpstreamRequest(req('/api/me', { headers: { 'cf-connecting-ip': '1.2.3.4' } }), env)) as Request;
+    expect(up.headers.get('cf-access-client-id')).toBe('client-id.access');
+    expect(up.headers.get('cf-access-client-secret')).toBe('client-secret');
+    expect(up.headers.get('x-portal-user-jwt')).toBe('user-jwt');
+    expect(up.headers.get('x-portal-client-ip')).toBe('1.2.3.4');
+  });
+
+  it('strips spoofed identity headers, cookies and authorization sent by the client', async () => {
+    const up = (await buildUpstreamRequest(
+      req('/api/me', {
+        headers: {
+          'x-portal-user-jwt': 'forged',
+          'cf-access-client-id': 'forged-id',
+          'cf-access-client-secret': 'forged-secret',
+          cookie: 'CF_Authorization=abc; other=1',
+          authorization: 'Bearer forged',
+          'x-custom': 'nope',
+          accept: 'application/json',
+        },
+      }),
+      env,
+    )) as Request;
+    expect(up.headers.get('x-portal-user-jwt')).toBe('user-jwt');
+    expect(up.headers.get('cf-access-client-id')).toBe('client-id.access');
+    expect(up.headers.get('cf-access-client-secret')).toBe('client-secret');
+    expect(up.headers.get('cookie')).toBeNull();
+    expect(up.headers.get('authorization')).toBeNull();
+    expect(up.headers.get('x-custom')).toBeNull();
+    // the incoming assertion itself is not forwarded under its own name
+    expect(up.headers.get('cf-access-jwt-assertion')).toBeNull();
+    expect(up.headers.get('accept')).toBe('application/json');
+  });
+
+  it('forwards POST bodies', async () => {
+    const up = (await buildUpstreamRequest(
+      req('/api/apps/ha/actions', {
+        method: 'POST',
+        body: JSON.stringify({ entityId: 'light.virtuve', action: 'toggle' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+      env,
+    )) as Request;
+    expect(up.method).toBe('POST');
+    expect(await up.json()).toEqual({ entityId: 'light.virtuve', action: 'toggle' });
+  });
+});
+
+describe('toClientResponse / proxy', () => {
+  it('maps upstream redirects (Access login) to 502 upstream_auth_failed', async () => {
+    const res = toClientResponse(new Response(null, { status: 302, headers: { location: 'https://x.cloudflareaccess.com' } }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'upstream_auth_failed' });
+  });
+
+  it('drops upstream set-cookie headers and disables caching', async () => {
+    const res = toClientResponse(
+      new Response('{"ok":true}', {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'set-cookie': 'CF_Authorization=secret' },
+      }),
+    );
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('content-type')).toBe('application/json');
+  });
+
+  it('returns 502 ha_unavailable when upstream is unreachable', async () => {
+    const failingFetch = vi.fn().mockRejectedValue(new TypeError('connect failed'));
+    const res = await proxy(req('/api/me'), env, failingFetch);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'ha_unavailable' });
+  });
+
+  it('passes upstream status and body through', async () => {
+    const okFetch = vi.fn().mockResolvedValue(
+      new Response('{"error":"forbidden"}', { status: 403, headers: { 'content-type': 'application/json' } }),
+    );
+    const res = await proxy(req('/api/me'), env, okFetch);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'forbidden' });
+    const sent = okFetch.mock.calls[0]![0] as Request;
+    expect(sent.headers.get('x-portal-user-jwt')).toBe('user-jwt');
+  });
+});
