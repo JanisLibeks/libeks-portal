@@ -18,13 +18,30 @@ const STATES: HaState[] = [
   { entity_id: 'lock.front_door', state: 'locked', attributes: { friendly_name: 'Door' }, last_changed: '2026-11-29T20:00:00Z' },
 ];
 
-const fakeHa = (opts: { down?: boolean } = {}): HaApi => ({
-  ping: async () => (opts.down ? 'unreachable' : 'ok'),
-  getStates: async () => {
-    if (opts.down) throw new HaUnavailableError('down');
-    return STATES;
-  },
-});
+type FakeHa = HaApi & { calls: { domain: string; service: string; data: Record<string, unknown> }[] };
+
+const fakeHa = (opts: { down?: boolean; states?: HaState[] } = {}): FakeHa => {
+  const states = opts.states ?? STATES;
+  const calls: FakeHa['calls'] = [];
+  return {
+    calls,
+    ping: async () => (opts.down ? 'unreachable' : 'ok'),
+    getStates: async () => {
+      if (opts.down) throw new HaUnavailableError('down');
+      return states;
+    },
+    getState: async (id) => {
+      if (opts.down) throw new HaUnavailableError('down');
+      return states.find((s) => s.entity_id === id) ?? null;
+    },
+    callService: async (domain, service, data) => {
+      if (opts.down) throw new HaUnavailableError('down');
+      calls.push({ domain, service, data });
+      const s = states.find((x) => x.entity_id === data['entity_id']);
+      return s ? [{ ...s, state: service === 'turn_off' ? 'off' : 'on' }] : [];
+    },
+  };
+};
 
 let privateKey: CryptoKey;
 let verifier: AccessVerifier;
@@ -111,6 +128,8 @@ test('HA entities: only whitelisted entities and allowed attributes', async () =
         state: 'on',
         attributes: { brightness: 200 },
         lastChanged: '2026-11-29T20:00:00Z',
+        controls: ['turn_on', 'turn_off', 'toggle', 'set_brightness'],
+        requiresConfirm: false,
       },
     ],
   });

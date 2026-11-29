@@ -19,6 +19,8 @@ export interface AppDeps {
   devIdentityEmail?: string;
   ha: HaApi;
   haEntities: string[];
+  /** entities that need an explicit "are you sure?" (in addition to gates/garage doors/doors) */
+  haConfirmEntities?: string[];
   version: string;
   logger?: boolean;
 }
@@ -99,7 +101,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         return reply.code(403).send({ error: 'forbidden' });
       }
     });
-    registerHaRoutes(scope, { ha: deps.ha, whitelist: deps.haEntities });
+    registerHaRoutes(scope, {
+      ha: deps.ha,
+      db: deps.db,
+      whitelist: deps.haEntities,
+      confirmEntities: deps.haConfirmEntities,
+    });
   });
 
   return app;

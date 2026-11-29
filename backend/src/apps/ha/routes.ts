@@ -1,5 +1,8 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { DatabaseSync } from 'node:sqlite';
+import { audit, getAppRole } from '../../db.js';
 import type { HaApi, HaState } from '../../ha/client.js';
+import { ActionError, controlsFor, RateLimiter, requiresConfirm, toServiceCall, type ActionName } from './actions.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -12,7 +15,12 @@ const ALLOWED_ATTRIBUTES = [
   'device_class',
 ] as const;
 
-export function toPublicEntity(s: HaState) {
+export interface EntityView {
+  canControl: boolean;
+  confirmEntities: ReadonlySet<string>;
+}
+
+export function toPublicEntity(s: HaState, view: EntityView = { canControl: false, confirmEntities: new Set() }) {
   const attributes: Record<string, unknown> = {};
   for (const key of ALLOWED_ATTRIBUTES) {
     if (key in s.attributes) attributes[key] = s.attributes[key];
@@ -25,6 +33,8 @@ export function toPublicEntity(s: HaState) {
     state: s.state,
     attributes,
     lastChanged: s.last_changed,
+    controls: view.canControl ? controlsFor(s.entity_id) : ([] as ActionName[]),
+    requiresConfirm: requiresConfirm(s, view.confirmEntities),
   };
 }
 
@@ -34,9 +44,37 @@ export function missingEntities(whitelist: string[], states: HaState[]): string[
   return whitelist.filter((id) => !existing.has(id));
 }
 
-export function registerHaRoutes(app: FastifyInstance, deps: { ha: HaApi; whitelist: string[] }) {
+export interface HaRouteDeps {
+  ha: HaApi;
+  db: DatabaseSync;
+  whitelist: string[];
+  confirmEntities?: string[];
+  /** max actions per user per minute */
+  actionLimitPerMinute?: number;
+}
+
+interface ActionBody {
+  entityId: string;
+  action: string;
+  value?: number;
+  confirm?: boolean;
+}
+
+const header = (req: FastifyRequest, name: string): string | undefined => {
+  const v = req.headers[name];
+  return Array.isArray(v) ? v[0] : v;
+};
+
+export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const allowed = new Set(deps.whitelist);
+  const confirmEntities = new Set(deps.confirmEntities ?? []);
+  const limiter = new RateLimiter(deps.actionLimitPerMinute ?? 30, 60_000);
   const warned = new Set<string>();
+
+  const canControl = (req: FastifyRequest) => {
+    const user = req.user!;
+    return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
+  };
 
   app.get('/api/apps/ha/entities', async (req) => {
     const states = await deps.ha.getStates();
@@ -46,8 +84,62 @@ export function registerHaRoutes(app: FastifyInstance, deps: { ha: HaApi; whitel
       missing.forEach((id) => warned.add(id));
       req.log.warn({ missing }, 'ha_entities contains IDs not found in Home Assistant (use the Entity ID, e.g. light.kitchen)');
     }
+    const view: EntityView = { canControl: canControl(req), confirmEntities };
     return {
-      entities: states.filter((s) => allowed.has(s.entity_id)).map(toPublicEntity),
+      entities: states.filter((s) => allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
     };
   });
+
+  app.post<{ Body: ActionBody }>(
+    '/api/apps/ha/actions',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['entityId', 'action'],
+          additionalProperties: false,
+          properties: {
+            entityId: { type: 'string', minLength: 3, maxLength: 255 },
+            action: { type: 'string', minLength: 1, maxLength: 32 },
+            value: { type: 'number' },
+            confirm: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (req, reply) => {
+      const user = req.user!;
+      const { entityId, action, value, confirm } = req.body;
+      const ip = header(req, 'x-portal-client-ip');
+      const log = (result: string) =>
+        audit(deps.db, { email: user.email, app: 'ha', action: value === undefined ? action : `${action}:${value}`, target: entityId, result, ip });
+      const fail = (status: number, code: string) => {
+        log(code);
+        req.log.warn({ email: user.email, entityId, action, code }, 'ha action rejected');
+        return reply.code(status).send({ error: code });
+      };
+
+      if (!canControl(req)) return fail(403, 'forbidden');
+      if (!allowed.has(entityId)) return fail(403, 'forbidden');
+      if (!limiter.allow(user.email)) return fail(429, 'rate_limited');
+
+      let call;
+      try {
+        call = toServiceCall(entityId, action, value);
+      } catch (err) {
+        if (err instanceof ActionError) return fail(err.status, err.code);
+        throw err;
+      }
+
+      const current = await deps.ha.getState(entityId);
+      if (!current) return fail(404, 'not_found');
+      if (requiresConfirm(current, confirmEntities) && confirm !== true) return fail(409, 'confirmation_required');
+
+      const changed = await deps.ha.callService(call.domain, call.service, call.data);
+      const after = changed.find((s) => s.entity_id === entityId) ?? (await deps.ha.getState(entityId)) ?? current;
+      log('ok');
+      req.log.info({ email: user.email, entityId, action, value }, 'ha action');
+      return { entity: toPublicEntity(after, { canControl: true, confirmEntities }) };
+    },
+  );
 }

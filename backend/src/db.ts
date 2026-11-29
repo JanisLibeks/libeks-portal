@@ -75,6 +75,14 @@ export function getUserAppIds(db: DatabaseSync, email: string): string[] {
   return rows.map((r) => r.app);
 }
 
+/** The user's role in an app ('user', 'viewer' …), undefined when not granted. */
+export function getAppRole(db: DatabaseSync, email: string, app: string): string | undefined {
+  const row = db.prepare('SELECT role FROM app_permissions WHERE email = ? AND app = ?').get(email.toLowerCase(), app) as
+    | { role: string }
+    | undefined;
+  return row?.role;
+}
+
 export function grantApp(db: DatabaseSync, email: string, app: string, role = 'user'): void {
   db.prepare(
     `INSERT INTO app_permissions (email, app, role) VALUES (?, ?, ?)

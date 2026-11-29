@@ -18,6 +18,7 @@ export interface Settings {
   haUrl: string;
   haToken: string | undefined;
   haEntities: string[];
+  haConfirmEntities: string[];
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -28,6 +29,7 @@ interface AddonOptions {
   access_api_aud?: string;
   admin_emails?: string[];
   ha_entities?: string[];
+  ha_confirm_entities?: string[];
 }
 
 const list = (s: string | undefined) =>
@@ -58,7 +60,10 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       .filter(Boolean),
     haUrl: supervisorToken ? 'http://supervisor/core' : env.HA_URL || 'http://homeassistant.local:8123',
     haToken: supervisorToken || env.HA_TOKEN,
-    haEntities: o.ha_entities?.length ? o.ha_entities : list(env.HA_ENTITIES),
+    haEntities: (o.ha_entities?.length ? o.ha_entities : list(env.HA_ENTITIES)).map((s) => s.trim()).filter(Boolean),
+    haConfirmEntities: (o.ha_confirm_entities?.length ? o.ha_confirm_entities : list(env.HA_CONFIRM_ENTITIES))
+      .map((s) => s.trim())
+      .filter(Boolean),
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
 }

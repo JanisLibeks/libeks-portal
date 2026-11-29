@@ -21,6 +21,7 @@ const app = buildApp({
   devIdentityEmail: settings.devIdentityEmail,
   ha: new HaClient(settings.haUrl, settings.haToken),
   haEntities: settings.haEntities,
+  haConfirmEntities: settings.haConfirmEntities,
   version: pkg.version,
   logger: true,
 });

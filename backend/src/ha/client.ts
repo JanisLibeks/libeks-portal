@@ -10,6 +10,10 @@ export type HaStatus = 'ok' | 'unreachable' | 'not_configured';
 export interface HaApi {
   ping(): Promise<HaStatus>;
   getStates(): Promise<HaState[]>;
+  /** null when the entity does not exist */
+  getState(entityId: string): Promise<HaState | null>;
+  /** Returns the states that changed during the call (as Home Assistant reports them). */
+  callService(domain: string, service: string, data: Record<string, unknown>): Promise<HaState[]>;
 }
 
 export class HaUnavailableError extends Error {}
@@ -49,5 +53,21 @@ export class HaClient implements HaApi {
 
   getStates(): Promise<HaState[]> {
     return this.request<HaState[]>('/api/states');
+  }
+
+  async getState(entityId: string): Promise<HaState | null> {
+    try {
+      return await this.request<HaState>(`/api/states/${encodeURIComponent(entityId)}`);
+    } catch (err) {
+      if (err instanceof HaUnavailableError && err.message === 'HA responded 404') return null;
+      throw err;
+    }
+  }
+
+  callService(domain: string, service: string, data: Record<string, unknown>): Promise<HaState[]> {
+    return this.request<HaState[]>(`/api/services/${encodeURIComponent(domain)}/${encodeURIComponent(service)}`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
   }
 }
