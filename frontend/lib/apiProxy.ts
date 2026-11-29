@@ -34,6 +34,25 @@ export function json(status: number, body: unknown): Response {
 }
 
 /**
+ * The user's Cloudflare Access JWT. Access puts it in the `cf-access-jwt-assertion` header for
+ * proxied origins, but for Workers on a custom domain only the `CF_Authorization` cookie carries it.
+ * Either way the backend verifies signature, issuer and audience, so a forged value is rejected there.
+ */
+export function userAssertion(request: Request): string | null {
+  const header = request.headers.get('cf-access-jwt-assertion');
+  if (header) return header;
+  const cookies = request.headers.get('cookie') ?? '';
+  for (const part of cookies.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq > 0 && part.slice(0, eq).trim() === 'CF_Authorization') {
+      const value = part.slice(eq + 1).trim();
+      return value || null;
+    }
+  }
+  return null;
+}
+
+/**
  * Builds the request to send upstream, or a Response to return immediately (error).
  */
 export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Promise<Request | Response> {
@@ -44,7 +63,7 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
     return json(405, { error: 'method_not_allowed' });
   }
 
-  const assertion = request.headers.get('cf-access-jwt-assertion');
+  const assertion = userAssertion(request);
   if (!assertion) return json(401, { error: 'unauthorized' });
 
   const origin = new URL(env.API_ORIGIN).origin;

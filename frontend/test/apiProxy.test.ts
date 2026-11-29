@@ -22,6 +22,27 @@ describe('buildUpstreamRequest', () => {
     expect(await (res as Response).json()).toEqual({ error: 'unauthorized' });
   });
 
+  it('falls back to the CF_Authorization cookie when the header is absent (Workers custom domain)', async () => {
+    const r = new Request('https://libeks.eu/api/me', { headers: { cookie: 'foo=1; CF_Authorization=cookie-jwt; bar=2' } });
+    const up = (await buildUpstreamRequest(r, env)) as Request;
+    expect(up.headers.get('x-portal-user-jwt')).toBe('cookie-jwt');
+    // the cookie itself is still never forwarded upstream
+    expect(up.headers.get('cookie')).toBeNull();
+  });
+
+  it('prefers the header over the cookie', async () => {
+    const r = new Request('https://libeks.eu/api/me', {
+      headers: { 'cf-access-jwt-assertion': 'header-jwt', cookie: 'CF_Authorization=cookie-jwt' },
+    });
+    const up = (await buildUpstreamRequest(r, env)) as Request;
+    expect(up.headers.get('x-portal-user-jwt')).toBe('header-jwt');
+  });
+
+  it('returns 401 for an empty CF_Authorization cookie', async () => {
+    const r = new Request('https://libeks.eu/api/me', { headers: { cookie: 'CF_Authorization=' } });
+    expect(((await buildUpstreamRequest(r, env)) as Response).status).toBe(401);
+  });
+
   it('returns 500 when the proxy is not configured', async () => {
     const res = (await buildUpstreamRequest(req('/api/me'), { API_ORIGIN: 'https://api.libeks.eu' })) as Response;
     expect(res.status).toBe(500);
