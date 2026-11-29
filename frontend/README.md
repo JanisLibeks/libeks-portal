@@ -1,7 +1,7 @@
 # libeks-portal frontend
 
 React + Vite + TypeScript + Tailwind CSS v4, React Router, TanStack Query.
-Hosted on **Cloudflare Pages** at `libeks.eu`, the whole site behind **Cloudflare Access** (Google login).
+Hosted as a **Cloudflare Worker** (static assets + `/api` proxy) at `libeks.eu`, the whole site behind **Cloudflare Access** (Google login).
 There is no login form: if the API answers `401`, the page reloads and Access logs the user in again
 (guarded against reload loops). Logout = `/cdn-cgi/access/logout`.
 
@@ -15,7 +15,8 @@ There is no login form: if the API answers `401`, the page reloads and Access lo
 | `src/components/` | layout, icons, loading/error states |
 | `src/pages/` | launcher (`/`), 404 |
 | `src/apps/ha/` | Home Assistant app (`/apps/ha`) |
-| `functions/api/[[path]].ts` | Pages Function: proxies `/api/*` to the backend on the Pi |
+| `worker/index.ts` | Worker entry: proxies `/api/*` to the backend on the Pi, serves the SPA otherwise |
+| `wrangler.jsonc` | Worker config (assets, SPA fallback, `API_ORIGIN`) |
 | `lib/apiProxy.ts` | proxy logic (unit-tested in `test/`) |
 
 ## Mobile / install as app
@@ -59,20 +60,23 @@ npm run dev     # http://localhost:5173
 
 Checks: `npm run typecheck`, `npm test`, `npm run build`.
 
-## Cloudflare Pages settings
+## Cloudflare Worker (deployment)
+
+The site is a Cloudflare Worker with static assets (`wrangler.jsonc`, entry `worker/index.ts`):
+`/api/*` runs the proxy, everything else is served from `dist/` with SPA fallback.
+
+Workers Builds (Git integration) settings:
 
 | Setting | Value |
 |---|---|
-| Root directory | `frontend` |
+| Root directory / Path | `frontend` |
 | Build command | `npm ci --ignore-scripts && npm run build` |
-| Output directory | `dist` |
-| Env var `API_ORIGIN` | `https://api.libeks.eu` |
-| Secret `ACCESS_CLIENT_ID` | Access service token ID (Zero Trust → Access → Service Auth) |
+| Deploy command | `npx wrangler deploy` |
+| Var `API_ORIGIN` | in `wrangler.jsonc` |
+| Secret `ACCESS_CLIENT_ID` | Access service token ID (Worker → Settings → Variables and Secrets) |
 | Secret `ACCESS_CLIENT_SECRET` | Access service token secret |
 
-SPA routing: no `_redirects` file is needed — Pages serves `index.html` for unknown paths when the
-project has no `404.html` (a `/* /index.html 200` rule triggers Pages' infinite-loop warning).
-`/api/*` is handled by the Pages Function before static assets.
+Validate locally without publishing: `npx wrangler deploy --dry-run`.
 
 ## Proxy security (`lib/apiProxy.ts`)
 

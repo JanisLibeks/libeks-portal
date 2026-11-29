@@ -1,5 +1,5 @@
 /**
- * Pure logic of the Cloudflare Pages Function that forwards /api/* to the backend on the Pi.
+ * Pure logic of the Cloudflare Worker proxy that forwards /api/* to the backend on the Pi.
  *
  * Browser ──► libeks.eu (Cloudflare Access: user login) ──► this proxy ──► api.libeks.eu (Access: service token)
  *

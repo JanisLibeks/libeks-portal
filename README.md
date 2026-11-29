@@ -8,7 +8,7 @@ The first app is remote control for a Home Assistant installation.
 | Folder | Purpose |
 |---|---|
 | `backend/` | Home Assistant OS app (add-on): Node.js + TypeScript, Fastify, SQLite |
-| `frontend/` | React + Vite + Tailwind PWA, deployed to Cloudflare Pages, incl. the `/api` proxy function |
+| `frontend/` | React + Vite + Tailwind PWA, deployed as a Cloudflare Worker incl. the `/api` proxy |
 | `ha-config/` | Home Assistant dashboard configuration |
 | `docs/` | API contract |
 | `repository.yaml` | Makes this repo installable as a Home Assistant app repository |
@@ -16,7 +16,7 @@ The first app is remote control for a Home Assistant installation.
 ## Architecture
 
 ```
-Browser ──► Cloudflare Access (login) ──► Cloudflare Pages: frontend + /api proxy
+Browser ──► Cloudflare Access (login) ──► Cloudflare Worker: frontend + /api proxy
                                                   │ user identity (signed JWT) + service token
                                                   ▼
                           Cloudflare Access (service token only) ──► Cloudflare Tunnel
