@@ -28,11 +28,24 @@ export function toPublicEntity(s: HaState) {
   };
 }
 
+/** Whitelisted IDs that don't exist in Home Assistant (typos, display names instead of IDs …). */
+export function missingEntities(whitelist: string[], states: HaState[]): string[] {
+  const existing = new Set(states.map((s) => s.entity_id));
+  return whitelist.filter((id) => !existing.has(id));
+}
+
 export function registerHaRoutes(app: FastifyInstance, deps: { ha: HaApi; whitelist: string[] }) {
   const allowed = new Set(deps.whitelist);
+  const warned = new Set<string>();
 
-  app.get('/api/apps/ha/entities', async () => {
+  app.get('/api/apps/ha/entities', async (req) => {
     const states = await deps.ha.getStates();
+    // Warn once per unknown ID so configuration mistakes are visible in the app log
+    const missing = missingEntities(deps.whitelist, states).filter((id) => !warned.has(id));
+    if (missing.length > 0) {
+      missing.forEach((id) => warned.add(id));
+      req.log.warn({ missing }, 'ha_entities contains IDs not found in Home Assistant (use the Entity ID, e.g. light.kitchen)');
+    }
     return {
       entities: states.filter((s) => allowed.has(s.entity_id)).map(toPublicEntity),
     };

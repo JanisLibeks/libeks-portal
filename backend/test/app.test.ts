@@ -6,6 +6,7 @@ import { openDb, ensureAdmins, addUser, grantApp } from '../src/db.js';
 import { HaUnavailableError, type HaApi, type HaState } from '../src/ha/client.js';
 import type { AccessVerifier } from '../src/auth/access.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
+import { missingEntities } from '../src/apps/ha/routes.js';
 
 const STATES: HaState[] = [
   {
@@ -113,6 +114,11 @@ test('HA entities: only whitelisted entities and allowed attributes', async () =
       },
     ],
   });
+});
+
+test('missingEntities lists whitelisted IDs that HA does not know', () => {
+  assert.deepEqual(missingEntities(['light.virtuve', 'Virtuve', 'light.typo'], STATES), ['Virtuve', 'light.typo']);
+  assert.deepEqual(missingEntities(['light.virtuve'], STATES), []);
 });
 
 test('HA entities: 403 for user without the ha app', async () => {
