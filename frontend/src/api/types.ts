@@ -14,6 +14,17 @@ export interface Me {
   apps: AppManifest[];
 }
 
+export type HaAction =
+  | 'turn_on'
+  | 'turn_off'
+  | 'toggle'
+  | 'set_brightness'
+  | 'open'
+  | 'close'
+  | 'stop'
+  | 'set_position'
+  | 'set_temperature';
+
 export interface HaEntity {
   entityId: string;
   domain: string;
@@ -29,8 +40,23 @@ export interface HaEntity {
     device_class?: string;
   };
   lastChanged: string;
+  /** Actions this user may perform (empty = read-only). */
+  controls: HaAction[];
+  /** UI must ask for confirmation and send `confirm: true`. */
+  requiresConfirm: boolean;
 }
 
 export interface HaEntitiesResponse {
   entities: HaEntity[];
+}
+
+export interface HaActionRequest {
+  entityId: string;
+  action: HaAction;
+  value?: number;
+  confirm?: boolean;
+}
+
+export interface HaActionResponse {
+  entity: HaEntity;
 }

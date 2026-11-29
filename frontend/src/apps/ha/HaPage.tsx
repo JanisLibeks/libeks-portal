@@ -1,9 +1,15 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { useHaEntities } from '../../api/queries';
-import type { HaEntity } from '../../api/types';
+import { ApiError } from '../../api/client';
+import { useHaAction, useHaEntities } from '../../api/queries';
+import type { HaActionRequest, HaEntity } from '../../api/types';
+import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
 import { ErrorState, Skeleton } from '../../components/States';
+import { Toast, useToast } from '../../components/Toast';
 import { t } from '../../i18n/lv';
+import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
+import { actionErrorMessage, actionLabel, hasMoreControls, sheetKind, tapBehavior } from './controls';
 import { groupEntities, groupOf, isActive, tileDetail } from './format';
 
 function stateLabel(e: HaEntity): string {
@@ -13,23 +19,70 @@ function stateLabel(e: HaEntity): string {
   return t.ha.states[e.state] ?? e.state;
 }
 
-/** Compact phone tile (2 per row on phones). Whole tile will become the tap target for controls. */
-function EntityTile({ e }: { e: HaEntity }) {
+const haptic = () => {
+  try {
+    navigator.vibrate?.(10);
+  } catch {
+    // not supported
+  }
+};
+
+/** Compact phone tile (2 per row). Tap toggles or opens the control sheet; read-only tiles don't react. */
+function EntityTile({
+  e,
+  busy,
+  onTap,
+  onMore,
+}: {
+  e: HaEntity;
+  busy: boolean;
+  onTap: () => void;
+  onMore: () => void;
+}) {
   const active = isActive(e);
   const unavailable = e.state === 'unavailable' || e.state === 'unknown';
   const detail = tileDetail(e);
+  const behavior = unavailable ? 'none' : tapBehavior(e);
+  const more = !unavailable && hasMoreControls(e);
+
   return (
     <div
-      className={`flex min-h-28 flex-col justify-between gap-3 rounded-card border p-3.5 ${
+      className={`relative flex min-h-28 flex-col justify-between gap-3 rounded-card border p-3.5 transition-colors ${
         active ? 'border-accent/40 bg-accent-soft' : 'border-line bg-surface'
-      } ${unavailable ? 'opacity-50' : ''}`}
+      } ${unavailable ? 'opacity-50' : ''} ${behavior !== 'none' ? 'tap' : ''}`}
+      aria-busy={busy}
     >
-      <span
-        className={`grid size-9 place-items-center rounded-xl ${active ? 'bg-accent text-bg' : 'bg-surface-2 text-muted'}`}
-      >
-        <Icon name={groupOf(e.domain)} className="size-5" />
-      </span>
-      <div className="min-w-0">
+      {behavior !== 'none' && (
+        <button
+          type="button"
+          onClick={onTap}
+          aria-label={`${e.name}: ${stateLabel(e)}`}
+          aria-pressed={behavior === 'toggle' ? e.state === 'on' : undefined}
+          className="absolute inset-0 rounded-card outline-offset-2"
+        />
+      )}
+      <div className="pointer-events-none relative flex items-start justify-between">
+        <span
+          className={`grid size-9 place-items-center rounded-xl ${active ? 'bg-accent text-bg' : 'bg-surface-2 text-muted'}`}
+        >
+          {busy ? (
+            <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
+          ) : (
+            <Icon name={groupOf(e.domain)} className="size-5" />
+          )}
+        </span>
+      </div>
+      {more && (
+        <button
+          type="button"
+          onClick={onMore}
+          aria-label={`${t.ha.moreControls}: ${e.name}`}
+          className="absolute top-1.5 right-1.5 z-10 grid size-11 place-items-center rounded-xl text-muted active:bg-surface-2"
+        >
+          <Icon name="more" className="size-5" strokeWidth={3} />
+        </button>
+      )}
+      <div className="pointer-events-none relative min-w-0">
         <p className="line-clamp-2 text-[15px] leading-snug font-medium">{e.name}</p>
         <p className={`mt-0.5 truncate text-sm tabular-nums ${active ? 'text-accent' : 'text-muted'}`}>
           {stateLabel(e)}
@@ -46,6 +99,56 @@ const GRID = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4';
 
 export function HaPage() {
   const q = useHaEntities();
+  const action = useHaAction();
+  const toast = useToast();
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ e: HaEntity; req: HaActionRequest } | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+
+  const entities = q.data?.entities ?? [];
+  const sheetEntity = entities.find((x) => x.entityId === sheetFor) ?? null;
+
+  const setBusy = (id: string, on: boolean) =>
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  /** Sends an action, asking for confirmation first when the entity requires it. */
+  const run = async (e: HaEntity, req: HaActionRequest) => {
+    if (e.requiresConfirm && !req.confirm) {
+      setConfirm({ e, req });
+      return;
+    }
+    haptic();
+    setBusy(e.entityId, true);
+    try {
+      await action.mutateAsync(req);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
+        setConfirm({ e: { ...e, requiresConfirm: true }, req: { ...req, confirm: false } });
+      } else if (!(err instanceof ApiError && err.status === 401)) {
+        // 401 already triggers a page reload for re-login
+        toast.show(actionErrorMessage(err instanceof ApiError ? err.status : undefined));
+      }
+    } finally {
+      setBusy(e.entityId, false);
+    }
+  };
+
+  const onTap = (e: HaEntity) => {
+    if (tapBehavior(e) === 'toggle') void run(e, { entityId: e.entityId, action: 'toggle' });
+    else setSheetFor(e.entityId);
+  };
+
+  const kind = sheetEntity ? sheetKind(sheetEntity) : null;
+  const sendFromSheet = (req: Omit<HaActionRequest, 'entityId'>) => {
+    if (sheetEntity) void run(sheetEntity, { ...req, entityId: sheetEntity.entityId });
+  };
+  const sheetBusy = sheetEntity ? busyIds.has(sheetEntity.entityId) : false;
 
   return (
     <div className="space-y-5">
@@ -78,21 +181,68 @@ export function HaPage() {
         </p>
       )}
 
-      {q.data && q.data.entities.length === 0 && (
+      {q.data && entities.length === 0 && (
         <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.ha.empty}</p>
       )}
 
       {q.data &&
-        groupEntities(q.data.entities).map(([group, entities]) => (
+        groupEntities(entities).map(([group, list]) => (
           <section key={group}>
             <h2 className="mb-2 px-0.5 text-xs font-semibold tracking-wider text-muted uppercase">{t.ha.groups[group]}</h2>
             <div className={GRID}>
-              {entities.map((e) => (
-                <EntityTile key={e.entityId} e={e} />
+              {list.map((e) => (
+                <EntityTile
+                  key={e.entityId}
+                  e={e}
+                  busy={busyIds.has(e.entityId)}
+                  onTap={() => onTap(e)}
+                  onMore={() => setSheetFor(e.entityId)}
+                />
               ))}
             </div>
           </section>
         ))}
+
+      <BottomSheet open={!!sheetEntity && !!kind} onClose={() => setSheetFor(null)} title={sheetEntity?.name ?? ''}>
+        {sheetEntity && (
+          <>
+            <p className="-mt-2 mb-4 text-sm text-muted">{stateLabel(sheetEntity)}</p>
+            {kind === 'light' && <LightControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
+            {kind === 'cover' && <CoverControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
+            {kind === 'climate' && <ClimateControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
+          </>
+        )}
+      </BottomSheet>
+
+      <BottomSheet open={!!confirm} onClose={() => setConfirm(null)} title={t.ha.confirm.title} layer={50}>
+        {confirm && (
+          <div className="space-y-5">
+            <p className="text-base">{t.ha.confirm.text(confirm.e.name, actionLabel(confirm.e, confirm.req))}</p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirm(null)}
+                className="tap h-14 rounded-2xl border border-line bg-surface-2 font-medium"
+              >
+                {t.ha.confirm.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { e, req } = confirm;
+                  setConfirm(null);
+                  void run(e, { ...req, confirm: true });
+                }}
+                className="tap h-14 rounded-2xl bg-accent font-semibold text-bg"
+              >
+                {t.ha.confirm.ok}
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomSheet>
+
+      <Toast message={toast.message} onDismiss={toast.dismiss} />
     </div>
   );
 }

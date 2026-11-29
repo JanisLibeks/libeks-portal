@@ -9,6 +9,8 @@ const e = (entityId: string, name: string): HaEntity => ({
   state: 'on',
   attributes: {},
   lastChanged: '',
+  controls: [],
+  requiresConfirm: false,
 });
 
 describe('ha format', () => {
