@@ -45,13 +45,49 @@ Only entities on the backend whitelist (`ha_entities` add-on option).
       "name": "Virtuve",
       "state": "on",
       "attributes": { "brightness": 180 },
-      "lastChanged": "2026-11-29T20:01:00Z"
+      "lastChanged": "2026-11-29T20:01:00Z",
+      "controls": ["turn_on", "turn_off", "toggle", "set_brightness"],
+      "requiresConfirm": false
     }
   ]
 }
 ```
+- `controls`: actions this user may perform on this entity (empty = read-only: user has role
+  `viewer`, or the domain has no supported actions).
+- `requiresConfirm`: the UI must ask "are you sure?" and send `"confirm": true`
+  (gates/garage doors/doors, and entities listed in the `ha_confirm_entities` option).
 
-### Planned (next milestone)
-- `POST /api/apps/ha/actions` `{ "entityId": "...", "action": "toggle" | "open" | "close" | "stop" | "set_position", "value"?: number, "pin"?: string }`
+Supported actions per domain:
+
+| Domain | Actions | `value` |
+|---|---|---|
+| `light` | `turn_on`, `turn_off`, `toggle`, `set_brightness` | brightness 1–100 (%) |
+| `switch`, `input_boolean`, `fan` | `turn_on`, `turn_off`, `toggle` | — |
+| `cover` | `open`, `close`, `stop`, `set_position` | position 0–100 (%) |
+| `climate` | `set_temperature` | °C, 5–30, step 0.5 |
+
+### `POST /api/apps/ha/actions` (requires app `ha`, role ≠ `viewer`)
+Request (JSON):
+```json
+{ "entityId": "cover.uz_ielu", "action": "set_position", "value": 40, "confirm": false }
+```
+Response 200 — the entity after the action (same shape as in `/entities`):
+```json
+{ "entity": { "entityId": "cover.uz_ielu", "state": "opening", "...": "..." } }
+```
+Errors:
+| Status | `error` | When |
+|---|---|---|
+| 400 | `invalid_action` | action not supported for the domain, or `value` missing / out of range |
+| 403 | `forbidden` | entity not whitelisted, or user is `viewer` |
+| 409 | `confirmation_required` | entity needs confirmation and `confirm` was not `true` |
+| 429 | `rate_limited` | more than 30 actions per minute per user |
+| 502 | `ha_unavailable` | Home Assistant did not respond |
+
+Every action (allowed or rejected) is written to the backend audit log.
+POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
+
+### Planned
 - `GET /api/apps/ha/stream` — server-sent events with live state changes
+- PIN for sensitive actions (gates)
 - Admin: `GET/PUT /api/admin/users` — users and per-app permissions
