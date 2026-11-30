@@ -10,6 +10,8 @@ import { policyProvider } from './apps/ha/policy.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
 import type { NotifyOn } from './settings.js';
 import type { HaEventSource } from './ha/ws.js';
+import { simpleWebAuthn, WebAuthnService, type WebAuthnCrypto } from './auth/webauthn.js';
+import { registerWebAuthnRoutes } from './auth/webauthn-routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -40,6 +42,8 @@ export interface AppDeps {
   notifier?: Notifier;
   /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
   haEvents?: HaEventSource;
+  /** fingerprint step-up; without it secure entities only need the confirmation dialog */
+  webauthn?: { rpId: string; origin: string; crypto?: WebAuthnCrypto; now?: () => number };
   version: string;
   logger?: boolean;
 }
@@ -149,6 +153,28 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log);
 
+  const webauthn = deps.webauthn
+    ? new WebAuthnService({
+        db: deps.db,
+        crypto: deps.webauthn.crypto ?? simpleWebAuthn,
+        config: { rpId: deps.webauthn.rpId, origin: deps.webauthn.origin, rpName: 'Libeks' },
+        now: deps.webauthn.now,
+        // Shown INSIDE Home Assistant on purpose: entering it proves access to HA, not just to a Google session.
+        showCode: async (code) => {
+          await deps.ha.callService('persistent_notification', 'create', {
+            notification_id: 'libeks_enroll',
+            title: 'Libeks: tālruņa reģistrācija',
+            message: `Kods tālruņa reģistrācijai portālā: **${code}** (derīgs 10 minūtes). Ja tu to nepieprasīji, neievadi to nekur.`,
+          });
+        },
+        onRegistered: (email, deviceName) => {
+          const who = getUser(deps.db, email);
+          notifier.notice?.(`Jauna ierīce reģistrēta pirksta nospiedumam: ${deviceName} (${who?.displayName ?? email.split('@')[0]})`);
+        },
+      })
+    : undefined;
+  if (webauthn) registerWebAuthnRoutes(app, { service: webauthn, db: deps.db });
+
   // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {
     scope.addHook('preHandler', async (req, reply) => {
@@ -164,6 +190,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       killSwitchEntity: deps.killSwitchEntity,
       notifier,
       events: deps.haEvents,
+      stepUp: webauthn,
     });
   });
 

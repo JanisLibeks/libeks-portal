@@ -24,6 +24,24 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX audit_log_ts ON audit_log(ts);`,
   `ALTER TABLE users ADD COLUMN display_name TEXT;`,
+  // WebAuthn (fingerprint step-up): registered phones + one-time enrolment codes
+  `CREATE TABLE webauthn_credentials (
+     id           TEXT PRIMARY KEY,
+     email        TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,
+     public_key   BLOB NOT NULL,
+     counter      INTEGER NOT NULL DEFAULT 0,
+     transports   TEXT NOT NULL DEFAULT '[]',
+     device_name  TEXT NOT NULL,
+     created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+     last_used_at TEXT
+   );
+   CREATE INDEX webauthn_credentials_email ON webauthn_credentials(email);
+   CREATE TABLE enrollment_codes (
+     email      TEXT PRIMARY KEY REFERENCES users(email) ON DELETE CASCADE,
+     code_hash  TEXT NOT NULL,
+     expires_at INTEGER NOT NULL,
+     attempts   INTEGER NOT NULL DEFAULT 0
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

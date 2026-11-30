@@ -46,7 +46,7 @@ export interface HaEntity {
   controls: HaAction[];
   /** UI must ask for confirmation and send `confirm: true`. */
   requiresConfirm: boolean;
-  /** Secure device (gate, garage …): will need a fingerprint step-up; for now implies requiresConfirm. */
+  /** Secure device (gate, garage …): every action needs a fingerprint step-up (`stepUp`). */
   requiresStepUp: boolean;
 }
 
@@ -61,8 +61,18 @@ export interface HaActionRequest {
   action: HaAction;
   value?: number;
   confirm?: boolean;
+  /** WebAuthn authentication response (fingerprint), required for `requiresStepUp` entities */
+  stepUp?: unknown;
 }
 
 export interface HaActionResponse {
   entity: HaEntity;
+}
+
+/** A phone registered for fingerprint step-up (GET /api/webauthn/credentials). */
+export interface FingerprintDevice {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+  lastUsedAt: string | null;
 }

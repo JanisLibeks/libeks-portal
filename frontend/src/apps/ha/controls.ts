@@ -74,6 +74,22 @@ export function optimisticEntity(e: HaEntity, req: HaActionRequest): HaEntity {
   return { ...e, state, attributes };
 }
 
+export type ActionFailure =
+  | { kind: 'confirm' }
+  | { kind: 'stepup-retry' }
+  | { kind: 'enroll' }
+  | { kind: 'silent' }
+  | { kind: 'toast'; status?: number; code?: string };
+
+/** How the UI reacts to a failed action. */
+export function classifyActionError(status: number | undefined, code: string | undefined, stepUpAlreadyTried: boolean): ActionFailure {
+  if (status === 401) return { kind: 'silent' }; // page reloads for a new login
+  if (status === 409 && code === 'stepup_enrollment_required') return { kind: 'enroll' };
+  if (status === 409 && code === 'stepup_required') return stepUpAlreadyTried ? { kind: 'toast', status, code: 'stepup_failed' } : { kind: 'stepup-retry' };
+  if (status === 409) return { kind: 'confirm' };
+  return { kind: 'toast', status, code };
+}
+
 /** Replace one entity in a list (by id). */
 export const replaceEntity = (list: HaEntity[], next: HaEntity) =>
   list.map((x) => (x.entityId === next.entityId ? next : x));
@@ -95,8 +111,10 @@ export function actionLabel(e: HaEntity, req: HaActionRequest): string {
   }
 }
 
-/** Toast text for a failed action (by HTTP status from the API). */
-export function actionErrorMessage(status: number | undefined): string {
+/** Toast text for a failed action (by HTTP status and, where it matters, the error code). */
+export function actionErrorMessage(status: number | undefined, code?: string): string {
+  if (code === 'stepup_failed') return t.ha.actionErrors.stepUpFailed;
+  if (code === 'stepup_enrollment_required') return t.ha.actionErrors.stepUpEnroll;
   switch (status) {
     case 400:
       return t.ha.actionErrors.invalid;

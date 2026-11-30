@@ -7,6 +7,7 @@ import { isSecure, needsConfirm, type EntityPolicy } from './policy.js';
 import { SILENT, type Notifier } from './notify.js';
 import type { HaEventSource } from '../../ha/ws.js';
 import { registerHaStream } from './stream.js';
+import type { StepUpGate } from '../../auth/webauthn.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -21,7 +22,10 @@ const ALLOWED_ATTRIBUTES = [
 
 const EMPTY_POLICY: EntityPolicy = { allowed: new Set(), confirm: new Set(), secure: new Set() };
 
-export function toPublicEntity(s: HaState, view: { canControl: boolean; policy: EntityPolicy } = { canControl: false, policy: EMPTY_POLICY }) {
+export function toPublicEntity(
+  s: HaState,
+  view: { canControl: boolean; policy: EntityPolicy; secureNeedsConfirm?: boolean } = { canControl: false, policy: EMPTY_POLICY },
+) {
   const attributes: Record<string, unknown> = {};
   for (const key of ALLOWED_ATTRIBUTES) {
     if (key in s.attributes) attributes[key] = s.attributes[key];
@@ -35,7 +39,7 @@ export function toPublicEntity(s: HaState, view: { canControl: boolean; policy: 
     attributes,
     lastChanged: s.last_changed,
     controls: view.canControl ? controlsFor(s.entity_id) : ([] as ActionName[]),
-    requiresConfirm: needsConfirm(s, view.policy),
+    requiresConfirm: needsConfirm(s, view.policy, view.secureNeedsConfirm ?? true),
     requiresStepUp: isSecure(s, view.policy),
   };
 }
@@ -63,6 +67,8 @@ export interface HaRouteDeps {
   actionLimitPerMinute?: number;
   /** live state changes; enables GET /api/apps/ha/stream */
   events?: HaEventSource;
+  /** fingerprint step-up for secure entities; without it secure entities only need confirmation */
+  stepUp?: StepUpGate;
 }
 
 interface ActionBody {
@@ -70,6 +76,8 @@ interface ActionBody {
   action: string;
   value?: number;
   confirm?: boolean;
+  /** WebAuthn authentication response for secure entities */
+  stepUp?: unknown;
 }
 
 const header = (req: FastifyRequest, name: string): string | undefined => {
@@ -85,6 +93,8 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const notifier = deps.notifier ?? SILENT;
   const warned = new Set<string>();
   const killSwitch = deps.killSwitchEntity?.trim() || '';
+  // With a fingerprint step-up, secure entities don't additionally need the confirmation dialog.
+  const secureNeedsConfirm = !deps.stepUp;
 
   const warnOnce = (req: FastifyRequest, key: string, obj: object, msg: string) => {
     if (warned.has(key)) return;
@@ -123,7 +133,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       enabled = remoteEnabled(ks);
     }
     lastEnabled = enabled;
-    const view = { canControl: canControl(req) && enabled, policy };
+    const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm };
     return {
       remoteEnabled: enabled,
       entities: states.filter((s) => policy.allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
@@ -145,7 +155,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         return (s) => {
           // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
-          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy });
+          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm });
         };
       },
     });
@@ -164,13 +174,14 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
             action: { type: 'string', minLength: 1, maxLength: 32 },
             value: { type: 'number' },
             confirm: { type: 'boolean' },
+            stepUp: { type: 'object' },
           },
         },
       },
     },
     async (req, reply) => {
       const user = req.user!;
-      const { entityId, action, value, confirm } = req.body;
+      const { entityId, action, value, confirm, stepUp } = req.body;
       const ip = header(req, 'x-portal-client-ip');
       const log = (result: string) =>
         audit(deps.db, { email: user.email, app: 'ha', action: value === undefined ? action : `${action}:${value}`, target: entityId, result, ip });
@@ -201,7 +212,11 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
       const current = await deps.ha.getState(entityId);
       if (!current) return fail(404, 'not_found');
-      if (needsConfirm(current, policy) && confirm !== true) return fail(409, 'confirmation_required');
+      if (needsConfirm(current, policy, secureNeedsConfirm) && confirm !== true) return fail(409, 'confirmation_required');
+      if (deps.stepUp && isSecure(current, policy)) {
+        const gate = await deps.stepUp.check(user.email, { entityId, action, value }, stepUp);
+        if (!gate.ok) return fail(gate.status, gate.code);
+      }
 
       const changed = await deps.ha.callService(call.domain, call.service, call.data);
       const after = changed.find((s) => s.entity_id === entityId) ?? (await deps.ha.getState(entityId)) ?? current;
@@ -214,7 +229,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         value,
         secure: isSecure(current, policy),
       });
-      return { entity: toPublicEntity(after, { canControl: true, policy }) };
+      return { entity: toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm }) };
     },
   );
 }

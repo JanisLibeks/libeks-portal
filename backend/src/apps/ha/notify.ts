@@ -32,6 +32,8 @@ export function notifyTarget(service: string): { domain: string; service: string
 export interface Notifier {
   /** Fire-and-forget: never throws, never blocks the action. */
   actionDone(input: { who: string; entityName: string; action: string; value?: number; secure: boolean }): void;
+  /** Security-relevant notice (e.g. a new phone was registered); sent unless notify_on is 'none'. */
+  notice?(message: string): void;
 }
 
 export class HaNotifier implements Notifier {
@@ -44,8 +46,17 @@ export class HaNotifier implements Notifier {
 
   actionDone(input: { who: string; entityName: string; action: string; value?: number; secure: boolean }): void {
     if (this.on === 'none' || (this.on === 'secure' && !input.secure)) return;
-    const target = notifyTarget(this.service);
     const message = formatActionMessage(input.who, input.entityName, input.action, input.value);
+    this.send(message);
+  }
+
+  notice(message: string): void {
+    if (this.on === 'none') return;
+    this.send(message);
+  }
+
+  private send(message: string): void {
+    const target = notifyTarget(this.service);
     void this.ha.callService(target.domain, target.service, { title: NOTIFY_TITLE, message }).catch((err: Error) => {
       this.log.warn({ reason: err.message, service: `${target.domain}.${target.service}` }, 'notification failed');
     });

@@ -67,8 +67,9 @@ Only entities the portal exposes (see "Which entities" below).
 - `controls`: actions this user may perform on this entity (empty = read-only: user has role
   `viewer`, remote control is off, or the domain has no supported actions).
 - `requiresConfirm`: the UI must ask "are you sure?" and send `"confirm": true`.
-- `requiresStepUp`: secure device (gate, garage, door). It will need a fingerprint step-up;
-  until that exists, secure implies `requiresConfirm`.
+- `requiresStepUp`: secure device (gate, garage, door). Every action needs a fingerprint step-up
+  (see "Fingerprint step-up" below); the confirmation dialog is then not required. Only when the
+  backend runs without WebAuthn (no `webauthn` config) does secure fall back to `requiresConfirm`.
 
 #### Which entities
 
@@ -95,6 +96,7 @@ Request (JSON):
 ```json
 { "entityId": "cover.uz_ielu", "action": "set_position", "value": 40, "confirm": false }
 ```
+For `requiresStepUp` entities add `"stepUp": <AuthenticationResponseJSON>` (from `startAuthentication`).
 Response 200 — the entity after the action (same shape as in `/entities`):
 ```json
 { "entity": { "entityId": "cover.uz_ielu", "state": "opening", "...": "..." } }
@@ -104,7 +106,10 @@ Errors:
 |---|---|---|
 | 400 | `invalid_action` | action not supported for the domain, or `value` missing / out of range |
 | 403 | `forbidden` | entity not whitelisted, or user is `viewer` |
+| 403 | `stepup_failed` | fingerprint response invalid, expired (60 s), already used, or for another entity/action/value |
 | 409 | `confirmation_required` | entity needs confirmation and `confirm` was not `true` |
+| 409 | `stepup_enrollment_required` | secure entity, but the user has no registered phone |
+| 409 | `stepup_required` | secure entity and no `stepUp` was sent |
 | 429 | `rate_limited` | more than 30 actions per minute per user |
 | 502 | `ha_unavailable` | Home Assistant did not respond |
 | 503 | `remote_disabled` | the kill switch is off |
@@ -134,6 +139,36 @@ data: { …same shape as one item of /entities (incl. controls, requiresConfirm)
   safety net); otherwise it falls back to polling every 10 s and retries the stream with backoff
   (2 s → 60 s). The stream is closed while the page is hidden and reopened (plus a refresh) when visible.
 
+### Fingerprint step-up (WebAuthn / passkeys)
+Phones are registered once; afterwards every action on a secure entity needs the phone's
+fingerprint (or screen lock). Relying party = `webauthn_rp_id` (default `libeks.eu`), expected
+origin = `webauthn_origin` (default `https://libeks.eu`; `www` redirects to the apex). The
+fingerprint never leaves the phone; the backend stores only the public key.
+
+**Registering a phone** (proves access to Home Assistant, not just to a Google session):
+1. `POST /api/webauthn/enroll/start` `{}` → `{ "ok": true }`. A random 6-digit code is shown as a
+   **Home Assistant persistent notification** ("Libeks: tālruņa reģistrācija"), valid 10 min,
+   5 guesses. Only its SHA-256 hash is stored. Max 3 codes per user per hour (429 `rate_limited`).
+2. `POST /api/webauthn/register/options` `{ "code": "123456" }` → `{ "options": PublicKeyCredentialCreationOptionsJSON }`
+   (platform authenticator, user verification required, resident key preferred, existing phones excluded).
+   Errors: 403 `invalid_code`, 410 `code_expired`, 429 `too_many_attempts` (code destroyed).
+3. Browser: `startRegistration({ optionsJSON })` → phone asks for the fingerprint.
+4. `POST /api/webauthn/register/verify` `{ "response": RegistrationResponseJSON, "deviceName": "Pixel 9" }`
+   → `{ "credential": { "id", "deviceName" }, "credentials": [...] }`. The code is consumed; a
+   notification "Jauna ierīce reģistrēta…" is sent (unless `notify_on: none`).
+   Errors: 409 `registration_expired` (5 min), 400 `registration_failed`, 409 `already_registered`.
+
+**Managing phones**
+- `GET /api/webauthn/credentials` → `{ "credentials": [{ "id", "deviceName", "createdAt", "lastUsedAt" }] }`
+- `POST /api/webauthn/credentials/:id/delete` → updated list (404 `not_found` for someone else's / unknown id)
+
+**Step-up for one action**
+1. `POST /api/webauthn/stepup/options` `{ "entityId", "action", "value"? }` →
+   `{ "options": PublicKeyCredentialRequestOptionsJSON }` (409 `stepup_enrollment_required` without a phone).
+   The challenge is bound server-side to *user + entityId + action + value*, valid **60 s**, single use.
+2. Browser: `startAuthentication({ optionsJSON })` → fingerprint prompt.
+3. `POST /api/apps/ha/actions` with the same entityId/action/value plus `"stepUp": <response>`.
+   On success the credential's signature counter and `lastUsedAt` are updated.
+
 ### Planned
-- Fingerprint (WebAuthn) step-up for `requiresStepUp` entities
 - Admin: `GET/PUT /api/admin/users` — users and per-app permissions

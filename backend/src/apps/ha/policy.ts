@@ -45,9 +45,12 @@ export function isSecure(state: HaState, policy: EntityPolicy): boolean {
   return domainOf(state.entity_id) === 'cover' && typeof deviceClass === 'string' && SECURE_DEVICE_CLASSES.has(deviceClass);
 }
 
-/** Secure entities also require confirmation until the fingerprint step-up exists. */
-export function needsConfirm(state: HaState, policy: EntityPolicy): boolean {
-  return policy.confirm.has(state.entity_id) || isSecure(state, policy);
+/**
+ * "Are you sure?" dialog. Secure entities need it too only when no fingerprint step-up is
+ * available (`secureNeedsConfirm`); with step-up the fingerprint replaces the dialog.
+ */
+export function needsConfirm(state: HaState, policy: EntityPolicy, secureNeedsConfirm = true): boolean {
+  return policy.confirm.has(state.entity_id) || (secureNeedsConfirm && isSecure(state, policy));
 }
 
 export function policyProvider(cfg: PolicyConfig, labels: LabelSource): () => Promise<EntityPolicy> {
