@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.2.0"
+version: "0.3.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control)
 url: https://github.com/JanisLibeks/libeks-portal
