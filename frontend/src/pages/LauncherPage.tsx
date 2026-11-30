@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { useMe } from '../api/queries';
 import { Icon } from '../components/Icon';
 import { NameForm } from '../components/NameForm';
@@ -22,6 +22,9 @@ export function LauncherPage() {
     );
   }
   if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+
+  // The wall display only has the Māja page
+  if (me.data.isKiosk) return <Navigate to="/apps/ha" replace />;
 
   const { apps, displayName } = me.data;
 

@@ -31,7 +31,7 @@ export function Layout() {
                 <Icon name="shield" className="size-5" />
               </Link>
             )}
-            {!me.data?.isGuest && (
+            {!me.data?.isGuest && !me.data?.isKiosk && (
               <Link
                 to="/account"
                 aria-label={t.account.open}
@@ -40,6 +40,7 @@ export function Layout() {
                 <Icon name="user" className="size-5" />
               </Link>
             )}
+            {!me.data?.isKiosk && (
             <a
               href="/cdn-cgi/access/logout"
               aria-label={t.logout}
@@ -48,6 +49,7 @@ export function Layout() {
               <Icon name="logout" className="size-5 sm:size-4" />
               <span className="hidden sm:inline">{t.logout}</span>
             </a>
+            )}
           </div>
         </div>
       </header>

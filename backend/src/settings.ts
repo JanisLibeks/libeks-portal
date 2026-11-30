@@ -34,6 +34,8 @@ export interface Settings {
   cloudflare: { apiToken: string; accountId: string; guestGroupId: string };
   /** Base URL for links in notifications. */
   portalUrl: string;
+  /** Local wall-display listener (home network only); key '' = off. */
+  kiosk: { key: string; port: number; staticDir: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -58,6 +60,7 @@ interface AddonOptions {
   cloudflare_account_id?: string;
   access_guest_group_id?: string;
   portal_url?: string;
+  kiosk_key?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -119,6 +122,11 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       guestGroupId: pick(o.access_guest_group_id, env.ACCESS_GUEST_GROUP_ID, ''),
     },
     portalUrl: pick(o.portal_url, env.PORTAL_URL, 'https://libeks.eu') || 'https://libeks.eu',
+    kiosk: {
+      key: pick(o.kiosk_key, env.KIOSK_KEY, ''),
+      port: Number(env.KIOSK_PORT || 8100),
+      staticDir: env.STATIC_DIR || '/app/www',
+    },
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
 }

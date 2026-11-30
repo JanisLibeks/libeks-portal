@@ -19,6 +19,7 @@ import { GuestService, type ApprovalGuard } from './guests/service.js';
 import { NO_SYNC, type AccessSync } from './guests/cloudflare.js';
 import { registerGuestApprovalRoute } from './guests/routes.js';
 import { registerAdminRoutes } from './admin/routes.js';
+import { KIOSK_USER, kioskAllowed, registerKioskRoutes } from './kiosk.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -63,6 +64,12 @@ export interface AppDeps {
   guestSweep?: boolean;
   /** clock (tests) */
   now?: () => Date;
+  /**
+   * Local kiosk listener (wall display on the home network): no Cloudflare Access; requests are
+   * the KIOSK_USER after pairing (cookie). Serves the frontend from `staticDir`; only /api/me and
+   * the HA app are available (no admin, accounts or fingerprints).
+   */
+  kiosk?: { key: string; staticDir: string };
   version: string;
   logger?: boolean;
 }
@@ -84,6 +91,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
     if (PUBLIC_PATHS.has(path)) return;
+
+    if (deps.kiosk) {
+      // Frontend files and the pairing page are public; the API needs the paired wall display.
+      if (!path.startsWith('/api/')) return;
+      if (!kioskAllowed(req, deps.kiosk.key)) return reply.code(401).send({ error: 'unauthorized' });
+      req.user = KIOSK_USER;
+      return;
+    }
 
     let identity: Identity;
     try {
@@ -134,7 +149,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }));
 
   const meView = (user: User) =>
-    user.guest
+    user.kiosk
+      ? {
+          email: user.email,
+          displayName: user.displayName,
+          isAdmin: false,
+          isGuest: false,
+          isKiosk: true,
+          apps: APPS.filter((a) => a.id === 'ha'),
+        }
+      : user.guest
       ? {
           email: user.email,
           displayName: user.displayName,
@@ -166,7 +190,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     },
     handler: async (req, reply) => {
-      if (req.user!.guest) return reply.code(403).send({ error: 'forbidden' }); // the admin names guests
+      if (req.user!.guest || req.user!.kiosk) return reply.code(403).send({ error: 'forbidden' }); // the admin names guests
       const name = cleanDisplayName(req.body.displayName);
       if (!name) return reply.code(400).send({ error: 'invalid_name' });
       setDisplayName(deps.db, req.user!.email, name);
@@ -191,7 +215,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log);
 
-  const webauthn = deps.webauthn
+  const webauthn = deps.webauthn && !deps.kiosk
     ? new WebAuthnService({
         db: deps.db,
         crypto: deps.webauthn.crypto ?? simpleWebAuthn,
@@ -228,13 +252,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     app.addHook('onClose', async () => guests.stop());
   }
 
-  registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now });
+  if (deps.kiosk) registerKioskRoutes(app, deps.kiosk);
+  else registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now });
 
   // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {
     scope.addHook('preHandler', async (req, reply) => {
       const user = req.user!;
-      if (!user.isAdmin && !user.guest && !getUserAppIds(deps.db, user.email).includes('ha')) {
+      if (!user.isAdmin && !user.guest && !user.kiosk && !getUserAppIds(deps.db, user.email).includes('ha')) {
         return reply.code(403).send({ error: 'forbidden' });
       }
     });
@@ -249,7 +274,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       meta: deps.metaSource ?? new MetaResolver(deps.ha, app.log),
       guests: { requestApproval: (user, input) => guests.requestApproval(user, input) },
     });
-    registerGuestApprovalRoute(scope, { db: deps.db, now });
+    if (!deps.kiosk) registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
 
   return app;

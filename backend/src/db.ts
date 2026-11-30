@@ -109,6 +109,8 @@ export interface User {
     entities: ReadonlySet<string>;
     needsApprovalSecure: boolean;
   };
+  /** the wall display on the home network (local kiosk port, see kiosk.ts) */
+  kiosk?: true;
 }
 
 /** Make sure every configured admin email exists and is admin. */

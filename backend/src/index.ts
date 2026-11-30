@@ -6,6 +6,7 @@ import { AccessVerifier } from './auth/access.js';
 import { HaClient } from './ha/client.js';
 import { HaWsClient, wsUrlFor } from './ha/ws.js';
 import { buildApp } from './app.js';
+import { MIN_KIOSK_KEY } from './kiosk.js';
 import { CloudflareAccessSync, cloudflareConfigured } from './guests/cloudflare.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -26,7 +27,7 @@ const haWs = settings.haToken
     })
   : undefined;
 
-const app = buildApp({
+const deps = {
   db,
   verifier,
   devIdentityEmail: settings.devIdentityEmail,
@@ -52,10 +53,17 @@ const app = buildApp({
       })
     : undefined,
   portalUrl: settings.portalUrl,
-  guestSweep: true,
   version: pkg.version,
   logger: true,
-});
+};
+const app = buildApp({ ...deps, guestSweep: true });
+
+// Wall display on the home network: same frontend + HA API on a second port, without Cloudflare Access.
+const kioskEnabled = settings.kiosk.key.length >= MIN_KIOSK_KEY;
+const kioskApp = kioskEnabled
+  ? buildApp({ ...deps, kiosk: { key: settings.kiosk.key, staticDir: settings.kiosk.staticDir } })
+  : null;
+if (settings.kiosk.key && !kioskEnabled) app.log.warn(`kiosk_key is shorter than ${MIN_KIOSK_KEY} characters - wall display port disabled`);
 
 if (!verifier) {
   app.log.warn(
@@ -82,6 +90,7 @@ haWs?.start();
 const shutdown = async () => {
   haWs?.stop();
   await app.close();
+  await kioskApp?.close();
   db.close();
   process.exit(0);
 };
@@ -89,3 +98,4 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 await app.listen({ host: '0.0.0.0', port: settings.port });
+if (kioskApp) await kioskApp.listen({ host: '0.0.0.0', port: settings.kiosk.port });

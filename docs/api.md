@@ -233,3 +233,15 @@ for guests whose access ended. The sweep also expires pending approvals. The tok
 
 ### Planned
 - Fingerprint (WebAuthn) step-up for `requiresStepUp` entities (hook `approvalGuard` for approving guest requests)
+
+## Wall display (local kiosk port 8100)
+Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port
+8100 (published on the HA host, home network only; never routed through the tunnel) serves the
+built frontend and the same API without Cloudflare Access:
+- `GET /kiosk?key=<kiosk_key>` (private source address only) sets the `libeks_kiosk` cookie
+  (hash of the key, HttpOnly, 10 years) and redirects to `/apps/ha`. Use it as the kiosk start URL.
+- Every `/api/*` request needs that cookie and a private source address; otherwise 401.
+- The user is the wall display ("Siena", `isKiosk: true` in `/api/me`): sees all exposed entities,
+  secure devices need the confirmation dialog (no fingerprint), the kill switch does not apply
+  (it blocks remote control only), every action is notified. No admin, name, guest-approval or
+  WebAuthn endpoints.

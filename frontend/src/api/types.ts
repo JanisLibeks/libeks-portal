@@ -15,6 +15,8 @@ export interface Me {
   isAdmin: boolean;
   /** time-limited guest (see /admin → Viesi) */
   isGuest?: boolean;
+  /** the wall display on the home network (no account, admin or logout) */
+  isKiosk?: boolean;
   /** guests only: ISO end of access */
   validUntil?: string;
   apps: AppManifest[];

@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.5.0"
+version: "0.6.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -12,10 +12,13 @@ homeassistant_api: true
 # Stop the add-on during HA backups so the SQLite database is copied consistently
 backup: cold
 # Port is NOT published on the host: only other add-ons (Cloudflare Tunnel) can reach it.
+# 8100 = wall display on the home network (only active when kiosk_key is set; never route it through the tunnel).
 ports:
   8099/tcp: null
+  8100/tcp: 8100
 ports_description:
   8099/tcp: Portal API - leave empty; only for local debugging
+  8100/tcp: Wall display (local network, needs kiosk_key)
 options:
   access_team_domain: ""
   access_portal_aud: ""
@@ -36,6 +39,7 @@ options:
   cloudflare_api_token: ""
   cloudflare_account_id: ""
   access_guest_group_id: ""
+  kiosk_key: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -57,7 +61,9 @@ schema:
   webauthn_rp_id: str?
   webauthn_origin: url?
   portal_url: url?
-  # Optional: keeps a Cloudflare Access group = active guests (token needs Access: Organizations, Identity Providers, and Groups — Edit)
+  # Optional: keeps a Cloudflare Access group = active guests (token needs Access: Organizations, Identity Providers, and Groups - Edit)
   cloudflare_api_token: password?
   cloudflare_account_id: str?
   access_guest_group_id: str?
+  # Wall display: open http://<HA address>:8100/kiosk?key=<kiosk_key> once on the wall (min. 16 characters)
+  kiosk_key: password?

@@ -134,12 +134,18 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     req.log.warn(obj, msg);
   };
 
+  // Guests and the wall display have no fingerprint: secure devices need approval (guests, if their
+  // grant says so) or the confirmation dialog (wall display).
   const guestView = (req: FastifyRequest) =>
-    req.user!.guest ? { needsApprovalSecure: req.user!.guest.needsApprovalSecure } : undefined;
+    req.user!.guest
+      ? { needsApprovalSecure: req.user!.guest.needsApprovalSecure }
+      : req.user!.kiosk
+        ? { needsApprovalSecure: false }
+        : undefined;
 
   const canControl = (req: FastifyRequest) => {
     const user = req.user!;
-    if (user.guest) return true; // guests control the devices of their grant
+    if (user.guest || user.kiosk) return true; // guests control the devices of their grant; the wall all visible ones
     return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
   };
 
@@ -163,12 +169,13 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       req.log.warn({ missing }, 'whitelisted IDs not found in Home Assistant (use the Entity ID, e.g. light.kitchen)');
     }
     let enabled = true;
-    if (killSwitch) {
+    // The kill switch blocks REMOTE control; the wall display at home keeps working.
+    if (killSwitch && !req.user!.kiosk) {
       const ks = states.find((s) => s.entity_id === killSwitch);
       if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
       enabled = remoteEnabled(ks);
     }
-    lastEnabled = enabled;
+    if (!req.user!.kiosk) lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
     const visible = states.filter((s) => visibleTo(req.user!, policy, s.entity_id));
     await meta.load(visible.map((s) => s.entity_id));
@@ -194,7 +201,8 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         return (s) => {
           // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
-          return decorate(toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm, guest }));
+          const enabled = req.user!.kiosk ? true : lastEnabled;
+          return decorate(toPublicEntity(s, { canControl: control && enabled, policy: currentPolicy, secureNeedsConfirm, guest }));
         };
       },
     });
@@ -243,7 +251,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         throw err;
       }
 
-      if (killSwitch) {
+      if (killSwitch && !user.kiosk) {
         const ks = await deps.ha.getState(killSwitch);
         if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
         if (!remoteEnabled(ks)) return fail(503, 'remote_disabled');
@@ -252,10 +260,10 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       const current = await deps.ha.getState(entityId);
       if (!current) return fail(404, 'not_found');
       const secure = isSecure(current, policy);
-      if (user.guest) {
-        // Guests have no registered phones: no fingerprint. Secure devices need the admin's approval
-        // (or, when the grant doesn't require approval, the confirmation dialog).
-        if (needsConfirm(current, policy, !user.guest.needsApprovalSecure) && confirm !== true) {
+      if (user.guest || user.kiosk) {
+        // Guests and the wall display have no registered phones: no fingerprint. Secure devices need the
+        // admin's approval (guests whose grant says so) or the confirmation dialog.
+        if (needsConfirm(current, policy, !(user.guest?.needsApprovalSecure ?? false)) && confirm !== true) {
           return fail(409, 'confirmation_required');
         }
       } else {
@@ -284,9 +292,9 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         action,
         value,
         // every guest action is reported unless notify_on is 'none'
-        secure: Boolean(user.guest) || isSecure(current, policy),
+        secure: Boolean(user.guest) || Boolean(user.kiosk) || isSecure(current, policy),
       });
-      return { entity: decorate(toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm })) };
+      return { entity: decorate(toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm, guest: guestView(req) })) };
     },
   );
 }
