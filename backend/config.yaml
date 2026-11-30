@@ -23,6 +23,13 @@ options:
   admin_emails: []
   ha_entities: []
   ha_confirm_entities: []
+  ha_secure_entities: []
+  label_visible: portal
+  label_confirm: portal-confirm
+  label_secure: portal-secure
+  kill_switch_entity: input_boolean.portal_remote_access
+  notify_service: ""
+  notify_on: all
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -33,3 +40,11 @@ schema:
     - str
   ha_confirm_entities:
     - str
+  ha_secure_entities:
+    - str
+  label_visible: str?
+  label_confirm: str?
+  label_secure: str?
+  kill_switch_entity: str?
+  notify_service: str?
+  notify_on: list(all|secure|none)?

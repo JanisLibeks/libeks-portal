@@ -10,6 +10,21 @@ export const t = {
   notFound: 'Lapa nav atrasta',
   toHome: 'Uz sākumu',
 
+  account: {
+    title: 'Konts',
+    open: 'Konts',
+    email: 'E-pasts',
+    nameLabel: 'Vārds',
+    namePlaceholder: 'Piem., Jānis',
+    nameHint: 'Redzams sveicienā un paziņojumos par darbībām.',
+    save: 'Saglabāt',
+    saved: 'Saglabāts',
+    invalidName: 'Vārdam jābūt 1–40 rakstzīmes garam',
+    saveFailed: 'Neizdevās saglabāt',
+    promptTitle: 'Kā tevi sauc?',
+    promptText: 'Vārds tiks rādīts sveicienā un mājas paziņojumos.',
+  },
+
   errors: {
     forbiddenTitle: 'Nav piekļuves',
     forbiddenText: 'Tavam kontam nav piekļuves šai sadaļai. Sazinies ar administratoru.',
@@ -84,6 +99,9 @@ export const t = {
       rateLimited: 'Pārāk daudz darbību, mēģini pēc brīža',
       homeOffline: 'Māja nav sasniedzama',
       generic: 'Darbība neizdevās',
+      remoteDisabled: 'Attālinātā vadība ir izslēgta',
     },
+    remoteDisabledTitle: 'Attālinātā vadība izslēgta',
+    remoteDisabledText: 'Ierīces var tikai apskatīt. Ieslēgt var mājās (Home Assistant: “Portal remote access”).',
   },
 } as const;

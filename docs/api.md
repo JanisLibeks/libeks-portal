@@ -26,18 +26,26 @@ All responses are JSON. Errors: `{ "error": "<code>" }` with status 401 (not aut
 ### `GET /api/me`
 ```json
 {
-  "email": "janis@example.com",
+  "email": "user@example.com",
+  "displayName": "Jānis",
   "isAdmin": true,
   "apps": [
     { "id": "ha", "name": "Māja", "description": "Home Assistant", "icon": "home", "path": "/apps/ha" }
   ]
 }
 ```
+`displayName` is `null` until the user sets it.
+
+### `PUT /api/me`
+Request (JSON): `{ "displayName": "Jānis" }` — trimmed, whitespace collapsed, 1–40 characters,
+no control characters. Response: same as `GET /api/me`. Errors: 400 `invalid_name`
+(or `bad_request` when the body shape is wrong).
 
 ### `GET /api/apps/ha/entities` (requires app `ha`)
-Only entities on the backend whitelist (`ha_entities` add-on option).
+Only entities the portal exposes (see "Which entities" below).
 ```json
 {
+  "remoteEnabled": true,
   "entities": [
     {
       "entityId": "light.virtuve",
@@ -47,15 +55,31 @@ Only entities on the backend whitelist (`ha_entities` add-on option).
       "attributes": { "brightness": 180 },
       "lastChanged": "2026-11-29T20:01:00Z",
       "controls": ["turn_on", "turn_off", "toggle", "set_brightness"],
-      "requiresConfirm": false
+      "requiresConfirm": false,
+      "requiresStepUp": false
     }
   ]
 }
 ```
+- `remoteEnabled`: `false` when the kill switch (`kill_switch_entity`, default
+  `input_boolean.portal_remote_access`) is `off`. All `controls` are then empty and actions
+  return 503. A missing kill-switch entity counts as on.
 - `controls`: actions this user may perform on this entity (empty = read-only: user has role
-  `viewer`, or the domain has no supported actions).
-- `requiresConfirm`: the UI must ask "are you sure?" and send `"confirm": true`
-  (gates/garage doors/doors, and entities listed in the `ha_confirm_entities` option).
+  `viewer`, remote control is off, or the domain has no supported actions).
+- `requiresConfirm`: the UI must ask "are you sure?" and send `"confirm": true`.
+- `requiresStepUp`: secure device (gate, garage, door). It will need a fingerprint step-up;
+  until that exists, secure implies `requiresConfirm`.
+
+#### Which entities
+
+| Set | Sources |
+|---|---|
+| exposed | `ha_entities` ∪ members of labels `label_visible` (`portal`), `label_confirm` (`portal-confirm`), `label_secure` (`portal-secure`) |
+| confirm | `ha_confirm_entities` ∪ `label_confirm` members |
+| secure  | `ha_secure_entities` ∪ `label_secure` members ∪ covers with `device_class` gate / garage / door |
+
+Label members are read through HA's template API (`label_entities('<label>')`) at most once a
+minute; on errors the last known members are kept.
 
 Supported actions per domain:
 
@@ -83,11 +107,15 @@ Errors:
 | 409 | `confirmation_required` | entity needs confirmation and `confirm` was not `true` |
 | 429 | `rate_limited` | more than 30 actions per minute per user |
 | 502 | `ha_unavailable` | Home Assistant did not respond |
+| 503 | `remote_disabled` | the kill switch is off |
 
 Every action (allowed or rejected) is written to the backend audit log.
+Every successful action sends a notification (`notify_service`, e.g. `notify.mobile_app_phone`;
+empty = HA persistent notification; `notify_on`: `all` | `secure` | `none`), e.g.
+"Jānis: Virtuve — ieslēgt". A failed notification never fails the action.
 POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
 
 ### Planned
 - `GET /api/apps/ha/stream` — server-sent events with live state changes
-- PIN for sensitive actions (gates)
+- Fingerprint (WebAuthn) step-up for `requiresStepUp` entities
 - Admin: `GET/PUT /api/admin/users` — users and per-app permissions

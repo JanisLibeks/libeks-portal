@@ -23,6 +23,7 @@ const MIGRATIONS: string[] = [
      ip      TEXT
    );
    CREATE INDEX audit_log_ts ON audit_log(ts);`,
+  `ALTER TABLE users ADD COLUMN display_name TEXT;`,
 ];
 
 export function openDb(path: string): DatabaseSync {
@@ -50,6 +51,7 @@ function migrate(db: DatabaseSync): void {
 export interface User {
   email: string;
   isAdmin: boolean;
+  displayName: string | null;
 }
 
 /** Make sure every configured admin email exists and is admin. */
@@ -62,10 +64,24 @@ export function ensureAdmins(db: DatabaseSync, emails: string[]): void {
 }
 
 export function getUser(db: DatabaseSync, email: string): User | undefined {
-  const row = db.prepare('SELECT email, is_admin FROM users WHERE email = ?').get(email.toLowerCase()) as
-    | { email: string; is_admin: number }
+  const row = db.prepare('SELECT email, is_admin, display_name FROM users WHERE email = ?').get(email.toLowerCase()) as
+    | { email: string; is_admin: number; display_name: string | null }
     | undefined;
-  return row ? { email: row.email, isAdmin: row.is_admin === 1 } : undefined;
+  return row ? { email: row.email, isAdmin: row.is_admin === 1, displayName: row.display_name ?? null } : undefined;
+}
+
+export function setDisplayName(db: DatabaseSync, email: string, name: string | null): void {
+  db.prepare('UPDATE users SET display_name = ? WHERE email = ?').run(name, email.toLowerCase());
+}
+
+/** 1–40 visible characters after trimming and collapsing whitespace; null when invalid. */
+export function cleanDisplayName(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const name = input.replace(/\s+/g, ' ').trim();
+  if (name.length < 1 || [...name].length > 40) return null;
+  // no control characters
+  if (/[\u0000-\u001f\u007f]/.test(name)) return null;
+  return name;
 }
 
 export function getUserAppIds(db: DatabaseSync, email: string): string[] {

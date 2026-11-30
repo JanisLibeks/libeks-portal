@@ -1,14 +1,10 @@
 import { Link } from 'react-router';
 import { useMe } from '../api/queries';
 import { Icon } from '../components/Icon';
+import { NameForm } from '../components/NameForm';
 import { ErrorState, Skeleton } from '../components/States';
 import { t } from '../i18n/lv';
-
-function firstName(email: string): string {
-  const local = email.split('@')[0] ?? email;
-  const name = local.split(/[._-]/)[0] ?? local;
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
+import { greetingName } from './profile';
 
 export function LauncherPage() {
   const me = useMe();
@@ -26,14 +22,26 @@ export function LauncherPage() {
   }
   if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
 
-  const { email, apps } = me.data;
+  const { apps, displayName } = me.data;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t.greeting(firstName(email))}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{t.greeting(greetingName(me.data))}</h1>
         <p className="mt-1 text-muted">{t.launcherSubtitle}</p>
       </div>
+
+      {displayName === null && (
+        <section className="space-y-3 rounded-card border border-accent/40 bg-accent-soft p-4" aria-labelledby="name-prompt">
+          <div>
+            <h2 id="name-prompt" className="font-semibold">
+              {t.account.promptTitle}
+            </h2>
+            <p className="text-sm text-muted">{t.account.promptText}</p>
+          </div>
+          <NameForm />
+        </section>
+      )}
 
       {apps.length === 0 ? (
         <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.noApps}</p>

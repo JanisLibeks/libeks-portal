@@ -10,6 +10,8 @@ export interface AppManifest {
 
 export interface Me {
   email: string;
+  /** null until the user sets it (PUT /api/me) */
+  displayName: string | null;
   isAdmin: boolean;
   apps: AppManifest[];
 }
@@ -44,9 +46,13 @@ export interface HaEntity {
   controls: HaAction[];
   /** UI must ask for confirmation and send `confirm: true`. */
   requiresConfirm: boolean;
+  /** Secure device (gate, garage …): will need a fingerprint step-up; for now implies requiresConfirm. */
+  requiresStepUp: boolean;
 }
 
 export interface HaEntitiesResponse {
+  /** false when the HA kill switch is off: everything is read-only. Missing = true. */
+  remoteEnabled?: boolean;
   entities: HaEntity[];
 }
 

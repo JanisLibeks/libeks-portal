@@ -1,5 +1,3 @@
-import type { HaState } from '../../ha/client.js';
-
 export type ActionName =
   | 'turn_on'
   | 'turn_off'
@@ -23,19 +21,10 @@ const DOMAIN_ACTIONS: Record<string, ActionName[]> = {
   climate: ['set_temperature'],
 };
 
-/** Covers of these device classes always need an explicit confirmation. */
-const CONFIRM_DEVICE_CLASSES = new Set(['gate', 'garage', 'door']);
-
 export const domainOf = (entityId: string) => entityId.split('.')[0] ?? '';
 
 export function controlsFor(entityId: string): ActionName[] {
   return DOMAIN_ACTIONS[domainOf(entityId)] ?? [];
-}
-
-export function requiresConfirm(state: HaState, confirmEntities: ReadonlySet<string>): boolean {
-  if (confirmEntities.has(state.entity_id)) return true;
-  const deviceClass = state.attributes['device_class'];
-  return domainOf(state.entity_id) === 'cover' && typeof deviceClass === 'string' && CONFIRM_DEVICE_CLASSES.has(deviceClass);
 }
 
 export class ActionError extends Error {

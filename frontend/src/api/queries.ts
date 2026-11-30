@@ -1,14 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { optimisticEntity, replaceEntity } from '../apps/ha/controls';
-import { apiGet, apiPost } from './client';
+import { apiGet, apiPost, apiPut } from './client';
 import type { HaActionRequest, HaActionResponse, HaEntitiesResponse, Me } from './types';
+
+const ME_KEY = ['me'] as const;
 
 export const useMe = () =>
   useQuery({
-    queryKey: ['me'],
+    queryKey: ME_KEY,
     queryFn: ({ signal }) => apiGet<Me>('/api/me', signal),
     staleTime: 5 * 60_000,
   });
+
+/** Saves the display name; the server's answer replaces the cached profile. */
+export function useUpdateMe() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (displayName: string) => apiPut<Me>('/api/me', { displayName }),
+    onSuccess: (me) => qc.setQueryData(ME_KEY, me),
+  });
+}
 
 const ENTITIES_KEY = ['ha', 'entities'] as const;
 
@@ -38,6 +49,7 @@ export function useHaAction() {
         const current = previous.entities.find((e) => e.entityId === req.entityId);
         if (current) {
           qc.setQueryData<HaEntitiesResponse>(ENTITIES_KEY, {
+            ...previous,
             entities: replaceEntity(previous.entities, optimisticEntity(current, req)),
           });
         }
@@ -49,7 +61,7 @@ export function useHaAction() {
     },
     onSuccess: (res) => {
       qc.setQueryData<HaEntitiesResponse>(ENTITIES_KEY, (old) =>
-        old ? { entities: replaceEntity(old.entities, res.entity) } : old,
+        old ? { ...old, entities: replaceEntity(old.entities, res.entity) } : old,
       );
     },
     onSettled: () => {
