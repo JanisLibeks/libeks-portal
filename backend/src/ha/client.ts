@@ -16,6 +16,15 @@ export interface HaApi {
   callService(domain: string, service: string, data: Record<string, unknown>): Promise<HaState[]>;
   /** Renders a Jinja template in Home Assistant (POST /api/template) and returns the text. */
   renderTemplate(template: string): Promise<string>;
+  /** Daily forecast of a weather entity (weather.get_forecasts); optional in fakes. */
+  getForecast?(entityId: string): Promise<ForecastDay[]>;
+}
+
+export interface ForecastDay {
+  datetime: string;
+  condition?: string;
+  temperature?: number;
+  templow?: number;
 }
 
 export class HaUnavailableError extends Error {}
@@ -50,6 +59,22 @@ export class HaClient implements HaApi {
   async renderTemplate(template: string): Promise<string> {
     const res = await this.raw('/api/template', { method: 'POST', body: JSON.stringify({ template }) });
     return res.text();
+  }
+
+  async getForecast(entityId: string): Promise<ForecastDay[]> {
+    const res = await this.request<{ service_response?: Record<string, { forecast?: unknown[] }> }>(
+      '/api/services/weather/get_forecasts?return_response',
+      { method: 'POST', body: JSON.stringify({ entity_id: entityId, type: 'daily' }) },
+    );
+    const list = res.service_response?.[entityId]?.forecast ?? [];
+    return list
+      .filter((d): d is Record<string, unknown> => typeof d === 'object' && d !== null)
+      .map((d) => ({
+        datetime: String(d['datetime'] ?? ''),
+        condition: typeof d['condition'] === 'string' ? d['condition'] : undefined,
+        temperature: typeof d['temperature'] === 'number' ? d['temperature'] : undefined,
+        templow: typeof d['templow'] === 'number' ? d['templow'] : undefined,
+      }));
   }
 
   async ping(): Promise<HaStatus> {

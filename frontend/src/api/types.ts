@@ -31,7 +31,8 @@ export type HaAction =
   | 'close'
   | 'stop'
   | 'set_position'
-  | 'set_temperature';
+  | 'set_temperature'
+  | 'press';
 
 export interface HaEntity {
   entityId: string;
@@ -46,6 +47,12 @@ export interface HaEntity {
     hvac_action?: string;
     unit_of_measurement?: string;
     device_class?: string;
+    /** cover groups: member entity IDs */
+    entity_id?: string[];
+    /** calendars: the next event */
+    message?: string;
+    start_time?: string;
+    all_day?: boolean;
   };
   lastChanged: string;
   /** Actions this user may perform (empty = read-only). */

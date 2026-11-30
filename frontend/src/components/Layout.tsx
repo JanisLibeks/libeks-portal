@@ -11,8 +11,9 @@ export function Layout() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      {/* Compact sticky top bar; extends under the status bar when installed as an app */}
-      <header className="pt-safe sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-md">
+      {/* Compact sticky top bar; extends under the status bar when installed as an app.
+          The wall display (kiosk) has nothing to navigate to, so it gets the whole screen. */}
+      <header className={`pt-safe sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-md ${me.data?.isKiosk ? 'hidden' : ''}`}>
         <div className={`mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${wide ? 'wall:h-12 wall:max-w-none' : ''}`}>
           <Link to="/" className="tap -ml-2 flex h-11 items-center gap-2 rounded-xl px-2 text-lg font-semibold tracking-tight">
             <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent">

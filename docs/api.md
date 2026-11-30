@@ -100,6 +100,20 @@ Supported actions per domain:
 | `switch`, `input_boolean`, `fan` | `turn_on`, `turn_off`, `toggle` | — |
 | `cover` | `open`, `close`, `stop`, `set_position` | position 0–100 (%) |
 | `climate` | `set_temperature` | °C, 5–30, step 0.5 |
+| `script` | `turn_on` (e.g. a script calling `rest_command.open_village_gate`) | — |
+| `button` | `press` | — |
+
+Read-only entities shown by the Māja page (expose them with the `portal` label): `weather.*` (current
+condition + `temperature`), `calendar.*` (waste collection: `message`, `start_time`, `all_day` of the
+next event), `sensor.*` with `device_class: battery` (phone batteries), other sensors. Exposed
+attributes: `brightness`, `current_position`, `current_temperature`, `temperature`, `hvac_action`,
+`unit_of_measurement`, `device_class`, `entity_id` (cover-group members), `message`, `start_time`,
+`all_day`; everything else is dropped.
+
+### `GET /api/apps/ha/forecast/:entityId` (requires app `ha`)
+Daily forecast of an exposed `weather.*` entity (HA `weather.get_forecasts`, cached 30 min):
+`{ "forecast": [{ "datetime": "2026-12-01T…", "condition": "cloudy", "temperature": -2.4, "templow": -4.8 }] }`
+(max 7 days). 404 for anything that is not an exposed weather entity.
 
 ### `POST /api/apps/ha/actions` (requires app `ha`, role ≠ `viewer`)
 Request (JSON):

@@ -7,7 +7,8 @@ export type ActionName =
   | 'close'
   | 'stop'
   | 'set_position'
-  | 'set_temperature';
+  | 'set_temperature'
+  | 'press';
 
 const ON_OFF: ActionName[] = ['turn_on', 'turn_off', 'toggle'];
 
@@ -19,6 +20,9 @@ const DOMAIN_ACTIONS: Record<string, ActionName[]> = {
   fan: ON_OFF,
   cover: ['open', 'close', 'stop', 'set_position'],
   climate: ['set_temperature'],
+  // e.g. a script that calls rest_command.open_village_gate (Ciemata gate)
+  script: ['turn_on'],
+  button: ['press'],
 };
 
 export const domainOf = (entityId: string) => entityId.split('.')[0] ?? '';
@@ -60,6 +64,8 @@ export function toServiceCall(entityId: string, action: string, value?: number):
     case 'turn_off':
     case 'toggle':
       return { domain, service: action, data: target };
+    case 'press':
+      return { domain: 'button', service: 'press', data: target };
     case 'set_brightness':
       return { domain: 'light', service: 'turn_on', data: { ...target, brightness_pct: intInRange(value, 1, 100) } };
     case 'open':

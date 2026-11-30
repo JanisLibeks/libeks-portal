@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { audit, getAppRole, type User } from '../../db.js';
-import type { HaApi, HaState } from '../../ha/client.js';
+import type { ForecastDay, HaApi, HaState } from '../../ha/client.js';
 import { ActionError, controlsFor, RateLimiter, toServiceCall, type ActionName } from './actions.js';
 import { isSecure, needsConfirm, type EntityPolicy } from './policy.js';
 import { SILENT, type Notifier } from './notify.js';
@@ -19,6 +19,12 @@ const ALLOWED_ATTRIBUTES = [
   'hvac_action',
   'unit_of_measurement',
   'device_class',
+  // cover groups: their members (the UI nests e.g. the dining-room blinds under their group)
+  'entity_id',
+  // calendars (waste collection): the next event
+  'message',
+  'start_time',
+  'all_day',
 ] as const;
 
 const EMPTY_POLICY: EntityPolicy = { allowed: new Set(), confirm: new Set(), secure: new Set() };
@@ -207,6 +213,20 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       },
     });
   }
+
+  // Daily weather forecast (wall display), cached 30 min per weather entity.
+  const forecasts = new Map<string, { at: number; days: ForecastDay[] }>();
+  app.get<{ Params: { entityId: string } }>('/api/apps/ha/forecast/:entityId', async (req, reply) => {
+    const { entityId } = req.params;
+    const policy = await refreshPolicy();
+    if (!entityId.startsWith('weather.') || !visibleTo(req.user!, policy, entityId)) return reply.code(404).send({ error: 'not_found' });
+    if (!deps.ha.getForecast) return { forecast: [] };
+    const cached = forecasts.get(entityId);
+    if (cached && Date.now() - cached.at < 30 * 60_000) return { forecast: cached.days };
+    const days = (await deps.ha.getForecast(entityId)).slice(0, 7);
+    forecasts.set(entityId, { at: Date.now(), days });
+    return { forecast: days };
+  });
 
   app.post<{ Body: ActionBody }>(
     '/api/apps/ha/actions',
