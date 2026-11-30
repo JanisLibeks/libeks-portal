@@ -28,6 +28,10 @@ export interface Settings {
   /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
   notifyService: string;
   notifyOn: NotifyOn;
+  /** Optional Cloudflare Access sync for guests ('' = off). */
+  cloudflare: { apiToken: string; accountId: string; guestGroupId: string };
+  /** Base URL for links in notifications. */
+  portalUrl: string;
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -46,6 +50,10 @@ interface AddonOptions {
   kill_switch_entity?: string;
   notify_service?: string;
   notify_on?: string;
+  cloudflare_api_token?: string;
+  cloudflare_account_id?: string;
+  access_guest_group_id?: string;
+  portal_url?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -97,6 +105,12 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     killSwitchEntity: pick(o.kill_switch_entity, env.KILL_SWITCH_ENTITY, 'input_boolean.portal_remote_access'),
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
+    cloudflare: {
+      apiToken: pick(o.cloudflare_api_token, env.CLOUDFLARE_API_TOKEN, ''),
+      accountId: pick(o.cloudflare_account_id, env.CLOUDFLARE_ACCOUNT_ID, ''),
+      guestGroupId: pick(o.access_guest_group_id, env.ACCESS_GUEST_GROUP_ID, ''),
+    },
+    portalUrl: pick(o.portal_url, env.PORTAL_URL, 'https://libeks.eu') || 'https://libeks.eu',
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
 }

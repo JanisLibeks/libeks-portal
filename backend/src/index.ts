@@ -6,6 +6,7 @@ import { AccessVerifier } from './auth/access.js';
 import { HaClient } from './ha/client.js';
 import { HaWsClient, wsUrlFor } from './ha/ws.js';
 import { buildApp } from './app.js';
+import { CloudflareAccessSync, cloudflareConfigured } from './guests/cloudflare.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
 const settings = loadSettings();
@@ -38,6 +39,19 @@ const app = buildApp({
   notifyService: settings.notifyService,
   notifyOn: settings.notifyOn,
   haEvents: haWs,
+  accessSync: cloudflareConfigured({
+    apiToken: settings.cloudflare.apiToken,
+    accountId: settings.cloudflare.accountId,
+    groupId: settings.cloudflare.guestGroupId,
+  })
+    ? new CloudflareAccessSync({
+        apiToken: settings.cloudflare.apiToken,
+        accountId: settings.cloudflare.accountId,
+        groupId: settings.cloudflare.guestGroupId,
+      })
+    : undefined,
+  portalUrl: settings.portalUrl,
+  guestSweep: true,
   version: pkg.version,
   logger: true,
 });
@@ -57,6 +71,7 @@ app.log.info(
     killSwitch: settings.killSwitchEntity || null,
     notify: settings.notifyService || 'persistent_notification',
     notifyOn: settings.notifyOn,
+    guestAccessSync: Boolean(settings.cloudflare.apiToken && settings.cloudflare.accountId && settings.cloudflare.guestGroupId),
   },
   'Home Assistant settings',
 );

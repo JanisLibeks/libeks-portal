@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { useMe } from '../api/queries';
 import { Icon } from '../components/Icon';
 import { NameForm } from '../components/NameForm';
+import { GuestBanner } from '../components/GuestBanner';
 import { ErrorState, Skeleton } from '../components/States';
 import { t } from '../i18n/lv';
 import { greetingName } from './profile';
@@ -31,7 +32,9 @@ export function LauncherPage() {
         <p className="mt-1 text-muted">{t.launcherSubtitle}</p>
       </div>
 
-      {displayName === null && (
+      <GuestBanner />
+
+      {displayName === null && !me.data.isGuest && (
         <section className="space-y-3 rounded-card border border-accent/40 bg-accent-soft p-4" aria-labelledby="name-prompt">
           <div>
             <h2 id="name-prompt" className="font-semibold">

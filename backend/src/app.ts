@@ -10,6 +10,12 @@ import { policyProvider } from './apps/ha/policy.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
 import type { NotifyOn } from './settings.js';
 import type { HaEventSource } from './ha/ws.js';
+import { APPS } from './apps/registry.js';
+import { resolveGuest } from './guests/store.js';
+import { GuestService, type ApprovalGuard } from './guests/service.js';
+import { NO_SYNC, type AccessSync } from './guests/cloudflare.js';
+import { registerGuestApprovalRoute } from './guests/routes.js';
+import { registerAdminRoutes } from './admin/routes.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -40,6 +46,16 @@ export interface AppDeps {
   notifier?: Notifier;
   /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
   haEvents?: HaEventSource;
+  /** Cloudflare Access group sync for guests (default: off) */
+  accessSync?: AccessSync;
+  /** base URL for links in notifications (default https://libeks.eu) */
+  portalUrl?: string;
+  /** extra check before an admin approval executes (fingerprint step-up hook; default allow) */
+  approvalGuard?: ApprovalGuard;
+  /** run the 60 s guest/approval sweep (default false; index.ts turns it on) */
+  guestSweep?: boolean;
+  /** clock (tests) */
+  now?: () => Date;
   version: string;
   logger?: boolean;
 }
@@ -53,6 +69,7 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 16 * 1024 });
+  const now = deps.now ?? (() => new Date());
 
   app.decorateRequest('user', null);
 
@@ -76,10 +93,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply.code(401).send({ error: 'unauthorized' });
     }
 
-    const user = getUser(deps.db, identity.email);
+    let user = getUser(deps.db, identity.email);
     if (!user) {
-      req.log.warn({ email: identity.email }, 'authenticated but unknown user');
-      return reply.code(403).send({ error: 'forbidden' });
+      // Not a regular user: maybe a guest. The time window is checked on EVERY request.
+      const guest = resolveGuest(deps.db, identity.email, now());
+      if (guest.kind === 'inactive') return reply.code(403).send({ error: 'guest_expired' });
+      if (guest.kind === 'none') {
+        req.log.warn({ email: identity.email }, 'authenticated but unknown user');
+        return reply.code(403).send({ error: 'forbidden' });
+      }
+      user = guest.user;
     }
     req.user = user;
   });
@@ -103,12 +126,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     ha: await deps.ha.ping(),
   }));
 
-  const meView = (user: User) => ({
-    email: user.email,
-    displayName: user.displayName,
-    isAdmin: user.isAdmin,
-    apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email)),
-  });
+  const meView = (user: User) =>
+    user.guest
+      ? {
+          email: user.email,
+          displayName: user.displayName,
+          isAdmin: false,
+          isGuest: true,
+          validUntil: user.guest.validUntil,
+          apps: APPS.filter((a) => a.id === 'ha'),
+        }
+      : {
+          email: user.email,
+          displayName: user.displayName,
+          isAdmin: user.isAdmin,
+          isGuest: false,
+          apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email)),
+        };
 
   app.get('/api/me', async (req) => meView(req.user!));
 
@@ -125,6 +159,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     },
     async (req, reply) => {
+      if (req.user!.guest) return reply.code(403).send({ error: 'forbidden' }); // the admin names guests
       const name = cleanDisplayName(req.body.displayName);
       if (!name) return reply.code(400).send({ error: 'invalid_name' });
       setDisplayName(deps.db, req.user!.email, name);
@@ -149,11 +184,29 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
   const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log);
 
+  const guests = new GuestService({
+    db: deps.db,
+    ha: deps.ha,
+    policy,
+    notifier,
+    accessSync: deps.accessSync ?? NO_SYNC,
+    killSwitchEntity: deps.killSwitchEntity,
+    portalUrl: deps.portalUrl ?? 'https://libeks.eu',
+    log: app.log,
+    now,
+  });
+  if (deps.guestSweep) {
+    app.addHook('onReady', async () => guests.start());
+    app.addHook('onClose', async () => guests.stop());
+  }
+
+  registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now });
+
   // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {
     scope.addHook('preHandler', async (req, reply) => {
       const user = req.user!;
-      if (!user.isAdmin && !getUserAppIds(deps.db, user.email).includes('ha')) {
+      if (!user.isAdmin && !user.guest && !getUserAppIds(deps.db, user.email).includes('ha')) {
         return reply.code(403).send({ error: 'forbidden' });
       }
     });
@@ -164,7 +217,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       killSwitchEntity: deps.killSwitchEntity,
       notifier,
       events: deps.haEvents,
+      guests: { requestApproval: (user, input) => guests.requestApproval(user, input) },
     });
+    registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
 
   return app;

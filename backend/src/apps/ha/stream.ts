@@ -4,8 +4,8 @@ import type { HaEventSource } from '../../ha/ws.js';
 
 export interface HaStreamDeps {
   events: HaEventSource;
-  /** whitelist check (entity may be shown to this portal at all) */
-  isAllowed(entityId: string): boolean;
+  /** whitelist check (entity may be shown to this user at all) */
+  isAllowed(entityId: string, req: FastifyRequest): boolean;
   /** builds the per-request public view (same shape as /entities items) */
   view(req: FastifyRequest): (state: HaState) => unknown;
   /** max concurrent streams per user (default 5) */
@@ -51,7 +51,7 @@ export function registerHaStream(app: FastifyInstance, deps: HaStreamDeps): void
 
     write(sseEvent('hello', { connected: deps.events.connected }));
     const offState = deps.events.onState(({ entityId, newState }) => {
-      if (!newState || !deps.isAllowed(entityId)) return;
+      if (!newState || !deps.isAllowed(entityId, req)) return;
       write(sseEvent('state', toView(newState)));
     });
     const offConn = deps.events.onConnection((connected) => write(sseEvent('hello', { connected })));

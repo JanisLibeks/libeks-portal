@@ -34,7 +34,10 @@ All responses are JSON. Errors: `{ "error": "<code>" }` with status 401 (not aut
   ]
 }
 ```
-`displayName` is `null` until the user sets it.
+`displayName` is `null` until the user sets it. `isGuest` is `false` for regular users.
+
+Guests (see "Guests" below) get
+`{ "email", "displayName": "<name the admin gave>", "isAdmin": false, "isGuest": true, "validUntil": "<ISO>", "apps": [ha] }`.
 
 ### `PUT /api/me`
 Request (JSON): `{ "displayName": "Jānis" }` — trimmed, whitespace collapsed, 1–40 characters,
@@ -134,6 +137,54 @@ data: { …same shape as one item of /entities (incl. controls, requiresConfirm)
   safety net); otherwise it falls back to polling every 10 s and retries the stream with backoff
   (2 s → 60 s). The stream is closed while the page is hidden and reopened (plus a refresh) when visible.
 
+## Guests
+
+A guest is an email with a **time window** (max 7 days) and a list of devices, created by an admin.
+It is not a regular user (an email that is a regular user can't be a guest: 409 `already_user`).
+
+- Every request re-checks the window: expired or revoked → **403 `guest_expired`** (UI: "Piekļuve beigusies");
+  an unknown email stays 403 `forbidden`. Several active grants for one email are merged
+  (union of devices, latest end, approval required if any grant requires it).
+- `GET /api/apps/ha/entities` (and the stream) only contain the guest's devices ∩ the exposed set.
+  Guests can control them (like role `user`); `PUT /api/me` is 403 for guests.
+- **Secure devices** (gates…) with `needsApprovalSecure` (default on): `POST /api/apps/ha/actions` (after the
+  usual `confirm`) answers **202** `{ "approvalId", "status": "pending", "expiresAt" }` instead of running the
+  action. The admin gets a notification with a link `https://libeks.eu/approve/<id>` (companion app:
+  `data.url` / `data.clickAction`, so a tap opens the portal — this works away from home, unlike HA
+  notification buttons). An approval expires after **2 minutes**. When the admin approves, the backend runs
+  the stored action itself (audit: guest email, result `ok (approved by <admin>)`).
+- Every guest action notifies the admin ("Pēteris (viesis): Virtuve — ieslēgt") unless `notify_on: none`.
+  Guest created/revoked and approval requests are always sent.
+
+### `GET /api/apps/ha/approvals/:id` (requires app `ha`)
+The guest polls their own request (admins may read any; others get 404):
+`{ "approval": { "id", "status": "pending|approved|denied|expired|failed", "entityId", "entityName", "action", "value", "expiresAt" } }`
+
+## Admin API (admins only — everyone else, guests included, gets 403)
+
+The Worker proxy only forwards GET/POST, so changes use POST.
+
+| Method & path | Body | Result |
+|---|---|---|
+| `GET /api/admin/users` | — | `{ users: [{ email, displayName, isAdmin, createdAt, apps: [{ app, role }] }] }` |
+| `POST /api/admin/users` | `{ email, apps: [{ app: "ha", role: "user" \| "viewer" }] }` | 201 `{ users }`; 409 `already_exists`; 400 `invalid_email` / `invalid_apps` |
+| `POST /api/admin/users/:email/apps` | `{ apps: [...] }` (replaces all) | `{ users }`; 400 `admin_has_all_apps` for admins |
+| `POST /api/admin/users/:email/delete` | — | `{ users }`; 400 `cannot_delete_admin` (admins come from `admin_emails`, incl. yourself) |
+| `GET /api/admin/guests` | — | `{ guests: [{ id, email, name, createdBy, validFrom, validUntil, revokedAt, needsApprovalSecure, createdAt, entities[], status: active\|scheduled\|expired\|revoked }] }` |
+| `POST /api/admin/guests` | `{ email, name, entities[], validFrom?, validUntil, needsApprovalSecure? }` | 201 `{ guest }`; 400 `invalid_email` / `invalid_name` / `invalid_entities` (must be currently exposed) / `invalid_window` / `window_too_long` (> 7 days); 409 `already_user` |
+| `POST /api/admin/guests/:id/revoke` | — | `{ guest }` (ends access immediately, revokes the Cloudflare Access session if sync is on); 409 `already_revoked` |
+| `GET /api/admin/approvals?status=pending` | — | `{ approvals: [{ id, guestEmail, guestName, entityId, entityName, action, value, status, createdAt, expiresAt, decidedAt, decidedBy }] }` |
+| `GET /api/admin/approvals/:id` | — | `{ approval }` |
+| `POST /api/admin/approvals/:id/approve` | — | `{ approval }` (executed once); 409 `not_pending` (already decided/expired); 400/503 `guest_expired`, `forbidden`, `remote_disabled` (status `failed`); the step-up hook may refuse (e.g. 403) |
+| `POST /api/admin/approvals/:id/deny` | — | `{ approval }`; 409 `not_pending` |
+| `GET /api/admin/audit?limit=100` | — | `{ entries: [{ id, ts, email, app, action, target, result, ip }] }` (max 500) |
+
+### Optional Cloudflare Access sync
+Add-on options `cloudflare_api_token`, `cloudflare_account_id`, `access_guest_group_id` (all three, else off).
+Every 60 s (and right after create/revoke) the backend sets the Access group's include list to the emails
+of the currently active guests (`PUT /accounts/{acc}/access/groups/{group}`; an empty list becomes a
+placeholder rule that matches nobody) and calls `POST /accounts/{acc}/access/organizations/revoke_user`
+for guests whose access ended. The sweep also expires pending approvals. The token is never logged.
+
 ### Planned
-- Fingerprint (WebAuthn) step-up for `requiresStepUp` entities
-- Admin: `GET/PUT /api/admin/users` — users and per-app permissions
+- Fingerprint (WebAuthn) step-up for `requiresStepUp` entities (hook `approvalGuard` for approving guest requests)

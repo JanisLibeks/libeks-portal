@@ -30,6 +30,10 @@ options:
   kill_switch_entity: input_boolean.portal_remote_access
   notify_service: ""
   notify_on: all
+  portal_url: https://libeks.eu
+  cloudflare_api_token: ""
+  cloudflare_account_id: ""
+  access_guest_group_id: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -48,3 +52,8 @@ schema:
   kill_switch_entity: str?
   notify_service: str?
   notify_on: list(all|secure|none)?
+  portal_url: url?
+  # Optional: keeps a Cloudflare Access group = active guests (token needs Access: Organizations, Identity Providers, and Groups — Edit)
+  cloudflare_api_token: password?
+  cloudflare_account_id: str?
+  access_guest_group_id: str?

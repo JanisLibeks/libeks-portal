@@ -1,0 +1,56 @@
+/** Pure helpers for the guest form (tested). */
+
+export type DurationPreset = 'h1' | 'tonight' | 'd1' | 'd3' | 'custom';
+
+export const PRESETS: DurationPreset[] = ['h1', 'tonight', 'd1', 'd3', 'custom'];
+
+const HOUR = 3600_000;
+
+/**
+ * End of the guest window for a preset. "tonight" = today 23:00 local time; if it's already
+ * past 22:00, tomorrow 23:00 (so the guest gets at least an hour).
+ */
+export function presetUntil(preset: Exclude<DurationPreset, 'custom'>, now: Date): Date {
+  switch (preset) {
+    case 'h1':
+      return new Date(now.getTime() + HOUR);
+    case 'd1':
+      return new Date(now.getTime() + 24 * HOUR);
+    case 'd3':
+      return new Date(now.getTime() + 72 * HOUR);
+    case 'tonight': {
+      const d = new Date(now);
+      d.setHours(23, 0, 0, 0);
+      if (d.getTime() - now.getTime() < HOUR) d.setDate(d.getDate() + 1);
+      return d;
+    }
+  }
+}
+
+/** `<input type="datetime-local">` value (local time, minutes) ↔ Date */
+export function toLocalInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export function fromLocalInput(v: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
+  const d = new Date(v); // parsed as local time
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** "1. dec. 23:00" style Latvian date-time. */
+export function formatLv(iso: string | Date, timeZone?: string): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  return d.toLocaleString('lv-LV', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone });
+}
+
+export const PORTAL_URL = 'https://libeks.eu';
+
+/** The message the admin sends to the guest (WhatsApp etc.). */
+export function shareText(name: string, email: string, validUntil: string | Date, timeZone?: string): string {
+  return `Sveiks, ${name}! Atver ${PORTAL_URL} un ielogojies ar Google (${email}). Piekļuve līdz ${formatLv(validUntil, timeZone)}.`;
+}
+
+/** Seconds left until an ISO time (never negative). */
+export const secondsLeft = (iso: string, now: number = Date.now()) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));

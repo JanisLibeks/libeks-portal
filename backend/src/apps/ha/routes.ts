@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { audit, getAppRole } from '../../db.js';
+import { audit, getAppRole, type User } from '../../db.js';
 import type { HaApi, HaState } from '../../ha/client.js';
 import { ActionError, controlsFor, RateLimiter, toServiceCall, type ActionName } from './actions.js';
 import { isSecure, needsConfirm, type EntityPolicy } from './policy.js';
@@ -63,7 +63,17 @@ export interface HaRouteDeps {
   actionLimitPerMinute?: number;
   /** live state changes; enables GET /api/apps/ha/stream */
   events?: HaEventSource;
+  /** guest access: secure actions of guests become approval requests (see guests/service.ts) */
+  guests?: {
+    requestApproval(user: User, input: { entityId: string; entityName: string; action: string; value?: number }): {
+      id: string;
+      expiresAt: string;
+    };
+  };
 }
+
+/** Guests only see the devices of their grant; everyone else sees the whole policy. */
+const visibleTo = (user: User, policy: EntityPolicy, id: string) => policy.allowed.has(id) && (!user.guest || user.guest.entities.has(id));
 
 interface ActionBody {
   entityId: string;
@@ -94,6 +104,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
   const canControl = (req: FastifyRequest) => {
     const user = req.user!;
+    if (user.guest) return true; // guests control the devices of their grant
     return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
   };
 
@@ -126,7 +137,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     const view = { canControl: canControl(req) && enabled, policy };
     return {
       remoteEnabled: enabled,
-      entities: states.filter((s) => policy.allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
+      entities: states.filter((s) => visibleTo(req.user!, policy, s.entity_id)).map((s) => toPublicEntity(s, view)),
     };
   });
 
@@ -139,7 +150,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
     registerHaStream(app, {
       events: deps.events,
-      isAllowed: (id) => currentPolicy.allowed.has(id),
+      isAllowed: (id, req) => visibleTo(req.user!, currentPolicy, id),
       view: (req) => {
         const control = canControl(req);
         return (s) => {
@@ -182,7 +193,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
       if (!canControl(req)) return fail(403, 'forbidden');
       const policy = await refreshPolicy();
-      if (!policy.allowed.has(entityId)) return fail(403, 'forbidden');
+      if (!visibleTo(user, policy, entityId)) return fail(403, 'forbidden');
       if (!limiter.allow(user.email)) return fail(429, 'rate_limited');
 
       let call;
@@ -203,16 +214,25 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       if (!current) return fail(404, 'not_found');
       if (needsConfirm(current, policy) && confirm !== true) return fail(409, 'confirmation_required');
 
+      // Guests: secure devices (gates…) need the admin's live approval; the backend runs the action later.
+      if (user.guest && user.guest.needsApprovalSecure && isSecure(current, policy)) {
+        if (!deps.guests) return fail(403, 'forbidden');
+        const approval = deps.guests.requestApproval(user, { entityId, entityName: toPublicEntity(current).name, action, value });
+        log('pending_approval');
+        return reply.code(202).send({ approvalId: approval.id, status: 'pending', expiresAt: approval.expiresAt });
+      }
+
       const changed = await deps.ha.callService(call.domain, call.service, call.data);
       const after = changed.find((s) => s.entity_id === entityId) ?? (await deps.ha.getState(entityId)) ?? current;
       log('ok');
       req.log.info({ email: user.email, entityId, action, value }, 'ha action');
       notifier.actionDone({
-        who: whoIs(user),
+        who: user.guest ? `${whoIs(user)} (viesis)` : whoIs(user),
         entityName: toPublicEntity(current).name,
         action,
         value,
-        secure: isSecure(current, policy),
+        // every guest action is reported unless notify_on is 'none'
+        secure: Boolean(user.guest) || isSecure(current, policy),
       });
       return { entity: toPublicEntity(after, { canControl: true, policy }) };
     },

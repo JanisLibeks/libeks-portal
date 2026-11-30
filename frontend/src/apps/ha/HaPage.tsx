@@ -12,6 +12,9 @@ import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
 import { actionErrorMessage, actionLabel, hasMoreControls, sheetKind, tapBehavior } from './controls';
 import { groupEntities, groupOf, isActive, tileDetail } from './format';
 import { useHaStream } from './stream';
+import { isPending } from '../../api/types';
+import { GuestBanner } from '../../components/GuestBanner';
+import { PendingApprovals, useGuestApprovals } from './approvals';
 
 function stateLabel(e: HaEntity): string {
   if (groupOf(e.domain) === 'sensor' && e.attributes.unit_of_measurement) {
@@ -106,6 +109,7 @@ export function HaPage() {
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ e: HaEntity; req: HaActionRequest } | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const approvals = useGuestApprovals();
 
   const entities = q.data?.entities ?? [];
   const sheetEntity = entities.find((x) => x.entityId === sheetFor) ?? null;
@@ -127,7 +131,9 @@ export function HaPage() {
     haptic();
     setBusy(e.entityId, true);
     try {
-      await action.mutateAsync(req);
+      const res = await action.mutateAsync(req);
+      // Guest on a secure device: wait for the owner's approval
+      if (isPending(res)) approvals.track(res.approvalId, e.entityId, e.name);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
@@ -173,6 +179,9 @@ export function HaPage() {
         )}
       </div>
 
+      <GuestBanner />
+      <PendingApprovals items={approvals.items} />
+
       {q.isPending && (
         <div className={GRID}>
           {Array.from({ length: 6 }, (_, i) => (
@@ -213,7 +222,7 @@ export function HaPage() {
                 <EntityTile
                   key={e.entityId}
                   e={e}
-                  busy={busyIds.has(e.entityId)}
+                  busy={busyIds.has(e.entityId) || approvals.pendingIds.has(e.entityId)}
                   onTap={() => onTap(e)}
                   onMore={() => setSheetFor(e.entityId)}
                 />
