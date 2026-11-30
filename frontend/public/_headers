@@ -1,8 +1,16 @@
 # Cloudflare Workers static assets: response headers.
 # HTML (and the SPA fallback) must always be revalidated so a new deploy shows up at once;
 # Vite's hashed files in /assets never change, so they can be cached forever.
+# Security headers: no framing (clickjacking of gate buttons), scripts only from this origin,
+# API/SSE only to this origin (the Worker proxies /api), HTTPS only.
 /*
   Cache-Control: no-cache
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
 /assets/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
