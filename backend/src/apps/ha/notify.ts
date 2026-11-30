@@ -1,5 +1,5 @@
 import type { HaApi } from '../../ha/client.js';
-import type { NotifyOn } from '../../settings.js';
+import type { NotifyFrom, NotifyOn } from '../../settings.js';
 
 const ACTION_LABELS: Record<string, (v?: number) => string> = {
   turn_on: () => 'ieslēgt',
@@ -31,9 +31,29 @@ export function notifyTarget(service: string): { domain: string; service: string
   return dot > 0 ? { domain: s.slice(0, dot), service: s.slice(dot + 1) } : { domain: 'notify', service: s };
 }
 
+/** Who performed an action: an admin, another user, a guest or the wall display. */
+export type ActorKind = 'admin' | 'user' | 'guest' | 'kiosk';
+
+export interface ActionNotice {
+  who: string;
+  entityName: string;
+  action: string;
+  value?: number;
+  secure: boolean;
+  /** missing = treated as a guest (always eligible) */
+  by?: ActorKind;
+}
+
+/** `notify_from`: guests → only guests; others → everyone except admins; everyone → all. */
+export function fromAllowed(from: NotifyFrom, by: ActorKind = 'guest'): boolean {
+  if (from === 'everyone') return true;
+  if (from === 'others') return by !== 'admin';
+  return by === 'guest';
+}
+
 export interface Notifier {
   /** Fire-and-forget: never throws, never blocks the action. */
-  actionDone(input: { who: string; entityName: string; action: string; value?: number; secure: boolean }): void;
+  actionDone(input: ActionNotice): void;
   /** Security-relevant notice (e.g. a new phone was registered); sent unless notify_on is 'none'. */
   notice?(message: string): void;
   /**
@@ -50,10 +70,12 @@ export class HaNotifier implements Notifier {
     private readonly service: string,
     private readonly on: NotifyOn,
     private readonly log: { warn(obj: object, msg: string): void },
+    private readonly from: NotifyFrom = 'everyone',
   ) {}
 
-  actionDone(input: { who: string; entityName: string; action: string; value?: number; secure: boolean }): void {
+  actionDone(input: ActionNotice): void {
     if (this.on === 'none' || (this.on === 'secure' && !input.secure)) return;
+    if (!fromAllowed(this.from, input.by)) return;
     const message = formatActionMessage(input.who, input.entityName, input.action, input.value);
     this.send({ message });
   }

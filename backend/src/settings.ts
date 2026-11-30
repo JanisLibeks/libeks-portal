@@ -28,6 +28,8 @@ export interface Settings {
   /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
   notifyService: string;
   notifyOn: NotifyOn;
+  /** Whose actions notify: guests only (default), everyone except admins, or everyone. */
+  notifyFrom: NotifyFrom;
   /** WebAuthn relying party (passkeys are bound to this domain) and the page origin. */
   webauthn: { rpId: string; origin: string };
   /** Optional Cloudflare Access sync for guests ('' = off). */
@@ -54,6 +56,7 @@ interface AddonOptions {
   kill_switch_entity?: string;
   notify_service?: string;
   notify_on?: string;
+  notify_from?: string;
   webauthn_rp_id?: string;
   webauthn_origin?: string;
   cloudflare_api_token?: string;
@@ -64,6 +67,7 @@ interface AddonOptions {
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
+export type NotifyFrom = 'guests' | 'others' | 'everyone';
 
 const cleanList = (xs: string[]) => xs.map((s) => s.trim()).filter(Boolean);
 
@@ -112,6 +116,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     killSwitchEntity: pick(o.kill_switch_entity, env.KILL_SWITCH_ENTITY, 'input_boolean.portal_remote_access'),
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
+    notifyFrom: parseNotifyFrom(o.notify_from ?? env.NOTIFY_FROM),
     webauthn: {
       rpId: pick(o.webauthn_rp_id || undefined, env.WEBAUTHN_RP_ID, 'libeks.eu'),
       origin: pick(o.webauthn_origin || undefined, env.WEBAUTHN_ORIGIN, 'https://libeks.eu').replace(/\/+$/, ''),
@@ -133,6 +138,10 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 
 export function parseNotifyOn(v: string | undefined): NotifyOn {
   return v === 'secure' || v === 'none' ? v : 'all';
+}
+
+export function parseNotifyFrom(v: string | undefined): NotifyFrom {
+  return v === 'others' || v === 'everyone' ? v : 'guests';
 }
 
 export function normalizeTeamDomain(team: string): string {

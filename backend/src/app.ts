@@ -9,7 +9,7 @@ import { LabelResolver, NO_LABELS, type LabelSource } from './apps/ha/labels.js'
 import { policyProvider } from './apps/ha/policy.js';
 import { MetaResolver, type MetaSource } from './apps/ha/meta.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
-import type { NotifyOn } from './settings.js';
+import type { NotifyFrom, NotifyOn } from './settings.js';
 import type { HaEventSource } from './ha/ws.js';
 import { simpleWebAuthn, WebAuthnService, type WebAuthnCrypto } from './auth/webauthn.js';
 import { registerWebAuthnRoutes } from './auth/webauthn-routes.js';
@@ -48,6 +48,7 @@ export interface AppDeps {
   killSwitchEntity?: string;
   notifyService?: string;
   notifyOn?: NotifyOn;
+  notifyFrom?: NotifyFrom;
   /** override the notifier (tests) */
   notifier?: Notifier;
   /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
@@ -213,7 +214,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     },
     labelSource,
   );
-  const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log);
+  const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log, deps.notifyFrom ?? 'everyone');
 
   const webauthn = deps.webauthn && !deps.kiosk
     ? new WebAuthnService({

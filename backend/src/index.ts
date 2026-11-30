@@ -39,6 +39,7 @@ const deps = {
   killSwitchEntity: settings.killSwitchEntity,
   notifyService: settings.notifyService,
   notifyOn: settings.notifyOn,
+  notifyFrom: settings.notifyFrom,
   haEvents: haWs,
   webauthn: settings.webauthn,
   accessSync: cloudflareConfigured({
@@ -80,6 +81,7 @@ app.log.info(
     killSwitch: settings.killSwitchEntity || null,
     notify: settings.notifyService || 'persistent_notification',
     notifyOn: settings.notifyOn,
+    notifyFrom: settings.notifyFrom,
     guestAccessSync: Boolean(settings.cloudflare.apiToken && settings.cloudflare.accountId && settings.cloudflare.guestGroupId),
   },
   'Home Assistant settings',

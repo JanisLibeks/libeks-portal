@@ -139,9 +139,11 @@ Errors:
 | 503 | `remote_disabled` | the kill switch is off |
 
 Every action (allowed or rejected) is written to the backend audit log.
-Every successful action sends a notification (`notify_service`, e.g. `notify.mobile_app_phone`;
-empty = HA persistent notification; `notify_on`: `all` | `secure` | `none`), e.g.
-"Jānis: Virtuve — ieslēgt". A failed notification never fails the action.
+A successful action can send a notification (`notify_service`, e.g. `notify.mobile_app_phone`;
+empty = HA persistent notification), e.g. "Jānis: Virtuve — ieslēgt". Two filters, both must match:
+`notify_on` = which actions (`all` | `secure` = secure entities such as gates only | `none`) and
+`notify_from` = whose (`guests` (default) | `others` = everyone except admins, incl. the wall display |
+`everyone`). A failed notification never fails the action.
 POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
 
 ### `GET /api/apps/ha/stream` (requires app `ha`) — live updates
@@ -212,7 +214,8 @@ It is not a regular user (an email that is a regular user can't be a guest: 409 
   `data.url` / `data.clickAction`, so a tap opens the portal — this works away from home, unlike HA
   notification buttons). An approval expires after **2 minutes**. When the admin approves, the backend runs
   the stored action itself (audit: guest email, result `ok (approved by <admin>)`).
-- Every guest action notifies the admin ("Pēteris (viesis): Virtuve — ieslēgt") unless `notify_on: none`.
+- Guest actions notify the admin ("Pēteris (viesis): Virtuve — ieslēgt") as filtered by `notify_on`
+  (`notify_from` always includes guests).
   Guest created/revoked and approval requests are always sent.
 
 ### `GET /api/apps/ha/approvals/:id` (requires app `ha`)

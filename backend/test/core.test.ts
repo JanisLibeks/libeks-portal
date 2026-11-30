@@ -7,8 +7,8 @@ import type { HaApi, HaState } from '../src/ha/client.js';
 import type { AccessVerifier } from '../src/auth/access.js';
 import { LabelResolver, labelTemplate, parseEntityList } from '../src/apps/ha/labels.js';
 import { buildPolicy } from '../src/apps/ha/policy.js';
-import { formatActionMessage, HaNotifier, notifyTarget, NOTIFY_TITLE } from '../src/apps/ha/notify.js';
-import { parseNotifyOn } from '../src/settings.js';
+import { formatActionMessage, fromAllowed, HaNotifier, notifyTarget, NOTIFY_TITLE } from '../src/apps/ha/notify.js';
+import { parseNotifyFrom, parseNotifyOn } from '../src/settings.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
 const T = '2026-11-30T10:00:00Z';
@@ -119,6 +119,27 @@ test('HaNotifier respects notify_on and never throws', async () => {
   assert.equal(sent.length, 3);
   assert.deepEqual(sent[0], { domain: 'notify', service: 'phone', data: { title: NOTIFY_TITLE, message: 'J: Virtuve — pārslēgt' } });
   assert.equal(warns.length, 1);
+});
+
+test('notify_from filters by who acted', async () => {
+  const sent: string[] = [];
+  const ha = { callService: async (_d: string, _s: string, data: Record<string, unknown>) => { sent.push(String(data.message)); return []; } };
+  const log = { warn: () => {} };
+  const gate = { entityName: 'Vārti', action: 'open', secure: true };
+  const guestsOnly = new HaNotifier(ha, 'notify.phone', 'secure', log, 'guests');
+  guestsOnly.actionDone({ ...gate, who: 'Admins', by: 'admin' });
+  guestsOnly.actionDone({ ...gate, who: 'Megija', by: 'user' });
+  guestsOnly.actionDone({ ...gate, who: 'Siena', by: 'kiosk' });
+  guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest' });
+  guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest', secure: false }); // light: not a gate
+  const others = new HaNotifier(ha, 'notify.phone', 'all', log, 'others');
+  others.actionDone({ ...gate, who: 'Admins', by: 'admin' });
+  others.actionDone({ ...gate, who: 'Megija', by: 'user' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(sent, ['Pēteris (viesis): Vārti — atvērt', 'Megija: Vārti — atvērt']);
+  assert.equal(parseNotifyFrom(undefined), 'guests');
+  assert.equal(parseNotifyFrom('others'), 'others');
+  assert.equal(fromAllowed('everyone', 'admin'), true);
 });
 
 // ---------- API: labels, kill switch, notifications, display name ----------

@@ -311,8 +311,8 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         entityName: decorate(toPublicEntity(current)).name,
         action,
         value,
-        // every guest action is reported unless notify_on is 'none'
-        secure: Boolean(user.guest) || Boolean(user.kiosk) || isSecure(current, policy),
+        secure: isSecure(current, policy),
+        by: user.guest ? 'guest' : user.kiosk ? 'kiosk' : user.isAdmin ? 'admin' : 'user',
       });
       return { entity: decorate(toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm, guest: guestView(req) })) };
     },

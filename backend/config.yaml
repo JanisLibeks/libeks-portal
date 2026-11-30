@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.7.0"
+version: "0.7.1"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -32,7 +32,8 @@ options:
   label_secure: portal-secure
   kill_switch_entity: input_boolean.portal_remote_access
   notify_service: ""
-  notify_on: all
+  notify_on: secure
+  notify_from: guests
   webauthn_rp_id: libeks.eu
   webauthn_origin: https://libeks.eu
   portal_url: https://libeks.eu
@@ -57,7 +58,10 @@ schema:
   label_secure: str?
   kill_switch_entity: str?
   notify_service: str?
+  # Action notifications: which actions (all | secure = gates only | none) and whose (guests | others = all but admins | everyone).
+  # Security notices (new phone, guest approval requests) are always sent.
   notify_on: list(all|secure|none)?
+  notify_from: list(guests|others|everyone)?
   webauthn_rp_id: str?
   webauthn_origin: url?
   portal_url: url?
