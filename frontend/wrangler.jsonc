@@ -6,6 +6,9 @@
   "name": "libeks-portal",
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
+  // Only the custom domains (libeks.eu, www → redirect) serve the site; no *.workers.dev or preview URLs.
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

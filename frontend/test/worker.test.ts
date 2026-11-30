@@ -46,6 +46,14 @@ describe('worker routing', () => {
     expect(e.assetCalls).toEqual([]);
   });
 
+  it('redirects www to the apex, keeping path and query', async () => {
+    const e = env();
+    const res = await handle(new Request('https://www.libeks.eu/apps/ha?x=1'), e);
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('https://libeks.eu/apps/ha?x=1');
+    expect(e.assetCalls).toEqual([]);
+  });
+
   it('rejects /api/* without an Access assertion', async () => {
     const e = env();
     const res = await handle(new Request('https://libeks.eu/api/me'), e);
