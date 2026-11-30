@@ -147,8 +147,7 @@ export function HaPage() {
           throw err;
         }
       }
-      await action.mutateAsync(send);
-      const res = await action.mutateAsync(req);
+      const res = await action.mutateAsync(send);
       // Guest on a secure device: wait for the owner's approval
       if (isPending(res)) approvals.track(res.approvalId, e.entityId, e.name);
     } catch (err) {
