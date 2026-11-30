@@ -38,6 +38,7 @@ const app = buildApp({
   notifyService: settings.notifyService,
   notifyOn: settings.notifyOn,
   haEvents: haWs,
+  webauthn: settings.webauthn,
   version: pkg.version,
   logger: true,
 });

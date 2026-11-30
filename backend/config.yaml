@@ -30,6 +30,8 @@ options:
   kill_switch_entity: input_boolean.portal_remote_access
   notify_service: ""
   notify_on: all
+  webauthn_rp_id: libeks.eu
+  webauthn_origin: https://libeks.eu
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -48,3 +50,5 @@ schema:
   kill_switch_entity: str?
   notify_service: str?
   notify_on: list(all|secure|none)?
+  webauthn_rp_id: str?
+  webauthn_origin: url?

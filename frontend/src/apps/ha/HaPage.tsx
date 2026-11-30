@@ -9,7 +9,8 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { Toast, useToast } from '../../components/Toast';
 import { t } from '../../i18n/lv';
 import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
-import { actionErrorMessage, actionLabel, hasMoreControls, sheetKind, tapBehavior } from './controls';
+import { actionErrorMessage, actionLabel, classifyActionError, hasMoreControls, sheetKind, tapBehavior } from './controls';
+import { fingerprintFor, isFingerprintCancel } from '../../auth/fingerprint';
 import { groupEntities, groupOf, isActive, tileDetail } from './format';
 import { useHaStream } from './stream';
 
@@ -118,8 +119,11 @@ export function HaPage() {
       return next;
     });
 
-  /** Sends an action, asking for confirmation first when the entity requires it. */
-  const run = async (e: HaEntity, req: HaActionRequest) => {
+  /**
+   * Sends an action: asks for confirmation first when the entity requires it, and for secure
+   * entities (gates, doors) asks the phone for a fingerprint bound to exactly this action.
+   */
+  const run = async (e: HaEntity, req: HaActionRequest, stepUpTried = false) => {
     if (e.requiresConfirm && !req.confirm) {
       setConfirm({ e, req });
       return;
@@ -127,14 +131,40 @@ export function HaPage() {
     haptic();
     setBusy(e.entityId, true);
     try {
-      await action.mutateAsync(req);
+      let send = req;
+      if (e.requiresStepUp || stepUpTried) {
+        try {
+          send = { ...req, stepUp: await fingerprintFor(req) };
+        } catch (err) {
+          if (isFingerprintCancel(err)) {
+            toast.show(t.ha.actionErrors.stepUpCancelled);
+            return;
+          }
+          throw err;
+        }
+      }
+      await action.mutateAsync(send);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
-        setConfirm({ e: { ...e, requiresConfirm: true }, req: { ...req, confirm: false } });
-      } else if (!(err instanceof ApiError && err.status === 401)) {
-        // 401 already triggers a page reload for re-login
-        toast.show(actionErrorMessage(err instanceof ApiError ? err.status : undefined));
+      const status = err instanceof ApiError ? err.status : undefined;
+      const code = err instanceof ApiError ? err.code : undefined;
+      const outcome = classifyActionError(status, code, stepUpTried || e.requiresStepUp);
+      switch (outcome.kind) {
+        case 'confirm':
+          // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
+          setConfirm({ e: { ...e, requiresConfirm: true }, req: { ...req, confirm: false } });
+          break;
+        case 'stepup-retry':
+          // Backend says this is a secure device (e.g. a label was just added): retry with a fingerprint
+          await run({ ...e, requiresStepUp: true }, req, true);
+          break;
+        case 'enroll':
+          toast.show(t.ha.actionErrors.stepUpEnroll, { label: t.ha.actionErrors.stepUpEnrollLink, to: '/account' });
+          break;
+        case 'toast':
+          toast.show(actionErrorMessage(outcome.status, outcome.code));
+          break;
+        case 'silent':
+          break;
       }
     } finally {
       setBusy(e.entityId, false);
@@ -261,7 +291,7 @@ export function HaPage() {
         )}
       </BottomSheet>
 
-      <Toast message={toast.message} onDismiss={toast.dismiss} />
+      <Toast message={toast.message} link={toast.link} onDismiss={toast.dismiss} />
     </div>
   );
 }

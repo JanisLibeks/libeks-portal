@@ -28,6 +28,8 @@ export interface Settings {
   /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
   notifyService: string;
   notifyOn: NotifyOn;
+  /** WebAuthn relying party (passkeys are bound to this domain) and the page origin. */
+  webauthn: { rpId: string; origin: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -46,6 +48,8 @@ interface AddonOptions {
   kill_switch_entity?: string;
   notify_service?: string;
   notify_on?: string;
+  webauthn_rp_id?: string;
+  webauthn_origin?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -97,6 +101,10 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     killSwitchEntity: pick(o.kill_switch_entity, env.KILL_SWITCH_ENTITY, 'input_boolean.portal_remote_access'),
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
+    webauthn: {
+      rpId: pick(o.webauthn_rp_id || undefined, env.WEBAUTHN_RP_ID, 'libeks.eu'),
+      origin: pick(o.webauthn_origin || undefined, env.WEBAUTHN_ORIGIN, 'https://libeks.eu').replace(/\/+$/, ''),
+    },
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
 }
