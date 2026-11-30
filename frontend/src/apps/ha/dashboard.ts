@@ -52,13 +52,19 @@ export function coverTree(covers: HaEntity[]): CoverRow[] {
   return top.map((e) => ({ e, children: covers.filter((c) => parentOf.get(c.entityId) === e.entityId).sort(byName) }));
 }
 
-export function dashboard(entities: HaEntity[]): Dashboard {
+/** Waste calendars with no pick-up within this many days are hidden (e.g. bio paused for winter). */
+export const WASTE_HORIZON_DAYS = 30;
+
+export function dashboard(entities: HaEntity[], now: Date = new Date()): Dashboard {
   const d: Dashboard = { batteries: [], waste: [], lights: [], covers: [], climate: [], gates: [], other: [] };
   const covers: HaEntity[] = [];
   for (const e of entities) {
     if (e.secure) d.gates.push(e);
     else if (e.domain === 'weather') d.weather ??= e;
-    else if (e.domain === 'calendar') d.waste.push(e);
+    else if (e.domain === 'calendar') {
+      const n = daysUntil(parseHaTime(e.attributes.start_time), now);
+      if (n !== undefined && n <= WASTE_HORIZON_DAYS) d.waste.push(e);
+    }
     else if (e.domain === 'sensor' && e.attributes.device_class === 'battery') d.batteries.push(e);
     else if (LIGHT_DOMAINS.has(e.domain)) d.lights.push(e);
     else if (e.domain === 'cover') covers.push(e);

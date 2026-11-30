@@ -82,7 +82,7 @@ export function HaPage() {
   const approvals = useGuestApprovals();
 
   const entities = q.data?.entities ?? [];
-  const d = dashboard(entities);
+  const d = dashboard(entities, now);
   const sheetEntity = entities.find((x) => x.entityId === sheetFor) ?? null;
   const group = d.covers.find((r) => r.e.entityId === groupFor) ?? null;
 

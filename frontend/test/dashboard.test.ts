@@ -37,8 +37,10 @@ describe('dashboard sections (design A/C)', () => {
       e('calendar.bio', 'Bio', { attributes: { start_time: '2026-12-01 00:00:00' } }),
       e('sensor.phone', 'Jānis', { state: '26', attributes: { device_class: 'battery' } }),
       e('sensor.temp', 'Āra temperatūra', { state: '-4' }),
+      e('calendar.paused', 'Bio ziema', { attributes: { start_time: '2027-04-01 00:00:00' } }),
+      e('calendar.empty', 'Tukšs'),
       e('cover.street', 'Lielās uz ielu'),
-    ]);
+    ], new Date(2026, 10, 30, 10, 0));
     expect(d.lights.map((x) => x.entityId)).toEqual(['switch.k']);
     expect(d.gates.map((x) => x.entityId)).toEqual(['switch.pagalma', 'script.ciemata']);
     expect(d.climate).toHaveLength(1);
