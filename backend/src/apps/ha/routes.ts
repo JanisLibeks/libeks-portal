@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { audit, getAppRole } from '../../db.js';
+import { audit, getAppRole, type User } from '../../db.js';
 import type { HaApi, HaState } from '../../ha/client.js';
 import { ActionError, controlsFor, RateLimiter, toServiceCall, type ActionName } from './actions.js';
 import { isSecure, needsConfirm, type EntityPolicy } from './policy.js';
@@ -24,7 +24,13 @@ const EMPTY_POLICY: EntityPolicy = { allowed: new Set(), confirm: new Set(), sec
 
 export function toPublicEntity(
   s: HaState,
-  view: { canControl: boolean; policy: EntityPolicy; secureNeedsConfirm?: boolean } = { canControl: false, policy: EMPTY_POLICY },
+  view: {
+    canControl: boolean;
+    policy: EntityPolicy;
+    secureNeedsConfirm?: boolean;
+    /** guests have no registered phones: no fingerprint; secure → approval or confirmation */
+    guest?: { needsApprovalSecure: boolean };
+  } = { canControl: false, policy: EMPTY_POLICY },
 ) {
   const attributes: Record<string, unknown> = {};
   for (const key of ALLOWED_ATTRIBUTES) {
@@ -39,8 +45,10 @@ export function toPublicEntity(
     attributes,
     lastChanged: s.last_changed,
     controls: view.canControl ? controlsFor(s.entity_id) : ([] as ActionName[]),
-    requiresConfirm: needsConfirm(s, view.policy, view.secureNeedsConfirm ?? true),
-    requiresStepUp: isSecure(s, view.policy),
+    requiresConfirm: view.guest
+      ? needsConfirm(s, view.policy, !view.guest.needsApprovalSecure)
+      : needsConfirm(s, view.policy, view.secureNeedsConfirm ?? true),
+    requiresStepUp: view.guest ? false : isSecure(s, view.policy),
   };
 }
 
@@ -69,7 +77,17 @@ export interface HaRouteDeps {
   events?: HaEventSource;
   /** fingerprint step-up for secure entities; without it secure entities only need confirmation */
   stepUp?: StepUpGate;
+  /** guest access: secure actions of guests become approval requests (see guests/service.ts) */
+  guests?: {
+    requestApproval(user: User, input: { entityId: string; entityName: string; action: string; value?: number }): {
+      id: string;
+      expiresAt: string;
+    };
+  };
 }
+
+/** Guests only see the devices of their grant; everyone else sees the whole policy. */
+const visibleTo = (user: User, policy: EntityPolicy, id: string) => policy.allowed.has(id) && (!user.guest || user.guest.entities.has(id));
 
 interface ActionBody {
   entityId: string;
@@ -102,8 +120,12 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     req.log.warn(obj, msg);
   };
 
+  const guestView = (req: FastifyRequest) =>
+    req.user!.guest ? { needsApprovalSecure: req.user!.guest.needsApprovalSecure } : undefined;
+
   const canControl = (req: FastifyRequest) => {
     const user = req.user!;
+    if (user.guest) return true; // guests control the devices of their grant
     return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
   };
 
@@ -133,10 +155,10 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       enabled = remoteEnabled(ks);
     }
     lastEnabled = enabled;
-    const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm };
+    const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
     return {
       remoteEnabled: enabled,
-      entities: states.filter((s) => policy.allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
+      entities: states.filter((s) => visibleTo(req.user!, policy, s.entity_id)).map((s) => toPublicEntity(s, view)),
     };
   });
 
@@ -149,13 +171,14 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
     registerHaStream(app, {
       events: deps.events,
-      isAllowed: (id) => currentPolicy.allowed.has(id),
+      isAllowed: (id, req) => visibleTo(req.user!, currentPolicy, id),
       view: (req) => {
         const control = canControl(req);
+        const guest = guestView(req);
         return (s) => {
           // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
-          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm });
+          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm, guest });
         };
       },
     });
@@ -193,7 +216,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
       if (!canControl(req)) return fail(403, 'forbidden');
       const policy = await refreshPolicy();
-      if (!policy.allowed.has(entityId)) return fail(403, 'forbidden');
+      if (!visibleTo(user, policy, entityId)) return fail(403, 'forbidden');
       if (!limiter.allow(user.email)) return fail(429, 'rate_limited');
 
       let call;
@@ -212,10 +235,27 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
       const current = await deps.ha.getState(entityId);
       if (!current) return fail(404, 'not_found');
-      if (needsConfirm(current, policy, secureNeedsConfirm) && confirm !== true) return fail(409, 'confirmation_required');
-      if (deps.stepUp && isSecure(current, policy)) {
-        const gate = await deps.stepUp.check(user.email, { entityId, action, value }, stepUp);
-        if (!gate.ok) return fail(gate.status, gate.code);
+      const secure = isSecure(current, policy);
+      if (user.guest) {
+        // Guests have no registered phones: no fingerprint. Secure devices need the admin's approval
+        // (or, when the grant doesn't require approval, the confirmation dialog).
+        if (needsConfirm(current, policy, !user.guest.needsApprovalSecure) && confirm !== true) {
+          return fail(409, 'confirmation_required');
+        }
+      } else {
+        if (needsConfirm(current, policy, secureNeedsConfirm) && confirm !== true) return fail(409, 'confirmation_required');
+        if (deps.stepUp && secure) {
+          const gate = await deps.stepUp.check(user.email, { entityId, action, value }, stepUp);
+          if (!gate.ok) return fail(gate.status, gate.code);
+        }
+      }
+
+      // Guests: secure devices (gates…) need the admin's live approval; the backend runs the action later.
+      if (user.guest && user.guest.needsApprovalSecure && secure) {
+        if (!deps.guests) return fail(403, 'forbidden');
+        const approval = deps.guests.requestApproval(user, { entityId, entityName: toPublicEntity(current).name, action, value });
+        log('pending_approval');
+        return reply.code(202).send({ approvalId: approval.id, status: 'pending', expiresAt: approval.expiresAt });
       }
 
       const changed = await deps.ha.callService(call.domain, call.service, call.data);
@@ -223,11 +263,12 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       log('ok');
       req.log.info({ email: user.email, entityId, action, value }, 'ha action');
       notifier.actionDone({
-        who: whoIs(user),
+        who: user.guest ? `${whoIs(user)} (viesis)` : whoIs(user),
         entityName: toPublicEntity(current).name,
         action,
         value,
-        secure: isSecure(current, policy),
+        // every guest action is reported unless notify_on is 'none'
+        secure: Boolean(user.guest) || isSecure(current, policy),
       });
       return { entity: toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm }) };
     },

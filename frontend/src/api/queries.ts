@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { optimisticEntity, replaceEntity } from '../apps/ha/controls';
-import { apiGet, apiPost, apiPut } from './client';
-import type { HaActionRequest, HaActionResponse, HaEntitiesResponse, Me } from './types';
+import { apiGet, apiPost } from './client';
+import { isPending, type HaActionRequest, type HaActionResult, type HaEntitiesResponse, type Me } from './types';
 
 const ME_KEY = ['me'] as const;
 
@@ -16,7 +16,8 @@ export const useMe = () =>
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (displayName: string) => apiPut<Me>('/api/me', { displayName }),
+    // POST, not PUT: the Worker proxy only forwards GET and POST
+    mutationFn: (displayName: string) => apiPost<Me>('/api/me', { displayName }),
     onSuccess: (me) => qc.setQueryData(ME_KEY, me),
   });
 }
@@ -42,7 +43,7 @@ const REFRESH_AFTER_ACTION_MS = 1_500;
 export function useHaAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: HaActionRequest) => apiPost<HaActionResponse>('/api/apps/ha/actions', req),
+    mutationFn: (req: HaActionRequest) => apiPost<HaActionResult>('/api/apps/ha/actions', req),
     onMutate: async (req) => {
       await qc.cancelQueries({ queryKey: ENTITIES_KEY });
       const previous = qc.getQueryData<HaEntitiesResponse>(ENTITIES_KEY);
@@ -60,7 +61,12 @@ export function useHaAction() {
     onError: (_err, _req, ctx) => {
       if (ctx?.previous) qc.setQueryData(ENTITIES_KEY, ctx.previous);
     },
-    onSuccess: (res) => {
+    onSuccess: (res, _req, ctx) => {
+      // Guest waiting for approval: nothing changed yet, undo the optimistic state
+      if (isPending(res)) {
+        if (ctx?.previous) qc.setQueryData(ENTITIES_KEY, ctx.previous);
+        return;
+      }
       qc.setQueryData<HaEntitiesResponse>(ENTITIES_KEY, (old) =>
         old ? { ...old, entities: replaceEntity(old.entities, res.entity) } : old,
       );

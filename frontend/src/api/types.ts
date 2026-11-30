@@ -10,9 +10,13 @@ export interface AppManifest {
 
 export interface Me {
   email: string;
-  /** null until the user sets it (PUT /api/me) */
+  /** null until the user sets it (POST /api/me) */
   displayName: string | null;
   isAdmin: boolean;
+  /** time-limited guest (see /admin → Viesi) */
+  isGuest?: boolean;
+  /** guests only: ISO end of access */
+  validUntil?: string;
   apps: AppManifest[];
 }
 
@@ -76,3 +80,15 @@ export interface FingerprintDevice {
   createdAt: string;
   lastUsedAt: string | null;
 }
+/** 202 for guests on secure devices: the admin must approve first. */
+export interface HaActionPending {
+  approvalId: string;
+  status: 'pending';
+  expiresAt: string;
+}
+
+export type HaActionResult = HaActionResponse | HaActionPending;
+
+export const isPending = (r: HaActionResult): r is HaActionPending => 'approvalId' in r;
+
+export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'failed';

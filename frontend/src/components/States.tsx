@@ -1,5 +1,6 @@
 import { ApiError } from '../api/client';
 import { t } from '../i18n/lv';
+import { ta } from '../i18n/lv-admin';
 import { Icon } from './Icon';
 
 export function Skeleton({ className = '' }: { className?: string }) {
@@ -47,6 +48,9 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
           action={{ label: t.errors.reload, onClick: () => window.location.reload() }}
         />
       );
+    }
+    if (error.status === 403 && error.code === 'guest_expired') {
+      return <Message icon="lock" title={ta.guest.expiredTitle} text={ta.guest.expiredText} />;
     }
     if (error.status === 403) {
       return <Message icon="lock" title={t.errors.forbiddenTitle} text={t.errors.forbiddenText} />;

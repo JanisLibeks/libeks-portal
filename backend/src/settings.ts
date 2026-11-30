@@ -30,6 +30,10 @@ export interface Settings {
   notifyOn: NotifyOn;
   /** WebAuthn relying party (passkeys are bound to this domain) and the page origin. */
   webauthn: { rpId: string; origin: string };
+  /** Optional Cloudflare Access sync for guests ('' = off). */
+  cloudflare: { apiToken: string; accountId: string; guestGroupId: string };
+  /** Base URL for links in notifications. */
+  portalUrl: string;
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -50,6 +54,10 @@ interface AddonOptions {
   notify_on?: string;
   webauthn_rp_id?: string;
   webauthn_origin?: string;
+  cloudflare_api_token?: string;
+  cloudflare_account_id?: string;
+  access_guest_group_id?: string;
+  portal_url?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -105,6 +113,12 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       rpId: pick(o.webauthn_rp_id || undefined, env.WEBAUTHN_RP_ID, 'libeks.eu'),
       origin: pick(o.webauthn_origin || undefined, env.WEBAUTHN_ORIGIN, 'https://libeks.eu').replace(/\/+$/, ''),
     },
+    cloudflare: {
+      apiToken: pick(o.cloudflare_api_token, env.CLOUDFLARE_API_TOKEN, ''),
+      accountId: pick(o.cloudflare_account_id, env.CLOUDFLARE_ACCOUNT_ID, ''),
+      guestGroupId: pick(o.access_guest_group_id, env.ACCESS_GUEST_GROUP_ID, ''),
+    },
+    portalUrl: pick(o.portal_url, env.PORTAL_URL, 'https://libeks.eu') || 'https://libeks.eu',
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
 }

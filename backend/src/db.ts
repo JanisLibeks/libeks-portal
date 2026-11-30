@@ -42,6 +42,38 @@ const MIGRATIONS: string[] = [
      expires_at INTEGER NOT NULL,
      attempts   INTEGER NOT NULL DEFAULT 0
    );`,
+  // Guests (time-limited access) + approvals for their secure actions. IF NOT EXISTS: safe to reorder.
+  `CREATE TABLE IF NOT EXISTS guests (
+     id                    INTEGER PRIMARY KEY,
+     email                 TEXT NOT NULL,
+     name                  TEXT NOT NULL,
+     created_by            TEXT NOT NULL,
+     valid_from            TEXT NOT NULL,
+     valid_until           TEXT NOT NULL,
+     revoked_at            TEXT,
+     needs_approval_secure INTEGER NOT NULL DEFAULT 1,
+     created_at            TEXT NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS guests_email ON guests(email);
+   CREATE TABLE IF NOT EXISTS guest_entities (
+     guest_id  INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+     entity_id TEXT NOT NULL,
+     PRIMARY KEY (guest_id, entity_id)
+   );
+   CREATE TABLE IF NOT EXISTS approvals (
+     id          TEXT PRIMARY KEY,
+     guest_email TEXT NOT NULL,
+     guest_name  TEXT NOT NULL,
+     entity_id   TEXT NOT NULL,
+     entity_name TEXT NOT NULL,
+     action      TEXT NOT NULL,
+     value       REAL,
+     status      TEXT NOT NULL DEFAULT 'pending',
+     created_at  TEXT NOT NULL,
+     decided_at  TEXT,
+     decided_by  TEXT
+   );
+   CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created_at);`,
 ];
 
 export function openDb(path: string): DatabaseSync {
@@ -70,6 +102,13 @@ export interface User {
   email: string;
   isAdmin: boolean;
   displayName: string | null;
+  /** set only for time-limited guests (see guests/store.ts) */
+  guest?: {
+    id: number;
+    validUntil: string;
+    entities: ReadonlySet<string>;
+    needsApprovalSecure: boolean;
+  };
 }
 
 /** Make sure every configured admin email exists and is admin. */
