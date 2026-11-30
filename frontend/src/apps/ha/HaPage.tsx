@@ -181,6 +181,16 @@ export function HaPage() {
         </p>
       )}
 
+      {q.data?.remoteEnabled === false && (
+        <div role="status" className="flex items-start gap-3 rounded-card border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+          <Icon name="power" className="mt-0.5 size-5 shrink-0 text-warn" />
+          <div>
+            <p className="font-semibold text-warn">{t.ha.remoteDisabledTitle}</p>
+            <p className="text-muted">{t.ha.remoteDisabledText}</p>
+          </div>
+        </div>
+      )}
+
       {q.data && entities.length === 0 && (
         <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.ha.empty}</p>
       )}

@@ -21,6 +21,8 @@ const PATHS: Record<string, string> = {
   down: 'M6 9l6 6 6-6',
   stop: 'M7 7h10v10H7z',
   power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  check: 'M5 12l5 5 9-10',
 };
 
 export function Icon({ name, ...props }: { name: string } & SVGProps<SVGSVGElement>) {

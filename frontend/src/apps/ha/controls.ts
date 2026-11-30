@@ -106,6 +106,8 @@ export function actionErrorMessage(status: number | undefined): string {
       return t.ha.actionErrors.rateLimited;
     case 502:
       return t.ha.actionErrors.homeOffline;
+    case 503:
+      return t.ha.actionErrors.remoteDisabled;
     default:
       return t.ha.actionErrors.generic;
   }

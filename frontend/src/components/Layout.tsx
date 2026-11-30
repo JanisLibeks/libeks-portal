@@ -18,7 +18,14 @@ export function Layout() {
             {t.brand}
           </Link>
           <div className="flex min-w-0 items-center gap-2 text-sm">
-            {me.data && <span className="hidden truncate text-muted sm:inline">{me.data.email}</span>}
+            {me.data && <span className="hidden truncate text-muted sm:inline">{me.data.displayName ?? me.data.email}</span>}
+            <Link
+              to="/account"
+              aria-label={t.account.open}
+              className="tap grid size-11 place-items-center rounded-xl text-muted active:bg-surface-2 sm:hover:text-text"
+            >
+              <Icon name="user" className="size-5" />
+            </Link>
             <a
               href="/cdn-cgi/access/logout"
               aria-label={t.logout}

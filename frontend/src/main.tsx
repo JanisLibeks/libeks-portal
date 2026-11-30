@@ -7,6 +7,7 @@ import { Layout } from './components/Layout';
 import { LauncherPage } from './pages/LauncherPage';
 import { HaPage } from './apps/ha/HaPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { AccountPage } from './pages/AccountPage';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -27,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
           <Route element={<Layout />}>
             <Route index element={<LauncherPage />} />
             <Route path="apps/ha" element={<HaPage />} />
+            <Route path="account" element={<AccountPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

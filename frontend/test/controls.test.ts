@@ -23,6 +23,7 @@ const ent = (entityId: string, over: Partial<HaEntity> = {}): HaEntity => ({
   lastChanged: '',
   controls: [],
   requiresConfirm: false,
+  requiresStepUp: false,
   ...over,
 });
 
@@ -134,6 +135,7 @@ describe('labels', () => {
     expect(actionErrorMessage(429)).toBe('Pārāk daudz darbību, mēģini pēc brīža');
     expect(actionErrorMessage(502)).toBe('Māja nav sasniedzama');
     expect(actionErrorMessage(400)).toBe('Nederīga darbība');
+    expect(actionErrorMessage(503)).toBe('Attālinātā vadība ir izslēgta');
     expect(actionErrorMessage(undefined)).toBe('Darbība neizdevās');
   });
 });

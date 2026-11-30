@@ -1,10 +1,14 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AccessVerifier, Identity } from './auth/access.js';
-import { getUser, getUserAppIds, type User } from './db.js';
+import { cleanDisplayName, getUser, getUserAppIds, setDisplayName, type User } from './db.js';
 import { HaUnavailableError, type HaApi } from './ha/client.js';
 import { appsForUser } from './apps/registry.js';
 import { registerHaRoutes } from './apps/ha/routes.js';
+import { LabelResolver, NO_LABELS, type LabelSource } from './apps/ha/labels.js';
+import { policyProvider } from './apps/ha/policy.js';
+import { HaNotifier, type Notifier } from './apps/ha/notify.js';
+import type { NotifyOn } from './settings.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -19,8 +23,20 @@ export interface AppDeps {
   devIdentityEmail?: string;
   ha: HaApi;
   haEntities: string[];
-  /** entities that need an explicit "are you sure?" (in addition to gates/garage doors/doors) */
+  /** entities that need an explicit "are you sure?" */
   haConfirmEntities?: string[];
+  /** entities that need a step-up (in addition to gate/garage/door covers) */
+  haSecureEntities?: string[];
+  /** HA label names (members are resolved through the HA template API) */
+  labels?: { visible?: string; confirm?: string; secure?: string };
+  /** override the label resolver (tests) */
+  labelSource?: LabelSource;
+  /** '' / undefined = no kill switch */
+  killSwitchEntity?: string;
+  notifyService?: string;
+  notifyOn?: NotifyOn;
+  /** override the notifier (tests) */
+  notifier?: Notifier;
   version: string;
   logger?: boolean;
 }
@@ -84,14 +100,51 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     ha: await deps.ha.ping(),
   }));
 
-  app.get('/api/me', async (req) => {
-    const user = req.user!;
-    return {
-      email: user.email,
-      isAdmin: user.isAdmin,
-      apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email)),
-    };
+  const meView = (user: User) => ({
+    email: user.email,
+    displayName: user.displayName,
+    isAdmin: user.isAdmin,
+    apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email)),
   });
+
+  app.get('/api/me', async (req) => meView(req.user!));
+
+  app.put<{ Body: { displayName: string } }>(
+    '/api/me',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['displayName'],
+          additionalProperties: false,
+          properties: { displayName: { type: 'string', maxLength: 200 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const name = cleanDisplayName(req.body.displayName);
+      if (!name) return reply.code(400).send({ error: 'invalid_name' });
+      setDisplayName(deps.db, req.user!.email, name);
+      return meView(getUser(deps.db, req.user!.email)!);
+    },
+  );
+
+  const labelNames = deps.labels ?? {};
+  const labelSource =
+    deps.labelSource ??
+    (Object.values(labelNames).some(Boolean)
+      ? new LabelResolver(deps.ha, Object.values(labelNames).filter((l): l is string => Boolean(l)), app.log)
+      : NO_LABELS);
+  const policy = policyProvider(
+    {
+      whitelist: deps.haEntities,
+      confirmEntities: deps.haConfirmEntities,
+      secureEntities: deps.haSecureEntities,
+      labels: labelNames,
+    },
+    labelSource,
+  );
+  const notifier = deps.notifier ?? new HaNotifier(deps.ha, deps.notifyService ?? '', deps.notifyOn ?? 'all', app.log);
 
   // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {
@@ -104,8 +157,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerHaRoutes(scope, {
       ha: deps.ha,
       db: deps.db,
-      whitelist: deps.haEntities,
-      confirmEntities: deps.haConfirmEntities,
+      policy,
+      killSwitchEntity: deps.killSwitchEntity,
+      notifier,
     });
   });
 

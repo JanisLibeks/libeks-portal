@@ -19,6 +19,15 @@ export interface Settings {
   haToken: string | undefined;
   haEntities: string[];
   haConfirmEntities: string[];
+  /** Entities that need a step-up (fingerprint once that lands; confirmation until then). */
+  haSecureEntities: string[];
+  /** HA label names; their members are added to the whitelist / confirm / secure sets. */
+  labels: { visible: string; confirm: string; secure: string };
+  /** HA entity that switches remote control on/off ('' = no kill switch). */
+  killSwitchEntity: string;
+  /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
+  notifyService: string;
+  notifyOn: NotifyOn;
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
@@ -30,6 +39,23 @@ interface AddonOptions {
   admin_emails?: string[];
   ha_entities?: string[];
   ha_confirm_entities?: string[];
+  ha_secure_entities?: string[];
+  label_visible?: string;
+  label_confirm?: string;
+  label_secure?: string;
+  kill_switch_entity?: string;
+  notify_service?: string;
+  notify_on?: string;
+}
+
+export type NotifyOn = 'all' | 'secure' | 'none';
+
+const cleanList = (xs: string[]) => xs.map((s) => s.trim()).filter(Boolean);
+
+function pick(option: string | undefined, envValue: string | undefined, fallback: string): string {
+  if (option !== undefined) return option.trim();
+  if (envValue !== undefined) return envValue.trim();
+  return fallback;
 }
 
 const list = (s: string | undefined) =>
@@ -60,12 +86,23 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       .filter(Boolean),
     haUrl: supervisorToken ? 'http://supervisor/core' : env.HA_URL || 'http://homeassistant.local:8123',
     haToken: supervisorToken || env.HA_TOKEN,
-    haEntities: (o.ha_entities?.length ? o.ha_entities : list(env.HA_ENTITIES)).map((s) => s.trim()).filter(Boolean),
-    haConfirmEntities: (o.ha_confirm_entities?.length ? o.ha_confirm_entities : list(env.HA_CONFIRM_ENTITIES))
-      .map((s) => s.trim())
-      .filter(Boolean),
+    haEntities: cleanList(o.ha_entities?.length ? o.ha_entities : list(env.HA_ENTITIES)),
+    haConfirmEntities: cleanList(o.ha_confirm_entities?.length ? o.ha_confirm_entities : list(env.HA_CONFIRM_ENTITIES)),
+    haSecureEntities: cleanList(o.ha_secure_entities?.length ? o.ha_secure_entities : list(env.HA_SECURE_ENTITIES)),
+    labels: {
+      visible: pick(o.label_visible, env.LABEL_VISIBLE, 'portal'),
+      confirm: pick(o.label_confirm, env.LABEL_CONFIRM, 'portal-confirm'),
+      secure: pick(o.label_secure, env.LABEL_SECURE, 'portal-secure'),
+    },
+    killSwitchEntity: pick(o.kill_switch_entity, env.KILL_SWITCH_ENTITY, 'input_boolean.portal_remote_access'),
+    notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
+    notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
+}
+
+export function parseNotifyOn(v: string | undefined): NotifyOn {
+  return v === 'secure' || v === 'none' ? v : 'all';
 }
 
 export function normalizeTeamDomain(team: string): string {

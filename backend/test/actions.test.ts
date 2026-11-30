@@ -5,7 +5,9 @@ import { buildApp } from '../src/app.js';
 import { openDb, ensureAdmins, addUser, grantApp } from '../src/db.js';
 import { HaUnavailableError, type HaApi, type HaState } from '../src/ha/client.js';
 import type { AccessVerifier } from '../src/auth/access.js';
-import { RateLimiter, toServiceCall, requiresConfirm, controlsFor } from '../src/apps/ha/actions.js';
+import { RateLimiter, toServiceCall, controlsFor } from '../src/apps/ha/actions.js';
+import { buildPolicy, needsConfirm, isSecure } from '../src/apps/ha/policy.js';
+import { SILENT } from '../src/apps/ha/notify.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
 const T = '2026-11-30T10:00:00Z';
@@ -33,6 +35,7 @@ function fakeHa(down = false) {
       const s = STATES.find((x) => x.entity_id === data['entity_id'])!;
       return [{ ...s, state: 'on' }];
     },
+    renderTemplate: async () => '[]',
   };
   return { ha, calls };
 }
@@ -51,7 +54,7 @@ function setup(opts: { down?: boolean; confirm?: string[] } = {}) {
   grantApp(db, 'user@example.com', 'ha', 'user');
   grantApp(db, 'viewer@example.com', 'ha', 'viewer');
   const { ha, calls } = fakeHa(opts.down);
-  const app = buildApp({ db, verifier, ha, haEntities: WHITELIST, haConfirmEntities: opts.confirm, version: 't' });
+  const app = buildApp({ db, verifier, ha, haEntities: WHITELIST, haConfirmEntities: opts.confirm, notifier: SILENT, version: 't' });
   return { app, db, calls };
 }
 
@@ -104,12 +107,19 @@ test('toServiceCall rejects unsupported actions and bad values', () => {
   }
 });
 
-test('requiresConfirm: gate/garage/door covers and configured entities', () => {
+test('needsConfirm / isSecure: gate/garage/door covers, configured and secure entities', () => {
   const s = (id: string, device_class?: string): HaState => ({ entity_id: id, state: 'closed', attributes: device_class ? { device_class } : {}, last_changed: T });
-  assert.equal(requiresConfirm(s('cover.g', 'garage'), new Set()), true);
-  assert.equal(requiresConfirm(s('cover.g', 'gate'), new Set()), true);
-  assert.equal(requiresConfirm(s('cover.b', 'blind'), new Set()), false);
-  assert.equal(requiresConfirm(s('switch.vartu_motors'), new Set(['switch.vartu_motors'])), true);
+  const empty = buildPolicy({ whitelist: [] }, new Map());
+  assert.equal(needsConfirm(s('cover.g', 'garage'), empty), true);
+  assert.equal(isSecure(s('cover.g', 'garage'), empty), true);
+  assert.equal(needsConfirm(s('cover.g', 'gate'), empty), true);
+  assert.equal(needsConfirm(s('cover.b', 'blind'), empty), false);
+  const configured = buildPolicy({ whitelist: [], confirmEntities: ['switch.vartu_motors'], secureEntities: ['switch.pagalma'] }, new Map());
+  assert.equal(needsConfirm(s('switch.vartu_motors'), configured), true);
+  assert.equal(isSecure(s('switch.vartu_motors'), configured), false);
+  // secure implies confirmation until the fingerprint step-up exists
+  assert.equal(needsConfirm(s('switch.pagalma'), configured), true);
+  assert.equal(isSecure(s('switch.pagalma'), configured), true);
   assert.deepEqual(controlsFor('lock.x'), []);
 });
 

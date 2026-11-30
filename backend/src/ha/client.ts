@@ -14,6 +14,8 @@ export interface HaApi {
   getState(entityId: string): Promise<HaState | null>;
   /** Returns the states that changed during the call (as Home Assistant reports them). */
   callService(domain: string, service: string, data: Record<string, unknown>): Promise<HaState[]>;
+  /** Renders a Jinja template in Home Assistant (POST /api/template) and returns the text. */
+  renderTemplate(template: string): Promise<string>;
 }
 
 export class HaUnavailableError extends Error {}
@@ -25,7 +27,7 @@ export class HaClient implements HaApi {
     private readonly token: string | undefined,
   ) {}
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async raw(path: string, init: RequestInit = {}): Promise<Response> {
     if (!this.token) throw new HaUnavailableError('HA token not configured');
     let res: Response;
     try {
@@ -38,7 +40,16 @@ export class HaClient implements HaApi {
       throw new HaUnavailableError(`HA request failed: ${(err as Error).message}`);
     }
     if (!res.ok) throw new HaUnavailableError(`HA responded ${res.status}`);
-    return (await res.json()) as T;
+    return res;
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    return (await (await this.raw(path, init)).json()) as T;
+  }
+
+  async renderTemplate(template: string): Promise<string> {
+    const res = await this.raw('/api/template', { method: 'POST', body: JSON.stringify({ template }) });
+    return res.text();
   }
 
   async ping(): Promise<HaStatus> {

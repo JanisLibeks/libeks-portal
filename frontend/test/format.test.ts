@@ -11,6 +11,7 @@ const e = (entityId: string, name: string): HaEntity => ({
   lastChanged: '',
   controls: [],
   requiresConfirm: false,
+  requiresStepUp: false,
 });
 
 describe('ha format', () => {

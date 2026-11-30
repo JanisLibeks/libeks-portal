@@ -22,6 +22,11 @@ const app = buildApp({
   ha: new HaClient(settings.haUrl, settings.haToken),
   haEntities: settings.haEntities,
   haConfirmEntities: settings.haConfirmEntities,
+  haSecureEntities: settings.haSecureEntities,
+  labels: settings.labels,
+  killSwitchEntity: settings.killSwitchEntity,
+  notifyService: settings.notifyService,
+  notifyOn: settings.notifyOn,
   version: pkg.version,
   logger: true,
 });
@@ -34,7 +39,16 @@ if (!verifier) {
   );
 }
 if (settings.adminEmails.length === 0) app.log.warn('No admin_emails configured - nobody can use the portal yet');
-app.log.info(`HA entities whitelisted: ${settings.haEntities.length}`);
+app.log.info(
+  {
+    haEntities: settings.haEntities.length,
+    labels: settings.labels,
+    killSwitch: settings.killSwitchEntity || null,
+    notify: settings.notifyService || 'persistent_notification',
+    notifyOn: settings.notifyOn,
+  },
+  'Home Assistant settings',
+);
 
 const shutdown = async () => {
   await app.close();

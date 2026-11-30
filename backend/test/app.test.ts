@@ -40,6 +40,7 @@ const fakeHa = (opts: { down?: boolean; states?: HaState[] } = {}): FakeHa => {
       const s = states.find((x) => x.entity_id === data['entity_id']);
       return s ? [{ ...s, state: service === 'turn_off' ? 'off' : 'on' }] : [];
     },
+    renderTemplate: async () => '[]',
   };
 };
 
@@ -120,6 +121,7 @@ test('HA entities: only whitelisted entities and allowed attributes', async () =
   const res = await app.inject({ url: '/api/apps/ha/entities', headers: await headers('megija@example.com') });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.json(), {
+    remoteEnabled: true,
     entities: [
       {
         entityId: 'light.virtuve',
@@ -130,6 +132,7 @@ test('HA entities: only whitelisted entities and allowed attributes', async () =
         lastChanged: '2026-11-29T20:00:00Z',
         controls: ['turn_on', 'turn_off', 'toggle', 'set_brightness'],
         requiresConfirm: false,
+        requiresStepUp: false,
       },
     ],
   });
