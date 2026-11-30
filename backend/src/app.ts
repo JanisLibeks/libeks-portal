@@ -5,6 +5,7 @@ import { getUser, getUserAppIds, type User } from './db.js';
 import { HaUnavailableError, type HaApi } from './ha/client.js';
 import { appsForUser } from './apps/registry.js';
 import { registerHaRoutes } from './apps/ha/routes.js';
+import type { HaEventSource } from './ha/ws.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -21,6 +22,8 @@ export interface AppDeps {
   haEntities: string[];
   /** entities that need an explicit "are you sure?" (in addition to gates/garage doors/doors) */
   haConfirmEntities?: string[];
+  /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
+  haEvents?: HaEventSource;
   version: string;
   logger?: boolean;
 }
@@ -106,6 +109,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       db: deps.db,
       whitelist: deps.haEntities,
       confirmEntities: deps.haConfirmEntities,
+      events: deps.haEvents,
     });
   });
 

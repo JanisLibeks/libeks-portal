@@ -11,6 +11,7 @@ import { t } from '../../i18n/lv';
 import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
 import { actionErrorMessage, actionLabel, hasMoreControls, sheetKind, tapBehavior } from './controls';
 import { groupEntities, groupOf, isActive, tileDetail } from './format';
+import { useHaStream } from './stream';
 
 function stateLabel(e: HaEntity): string {
   if (groupOf(e.domain) === 'sensor' && e.attributes.unit_of_measurement) {
@@ -98,7 +99,8 @@ function EntityTile({
 const GRID = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4';
 
 export function HaPage() {
-  const q = useHaEntities();
+  const live = useHaStream();
+  const q = useHaEntities(live === 'live');
   const action = useHaAction();
   const toast = useToast();
   const [sheetFor, setSheetFor] = useState<string | null>(null);
@@ -161,7 +163,14 @@ export function HaPage() {
           <Icon name="back" className="size-5" />
         </Link>
         <h1 className="flex-1 text-2xl font-semibold tracking-tight">{t.ha.title}</h1>
-        {q.isFetching && q.data && <span className="size-2 animate-pulse rounded-full bg-accent" aria-hidden />}
+        {q.data && (
+          <span
+            role="status"
+            title={live === 'live' ? t.ha.live : t.ha.polling}
+            aria-label={live === 'live' ? t.ha.live : t.ha.polling}
+            className={`size-2.5 rounded-full ${live === 'live' ? 'bg-ok' : 'bg-muted'} ${q.isFetching ? 'animate-pulse' : ''}`}
+          />
+        )}
       </div>
 
       {q.isPending && (

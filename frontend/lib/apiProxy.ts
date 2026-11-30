@@ -118,9 +118,31 @@ export function toClientResponse(upstream: Response): Response {
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 
+/** Long-lived Server-Sent Events endpoint: the timeout must only cover the wait for response headers. */
+export const STREAM_PATH = '/api/apps/ha/stream';
+
+export function isStreamRequest(request: Request): boolean {
+  return request.method === 'GET' && new URL(request.url).pathname === STREAM_PATH;
+}
+
 export async function proxy(request: Request, env: ProxyEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const upstream = await buildUpstreamRequest(request, env);
   if (upstream instanceof Response) return upstream;
+
+  if (isStreamRequest(request)) {
+    // Abort only if the headers don't arrive in time; once streaming, the body may stay open for hours.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(upstream, { signal: controller.signal });
+      return toClientResponse(res);
+    } catch {
+      return json(502, { error: 'ha_unavailable' });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   try {
     const res = await fetchImpl(upstream, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
     return toClientResponse(res);

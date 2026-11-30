@@ -87,7 +87,25 @@ Errors:
 Every action (allowed or rejected) is written to the backend audit log.
 POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
 
+### `GET /api/apps/ha/stream` (requires app `ha`) — live updates
+Server-Sent Events (`content-type: text/event-stream`). The backend keeps one WebSocket connection to
+Home Assistant (`subscribe_events: state_changed`) and forwards changes of **allowed entities only**.
+
+```
+event: hello
+data: {"connected":true}        ← first message; repeated whenever the backend↔HA link goes up/down
+
+event: state
+data: { …same shape as one item of /entities (incl. controls, requiresConfirm)… }
+
+: ping                          ← heartbeat every 25 s (keeps Cloudflare from closing an idle stream)
+```
+- Max 5 concurrent streams per user (else 429 `rate_limited`).
+- The Worker proxy applies its 10 s timeout only until the response headers arrive.
+- Frontend: the page is "live" while the stream is open and `connected` is true (polling every 60 s as a
+  safety net); otherwise it falls back to polling every 10 s and retries the stream with backoff
+  (2 s → 60 s). The stream is closed while the page is hidden and reopened (plus a refresh) when visible.
+
 ### Planned
-- `GET /api/apps/ha/stream` — server-sent events with live state changes
 - PIN for sensitive actions (gates)
 - Admin: `GET/PUT /api/admin/users` — users and per-app permissions

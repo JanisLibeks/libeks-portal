@@ -3,6 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { audit, getAppRole } from '../../db.js';
 import type { HaApi, HaState } from '../../ha/client.js';
 import { ActionError, controlsFor, RateLimiter, requiresConfirm, toServiceCall, type ActionName } from './actions.js';
+import type { HaEventSource } from '../../ha/ws.js';
+import { registerHaStream } from './stream.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -51,6 +53,8 @@ export interface HaRouteDeps {
   confirmEntities?: string[];
   /** max actions per user per minute */
   actionLimitPerMinute?: number;
+  /** live state changes; enables GET /api/apps/ha/stream */
+  events?: HaEventSource;
 }
 
 interface ActionBody {
@@ -89,6 +93,17 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       entities: states.filter((s) => allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
     };
   });
+
+  if (deps.events) {
+    registerHaStream(app, {
+      events: deps.events,
+      isAllowed: (id) => allowed.has(id),
+      view: (req) => {
+        const view: EntityView = { canControl: canControl(req), confirmEntities };
+        return (s) => toPublicEntity(s, view);
+      },
+    });
+  }
 
   app.post<{ Body: ActionBody }>(
     '/api/apps/ha/actions',
