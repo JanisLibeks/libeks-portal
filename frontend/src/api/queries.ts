@@ -23,11 +23,12 @@ export function useUpdateMe() {
 
 const ENTITIES_KEY = ['ha', 'entities'] as const;
 
-export const useHaEntities = () =>
+/** `live`: the SSE stream keeps the cache fresh, so polling only acts as a slow safety net. */
+export const useHaEntities = (live = false) =>
   useQuery({
     queryKey: ENTITIES_KEY,
     queryFn: ({ signal }) => apiGet<HaEntitiesResponse>('/api/apps/ha/entities', signal),
-    refetchInterval: 10_000,
+    refetchInterval: live ? 60_000 : 10_000,
     refetchIntervalInBackground: false,
   });
 

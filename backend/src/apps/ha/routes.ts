@@ -5,6 +5,8 @@ import type { HaApi, HaState } from '../../ha/client.js';
 import { ActionError, controlsFor, RateLimiter, toServiceCall, type ActionName } from './actions.js';
 import { isSecure, needsConfirm, type EntityPolicy } from './policy.js';
 import { SILENT, type Notifier } from './notify.js';
+import type { HaEventSource } from '../../ha/ws.js';
+import { registerHaStream } from './stream.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -59,6 +61,8 @@ export interface HaRouteDeps {
   notifier?: Notifier;
   /** max actions per user per minute */
   actionLimitPerMinute?: number;
+  /** live state changes; enables GET /api/apps/ha/stream */
+  events?: HaEventSource;
 }
 
 interface ActionBody {
@@ -93,8 +97,19 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
   };
 
+  // Last known policy / kill-switch state, for the (synchronous) live stream filter.
+  let currentPolicy: EntityPolicy = EMPTY_POLICY;
+  let lastEnabled = true;
+  const refreshPolicy = () =>
+    deps
+      .policy()
+      .then((p) => {
+        currentPolicy = p;
+        return p;
+      });
+
   app.get('/api/apps/ha/entities', async (req) => {
-    const [states, policy] = await Promise.all([deps.ha.getStates(), deps.policy()]);
+    const [states, policy] = await Promise.all([deps.ha.getStates(), refreshPolicy()]);
     // Warn once per unknown ID so configuration mistakes are visible in the app log
     const missing = missingEntities(policy.allowed, states).filter((id) => !warned.has(`missing:${id}`));
     if (missing.length > 0) {
@@ -107,12 +122,34 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
       enabled = remoteEnabled(ks);
     }
+    lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy };
     return {
       remoteEnabled: enabled,
       entities: states.filter((s) => policy.allowed.has(s.entity_id)).map((s) => toPublicEntity(s, view)),
     };
   });
+
+  if (deps.events) {
+    // Keep the stream's filter current even when nobody calls /entities (labels can change).
+    void refreshPolicy().catch(() => undefined);
+    const timer = setInterval(() => void refreshPolicy().catch(() => undefined), 60_000);
+    timer.unref();
+    app.addHook('onClose', async () => clearInterval(timer));
+
+    registerHaStream(app, {
+      events: deps.events,
+      isAllowed: (id) => currentPolicy.allowed.has(id),
+      view: (req) => {
+        const control = canControl(req);
+        return (s) => {
+          // Kill-switch changes arrive on the stream too
+          if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
+          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy });
+        };
+      },
+    });
+  }
 
   app.post<{ Body: ActionBody }>(
     '/api/apps/ha/actions',
@@ -144,7 +181,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       };
 
       if (!canControl(req)) return fail(403, 'forbidden');
-      const policy = await deps.policy();
+      const policy = await refreshPolicy();
       if (!policy.allowed.has(entityId)) return fail(403, 'forbidden');
       if (!limiter.allow(user.email)) return fail(429, 'rate_limited');
 

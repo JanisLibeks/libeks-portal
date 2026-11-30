@@ -9,6 +9,7 @@ import { LabelResolver, NO_LABELS, type LabelSource } from './apps/ha/labels.js'
 import { policyProvider } from './apps/ha/policy.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
 import type { NotifyOn } from './settings.js';
+import type { HaEventSource } from './ha/ws.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -37,6 +38,8 @@ export interface AppDeps {
   notifyOn?: NotifyOn;
   /** override the notifier (tests) */
   notifier?: Notifier;
+  /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
+  haEvents?: HaEventSource;
   version: string;
   logger?: boolean;
 }
@@ -160,6 +163,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       policy,
       killSwitchEntity: deps.killSwitchEntity,
       notifier,
+      events: deps.haEvents,
     });
   });
 

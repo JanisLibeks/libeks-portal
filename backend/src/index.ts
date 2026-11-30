@@ -4,6 +4,7 @@ import { loadSettings } from './settings.js';
 import { openDb, ensureAdmins } from './db.js';
 import { AccessVerifier } from './auth/access.js';
 import { HaClient } from './ha/client.js';
+import { HaWsClient, wsUrlFor } from './ha/ws.js';
 import { buildApp } from './app.js';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
@@ -14,6 +15,15 @@ const db = openDb(join(settings.dataDir, 'portal.db'));
 ensureAdmins(db, settings.adminEmails);
 
 const verifier = settings.access ? AccessVerifier.remote(settings.access) : null;
+
+// Live state changes over HA's WebSocket API (started after the app exists so it can log)
+const haWs = settings.haToken
+  ? new HaWsClient({
+      url: wsUrlFor(settings.haUrl),
+      token: settings.haToken,
+      log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+    })
+  : undefined;
 
 const app = buildApp({
   db,
@@ -27,6 +37,7 @@ const app = buildApp({
   killSwitchEntity: settings.killSwitchEntity,
   notifyService: settings.notifyService,
   notifyOn: settings.notifyOn,
+  haEvents: haWs,
   version: pkg.version,
   logger: true,
 });
@@ -50,7 +61,10 @@ app.log.info(
   'Home Assistant settings',
 );
 
+haWs?.start();
+
 const shutdown = async () => {
+  haWs?.stop();
   await app.close();
   db.close();
   process.exit(0);

@@ -41,6 +41,8 @@ export const t = {
     title: 'Māja',
     empty: 'Nav nevienas pieejamas ierīces.',
     updated: 'Atjaunojas ik 10 sekundes',
+    live: 'Tiešsaistē: izmaiņas redzamas uzreiz',
+    polling: 'Atjaunojas ik 10 sekundes',
     groups: {
       light: 'Gaismas',
       cover: 'Žalūzijas un vārti',
