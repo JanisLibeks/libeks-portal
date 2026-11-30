@@ -59,11 +59,18 @@ Only entities the portal exposes (see "Which entities" below).
       "lastChanged": "2026-11-29T20:01:00Z",
       "controls": ["turn_on", "turn_off", "toggle", "set_brightness"],
       "requiresConfirm": false,
-      "requiresStepUp": false
+      "requiresStepUp": false,
+      "secure": false,
+      "area": "Virtuve"
     }
   ]
 }
 ```
+- `name`: HA's friendly name without the device-name prefix ("Output 1 Virtuve" → "Virtuve").
+- `area`: the entity's HA area (or its device's area); omitted when none. Area and device are
+  resolved through `POST /api/template` (`area_name`, `device_attr`) and cached for 5 minutes.
+- `secure`: gate / garage / door (also `true` for guests, who get approvals instead of `requiresStepUp`);
+  the UI shows these in their own section.
 - `remoteEnabled`: `false` when the kill switch (`kill_switch_entity`, default
   `input_boolean.portal_remote_access`) is `off`. All `controls` are then empty and actions
   return 503. A missing kill-switch entity counts as on.

@@ -23,6 +23,64 @@ export function groupEntities(entities: HaEntity[]): [Group, HaEntity[]][] {
   ]);
 }
 
+/**
+ * Name inside its room section: "Ēdamzona kreisā" in room "Ēdamzona" → "Kreisā".
+ * A name that is only the room name stays as is.
+ */
+export function nameInRoom(name: string, area: string | undefined): string {
+  if (!area) return name;
+  const prefix = `${area.toLocaleLowerCase('lv')} `;
+  if (!name.toLocaleLowerCase('lv').startsWith(prefix)) return name;
+  const rest = name.slice(prefix.length).trim();
+  return rest ? rest.charAt(0).toLocaleUpperCase('lv') + rest.slice(1) : name;
+}
+
+export interface HomeLayout {
+  /** gates, garage, doors (secure devices) */
+  gates: HaEntity[];
+  /** heating zones (behind one summary card) */
+  climate: HaEntity[];
+  /** everything else by HA area; entities without an area are grouped by type at the end */
+  rooms: { key: string; title: string; entities: HaEntity[] }[];
+}
+
+const byName = (a: HaEntity, b: HaEntity) => a.name.localeCompare(b.name, 'lv');
+const TYPE_RANK: Record<Group, number> = { light: 0, cover: 1, climate: 2, sensor: 3, other: 4 };
+
+/** Splits the entity list into the sections of the Māja page. */
+export function homeLayout(entities: HaEntity[]): HomeLayout {
+  const gates: HaEntity[] = [];
+  const climate: HaEntity[] = [];
+  const areas = new Map<string, HaEntity[]>();
+  const loose = new Map<Group, HaEntity[]>();
+  for (const e of entities) {
+    if (e.secure) gates.push(e);
+    else if (e.domain === 'climate') climate.push(e);
+    else if (e.area) areas.set(e.area, [...(areas.get(e.area) ?? []), e]);
+    else loose.set(groupOf(e.domain), [...(loose.get(groupOf(e.domain)) ?? []), e]);
+  }
+  const inRoom = (a: HaEntity, b: HaEntity) => TYPE_RANK[groupOf(a.domain)] - TYPE_RANK[groupOf(b.domain)] || byName(a, b);
+  const rooms = [...areas.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'lv'))
+    .map(([area, list]) => ({ key: `area:${area}`, title: area, entities: list.slice().sort(inRoom) }));
+  for (const g of GROUP_ORDER) {
+    const list = loose.get(g);
+    if (list) rooms.push({ key: `type:${g}`, title: '', entities: list.slice().sort(byName) });
+  }
+  return { gates: gates.sort(byName), climate: climate.sort(byName), rooms };
+}
+
+/** Summary line of the heating card: lowest–highest current temperature and how many zones heat. */
+export function heatSummary(zones: HaEntity[]): { range?: string; heating: number } {
+  const temps = zones.map((z) => z.attributes.current_temperature).filter((v): v is number => typeof v === 'number');
+  const heating = zones.filter((z) => z.attributes.hvac_action === 'heating').length;
+  if (temps.length === 0) return { heating };
+  const lo = Math.min(...temps);
+  const hi = Math.max(...temps);
+  const fmt = (v: number) => v.toLocaleString('lv-LV', { maximumFractionDigits: 1 });
+  return { range: lo === hi ? `${fmt(lo)} °C` : `${fmt(lo)}–${fmt(hi)} °C`, heating };
+}
+
 /** HA brightness 0–255 → 0–100 % */
 export const brightnessPct = (b: number) => Math.round((b / 255) * 100);
 

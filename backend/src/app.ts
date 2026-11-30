@@ -7,6 +7,7 @@ import { appsForUser } from './apps/registry.js';
 import { registerHaRoutes } from './apps/ha/routes.js';
 import { LabelResolver, NO_LABELS, type LabelSource } from './apps/ha/labels.js';
 import { policyProvider } from './apps/ha/policy.js';
+import { MetaResolver, type MetaSource } from './apps/ha/meta.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
 import type { NotifyOn } from './settings.js';
 import type { HaEventSource } from './ha/ws.js';
@@ -40,6 +41,8 @@ export interface AppDeps {
   labels?: { visible?: string; confirm?: string; secure?: string };
   /** override the label resolver (tests) */
   labelSource?: LabelSource;
+  /** override the area/device resolver (tests) */
+  metaSource?: MetaSource;
   /** '' / undefined = no kill switch */
   killSwitchEntity?: string;
   notifyService?: string;
@@ -243,6 +246,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       notifier,
       events: deps.haEvents,
       stepUp: webauthn,
+      meta: deps.metaSource ?? new MetaResolver(deps.ha, app.log),
       guests: { requestApproval: (user, input) => guests.requestApproval(user, input) },
     });
     registerGuestApprovalRoute(scope, { db: deps.db, now });

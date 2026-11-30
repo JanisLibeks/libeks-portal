@@ -9,20 +9,14 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { Toast, useToast } from '../../components/Toast';
 import { t } from '../../i18n/lv';
 import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
-import { actionErrorMessage, actionLabel, classifyActionError, hasMoreControls, sheetKind, tapBehavior } from './controls';
+import { actionErrorMessage, actionLabel, classifyActionError, sheetKind, tapBehavior } from './controls';
 import { fingerprintFor, isFingerprintCancel } from '../../auth/fingerprint';
-import { groupEntities, groupOf, isActive, tileDetail } from './format';
+import { homeLayout, nameInRoom, type Group } from './format';
 import { useHaStream } from './stream';
 import { isPending } from '../../api/types';
 import { GuestBanner } from '../../components/GuestBanner';
 import { PendingApprovals, useGuestApprovals } from './approvals';
-
-function stateLabel(e: HaEntity): string {
-  if (groupOf(e.domain) === 'sensor' && e.attributes.unit_of_measurement) {
-    return `${e.state} ${e.attributes.unit_of_measurement}`;
-  }
-  return t.ha.states[e.state] ?? e.state;
-}
+import { EntityTile, GateTile, HeatCard, HeatList, stateLabel, WallClock } from './Tiles';
 
 const haptic = () => {
   try {
@@ -32,88 +26,29 @@ const haptic = () => {
   }
 };
 
-/** Compact phone tile (2 per row). Tap toggles or opens the control sheet; read-only tiles don't react. */
-function EntityTile({
-  e,
-  busy,
-  onTap,
-  onMore,
-}: {
-  e: HaEntity;
-  busy: boolean;
-  onTap: () => void;
-  onMore: () => void;
-}) {
-  const active = isActive(e);
-  const unavailable = e.state === 'unavailable' || e.state === 'unknown';
-  const detail = tileDetail(e);
-  const behavior = unavailable ? 'none' : tapBehavior(e);
-  const more = !unavailable && hasMoreControls(e);
+/** Tiles inside a room: 2 per row on phones, more on wider screens; 2 per room column on the wall display. */
+const GRID = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 wall:grid-cols-2 wall:gap-2';
+const SECTION_TITLE = 'mb-2 px-0.5 text-xs font-semibold tracking-wider text-muted uppercase';
 
-  return (
-    <div
-      className={`relative flex min-h-28 flex-col justify-between gap-3 rounded-card border p-3.5 transition-colors ${
-        active ? 'border-accent/40 bg-accent-soft' : 'border-line bg-surface'
-      } ${unavailable ? 'opacity-50' : ''} ${behavior !== 'none' ? 'tap' : ''}`}
-      aria-busy={busy}
-    >
-      {behavior !== 'none' && (
-        <button
-          type="button"
-          onClick={onTap}
-          aria-label={`${e.name}: ${stateLabel(e)}`}
-          aria-pressed={behavior === 'toggle' ? e.state === 'on' : undefined}
-          className="absolute inset-0 rounded-card outline-offset-2"
-        />
-      )}
-      <div className="pointer-events-none relative flex items-start justify-between">
-        <span
-          className={`grid size-9 place-items-center rounded-xl ${active ? 'bg-accent text-bg' : 'bg-surface-2 text-muted'}`}
-        >
-          {busy ? (
-            <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
-          ) : (
-            <Icon name={groupOf(e.domain)} className="size-5" />
-          )}
-        </span>
-      </div>
-      {more && (
-        <button
-          type="button"
-          onClick={onMore}
-          aria-label={`${t.ha.moreControls}: ${e.name}`}
-          className="absolute top-1.5 right-1.5 z-10 grid size-11 place-items-center rounded-xl text-muted active:bg-surface-2"
-        >
-          <Icon name="more" className="size-5" strokeWidth={3} />
-        </button>
-      )}
-      <div className="pointer-events-none relative min-w-0">
-        <p className="line-clamp-2 text-[15px] leading-snug font-medium">{e.name}</p>
-        <p className={`mt-0.5 truncate text-sm tabular-nums ${active ? 'text-accent' : 'text-muted'}`}>
-          {stateLabel(e)}
-          {/* short details ("35 %") inline; longer ones ("21,5 °C → 22 °C") on their own line so nothing gets cut */}
-          {detail && detail.length <= 6 && <span className="text-muted"> · {detail}</span>}
-        </p>
-        {detail && detail.length > 6 && <p className="truncate text-sm text-muted tabular-nums">{detail}</p>}
-      </div>
-    </div>
-  );
-}
-
-const GRID = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4';
-
+/**
+ * The Māja page. Phone: one column (gates, heating card, rooms).
+ * Wall display / wide landscape (`wall:`): clock, gates and heating on the left, rooms in columns on
+ * the right, everything on one screen.
+ */
 export function HaPage() {
   const live = useHaStream();
   const q = useHaEntities(live === 'live');
   const action = useHaAction();
   const toast = useToast();
   const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const [heatOpen, setHeatOpen] = useState(false);
   const [confirm, setConfirm] = useState<{ e: HaEntity; req: HaActionRequest } | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const approvals = useGuestApprovals();
 
   const entities = q.data?.entities ?? [];
   const sheetEntity = entities.find((x) => x.entityId === sheetFor) ?? null;
+  const layout = homeLayout(entities);
 
   const setBusy = (id: string, on: boolean) =>
     setBusyIds((prev) => {
@@ -122,6 +57,7 @@ export function HaPage() {
       else next.delete(id);
       return next;
     });
+  const isBusy = (id: string) => busyIds.has(id) || approvals.pendingIds.has(id);
 
   /**
    * Sends an action: asks for confirmation first when the entity requires it, and for secure
@@ -147,6 +83,7 @@ export function HaPage() {
           throw err;
         }
       }
+      // exactly one request per user action
       const res = await action.mutateAsync(send);
       // Guest on a secure device: wait for the owner's approval
       if (isPending(res)) approvals.track(res.approvalId, e.entityId, e.name);
@@ -188,71 +125,95 @@ export function HaPage() {
   };
   const sheetBusy = sheetEntity ? busyIds.has(sheetEntity.entityId) : false;
 
+  const roomTitle = (key: string, title: string) => title || t.ha.groups[key.slice('type:'.length) as Group];
+
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-1">
-        <Link
-          to="/"
-          aria-label={t.back}
-          className="tap -ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2"
-        >
-          <Icon name="back" className="size-5" />
-        </Link>
-        <h1 className="flex-1 text-2xl font-semibold tracking-tight">{t.ha.title}</h1>
-        {q.data && (
-          <span
-            role="status"
-            title={live === 'live' ? t.ha.live : t.ha.polling}
-            aria-label={live === 'live' ? t.ha.live : t.ha.polling}
-            className={`size-2.5 rounded-full ${live === 'live' ? 'bg-ok' : 'bg-muted'} ${q.isFetching ? 'animate-pulse' : ''}`}
-          />
+    <div className="space-y-5 wall:grid wall:h-[calc(100dvh-5.25rem)] wall:grid-cols-[minmax(300px,27%)_1fr] wall:gap-6 wall:space-y-0">
+      {/* Left on the wall display: title, clock, notices, gates, heating */}
+      <aside className="space-y-5 wall:min-h-0 wall:overflow-y-auto wall:pr-1">
+        <div className="flex items-center gap-1">
+          <Link
+            to="/"
+            aria-label={t.back}
+            className="tap -ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2 wall:hidden"
+          >
+            <Icon name="back" className="size-5" />
+          </Link>
+          <h1 className="flex-1 text-2xl font-semibold tracking-tight wall:sr-only">{t.ha.title}</h1>
+          {q.data && (
+            <span
+              role="status"
+              title={live === 'live' ? t.ha.live : t.ha.polling}
+              aria-label={live === 'live' ? t.ha.live : t.ha.polling}
+              className={`size-2.5 rounded-full wall:hidden ${live === 'live' ? 'bg-ok' : 'bg-muted'} ${q.isFetching ? 'animate-pulse' : ''}`}
+            />
+          )}
+        </div>
+
+        <WallClock />
+
+        <GuestBanner />
+        <PendingApprovals items={approvals.items} />
+
+        {q.isError && q.data && (
+          <p className="flex items-center gap-2 rounded-card border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn">
+            <Icon name="offline" className="size-4 shrink-0" />
+            {t.errors.homeOfflineTitle}
+          </p>
         )}
-      </div>
 
-      <GuestBanner />
-      <PendingApprovals items={approvals.items} />
-
-      {q.isPending && (
-        <div className={GRID}>
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-28" />
-          ))}
-        </div>
-      )}
-
-      {q.isError && !q.data && <ErrorState error={q.error} onRetry={() => void q.refetch()} />}
-
-      {q.isError && q.data && (
-        <p className="flex items-center gap-2 rounded-card border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn">
-          <Icon name="offline" className="size-4 shrink-0" />
-          {t.errors.homeOfflineTitle}
-        </p>
-      )}
-
-      {q.data?.remoteEnabled === false && (
-        <div role="status" className="flex items-start gap-3 rounded-card border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
-          <Icon name="power" className="mt-0.5 size-5 shrink-0 text-warn" />
-          <div>
-            <p className="font-semibold text-warn">{t.ha.remoteDisabledTitle}</p>
-            <p className="text-muted">{t.ha.remoteDisabledText}</p>
+        {q.data?.remoteEnabled === false && (
+          <div role="status" className="flex items-start gap-3 rounded-card border border-warn/40 bg-warn/10 px-4 py-3 text-sm">
+            <Icon name="power" className="mt-0.5 size-5 shrink-0 text-warn" />
+            <div>
+              <p className="font-semibold text-warn">{t.ha.remoteDisabledTitle}</p>
+              <p className="text-muted">{t.ha.remoteDisabledText}</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {q.data && entities.length === 0 && (
-        <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.ha.empty}</p>
-      )}
+        {layout.gates.length > 0 && (
+          <section>
+            <h2 className={SECTION_TITLE}>{t.ha.gates}</h2>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 wall:grid-cols-1 wall:gap-2">
+              {layout.gates.map((e) => (
+                <GateTile key={e.entityId} e={e} busy={isBusy(e.entityId)} onTap={() => onTap(e)} />
+              ))}
+            </div>
+          </section>
+        )}
 
-      {q.data &&
-        groupEntities(entities).map(([group, list]) => (
-          <section key={group}>
-            <h2 className="mb-2 px-0.5 text-xs font-semibold tracking-wider text-muted uppercase">{t.ha.groups[group]}</h2>
+        {layout.climate.length > 0 && (
+          <HeatCard zones={layout.climate} onOpen={() => setHeatOpen(true)} />
+        )}
+      </aside>
+
+      {/* Right on the wall display: rooms in columns */}
+      <div className="space-y-5 wall:min-h-0 wall:columns-3 wall:gap-5 wall:space-y-0 wall:overflow-y-auto">
+        {q.isPending && (
+          <div className={GRID}>
+            {Array.from({ length: 6 }, (_, i) => (
+              <Skeleton key={i} className="h-24" />
+            ))}
+          </div>
+        )}
+
+        {q.isError && !q.data && <ErrorState error={q.error} onRetry={() => void q.refetch()} />}
+
+        {q.data && entities.length === 0 && (
+          <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.ha.empty}</p>
+        )}
+
+        {layout.rooms.map((room) => (
+          <section key={room.key} className="wall:mb-4 wall:break-inside-avoid">
+            <h2 className={SECTION_TITLE}>{roomTitle(room.key, room.title)}</h2>
             <div className={GRID}>
-              {list.map((e) => (
+              {room.entities.map((e) => (
                 <EntityTile
                   key={e.entityId}
                   e={e}
-                  busy={busyIds.has(e.entityId) || approvals.pendingIds.has(e.entityId)}
+                  label={nameInRoom(e.name, room.title || undefined)}
+                  busy={isBusy(e.entityId)}
                   onTap={() => onTap(e)}
                   onMore={() => setSheetFor(e.entityId)}
                 />
@@ -260,6 +221,17 @@ export function HaPage() {
             </div>
           </section>
         ))}
+      </div>
+
+      <BottomSheet open={heatOpen} onClose={() => setHeatOpen(false)} title={t.ha.heat.title}>
+        <HeatList
+          zones={layout.climate}
+          onPick={(z) => {
+            setHeatOpen(false);
+            setSheetFor(z.entityId);
+          }}
+        />
+      </BottomSheet>
 
       <BottomSheet open={!!sheetEntity && !!kind} onClose={() => setSheetFor(null)} title={sheetEntity?.name ?? ''}>
         {sheetEntity && (

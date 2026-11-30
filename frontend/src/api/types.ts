@@ -52,6 +52,10 @@ export interface HaEntity {
   requiresConfirm: boolean;
   /** Secure device (gate, garage …): every action needs a fingerprint step-up (`stepUp`). */
   requiresStepUp: boolean;
+  /** Gate / garage / door (also for guests, who get approvals instead of a fingerprint). */
+  secure?: boolean;
+  /** Home Assistant area (room), if set. */
+  area?: string;
 }
 
 export interface HaEntitiesResponse {

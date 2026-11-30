@@ -8,6 +8,7 @@ import { SILENT, type Notifier } from './notify.js';
 import type { HaEventSource } from '../../ha/ws.js';
 import { registerHaStream } from './stream.js';
 import type { StepUpGate } from '../../auth/webauthn.js';
+import { NO_META_SOURCE, shortName, type EntityMeta, type MetaSource } from './meta.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -49,7 +50,16 @@ export function toPublicEntity(
       ? needsConfirm(s, view.policy, !view.guest.needsApprovalSecure)
       : needsConfirm(s, view.policy, view.secureNeedsConfirm ?? true),
     requiresStepUp: view.guest ? false : isSecure(s, view.policy),
+    /** gate/garage/door: the UI shows these in their own section */
+    secure: isSecure(s, view.policy),
   };
+}
+
+export type PublicEntity = ReturnType<typeof toPublicEntity>;
+
+/** Adds the HA room and drops the device-name prefix from the name. */
+export function withMeta(e: PublicEntity, meta: EntityMeta): PublicEntity & { area?: string } {
+  return { ...e, name: shortName(e.name, meta.device), ...(meta.area ? { area: meta.area } : {}) };
 }
 
 /** Whitelisted IDs that don't exist in Home Assistant (typos, display names instead of IDs …). */
@@ -77,6 +87,8 @@ export interface HaRouteDeps {
   events?: HaEventSource;
   /** fingerprint step-up for secure entities; without it secure entities only need confirmation */
   stepUp?: StepUpGate;
+  /** HA area + device per entity (room grouping, short names); default: none */
+  meta?: MetaSource;
   /** guest access: secure actions of guests become approval requests (see guests/service.ts) */
   guests?: {
     requestApproval(user: User, input: { entityId: string; entityName: string; action: string; value?: number }): {
@@ -113,6 +125,8 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const killSwitch = deps.killSwitchEntity?.trim() || '';
   // With a fingerprint step-up, secure entities don't additionally need the confirmation dialog.
   const secureNeedsConfirm = !deps.stepUp;
+  const meta = deps.meta ?? NO_META_SOURCE;
+  const decorate = (e: PublicEntity) => withMeta(e, meta.get(e.entityId));
 
   const warnOnce = (req: FastifyRequest, key: string, obj: object, msg: string) => {
     if (warned.has(key)) return;
@@ -156,9 +170,11 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     }
     lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
+    const visible = states.filter((s) => visibleTo(req.user!, policy, s.entity_id));
+    await meta.load(visible.map((s) => s.entity_id));
     return {
       remoteEnabled: enabled,
-      entities: states.filter((s) => visibleTo(req.user!, policy, s.entity_id)).map((s) => toPublicEntity(s, view)),
+      entities: visible.map((s) => decorate(toPublicEntity(s, view))),
     };
   });
 
@@ -178,7 +194,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         return (s) => {
           // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
-          return toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm, guest });
+          return decorate(toPublicEntity(s, { canControl: control && lastEnabled, policy: currentPolicy, secureNeedsConfirm, guest }));
         };
       },
     });
@@ -253,7 +269,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       // Guests: secure devices (gates…) need the admin's live approval; the backend runs the action later.
       if (user.guest && user.guest.needsApprovalSecure && secure) {
         if (!deps.guests) return fail(403, 'forbidden');
-        const approval = deps.guests.requestApproval(user, { entityId, entityName: toPublicEntity(current).name, action, value });
+        const approval = deps.guests.requestApproval(user, { entityId, entityName: decorate(toPublicEntity(current)).name, action, value });
         log('pending_approval');
         return reply.code(202).send({ approvalId: approval.id, status: 'pending', expiresAt: approval.expiresAt });
       }
@@ -264,13 +280,13 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       req.log.info({ email: user.email, entityId, action, value }, 'ha action');
       notifier.actionDone({
         who: user.guest ? `${whoIs(user)} (viesis)` : whoIs(user),
-        entityName: toPublicEntity(current).name,
+        entityName: decorate(toPublicEntity(current)).name,
         action,
         value,
         // every guest action is reported unless notify_on is 'none'
         secure: Boolean(user.guest) || isSecure(current, policy),
       });
-      return { entity: toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm }) };
+      return { entity: decorate(toPublicEntity(after, { canControl: true, policy, secureNeedsConfirm })) };
     },
   );
 }

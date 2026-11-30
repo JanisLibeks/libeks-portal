@@ -21,6 +21,12 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/*
+ * Wall display (Waveshare 10.1", 1280×800 landscape kiosk) and other wide landscape screens:
+ * the same URL switches to a one-screen layout without scrolling (`wall:` utilities).
+ */
+@custom-variant wall (@media (min-width: 1100px) and (orientation: landscape));
+
 html,
 body,
 #root {

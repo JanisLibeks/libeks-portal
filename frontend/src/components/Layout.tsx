@@ -1,4 +1,4 @@
-import { Link, Outlet } from 'react-router';
+import { Link, Outlet, useMatch } from 'react-router';
 import { useMe } from '../api/queries';
 import { t } from '../i18n/lv';
 import { ta } from '../i18n/lv-admin';
@@ -6,12 +6,14 @@ import { Icon } from './Icon';
 
 export function Layout() {
   const me = useMe();
+  // The Māja page uses the whole width of a wall display; other pages stay centred
+  const wide = useMatch('/apps/ha') !== null;
 
   return (
     <div className="flex min-h-dvh flex-col">
       {/* Compact sticky top bar; extends under the status bar when installed as an app */}
       <header className="pt-safe sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className={`mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${wide ? 'wall:h-12 wall:max-w-none' : ''}`}>
           <Link to="/" className="tap -ml-2 flex h-11 items-center gap-2 rounded-xl px-2 text-lg font-semibold tracking-tight">
             <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent">
               <Icon name="home" className="size-5" />
@@ -49,7 +51,7 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main className="pb-safe mx-auto w-full max-w-5xl flex-1 px-4 pt-5 sm:px-6">
+      <main className={`pb-safe mx-auto w-full max-w-5xl flex-1 px-4 pt-5 sm:px-6 ${wide ? 'wall:max-w-none wall:pt-4' : ''}`}>
         <Outlet />
       </main>
     </div>

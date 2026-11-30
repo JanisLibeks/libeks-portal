@@ -133,9 +133,24 @@ test('HA entities: only whitelisted entities and allowed attributes', async () =
         controls: ['turn_on', 'turn_off', 'toggle', 'set_brightness'],
         requiresConfirm: false,
         requiresStepUp: false,
+        secure: false,
       },
     ],
   });
+});
+
+test('HA entities: area from HA and device-name prefix dropped', async () => {
+  const db = openDb(':memory:');
+  ensureAdmins(db, ['admin@example.com']);
+  const states: HaState[] = [
+    { entity_id: 'switch.kitchen', state: 'off', attributes: { friendly_name: 'Output 1 Virtuve' }, last_changed: '2026-11-29T20:00:00Z' },
+  ];
+  const ha: FakeHa = { ...fakeHa({ states }), renderTemplate: async () => JSON.stringify([['switch.kitchen', 'Virtuve', 'Output 1']]) };
+  const app = buildApp({ db, verifier, ha, haEntities: ['switch.kitchen'], version: 'test' });
+  const res = await app.inject({ url: '/api/apps/ha/entities', headers: await headers('admin@example.com') });
+  const [e] = res.json().entities;
+  assert.equal(e.name, 'Virtuve');
+  assert.equal(e.area, 'Virtuve');
 });
 
 test('missingEntities lists whitelisted IDs that HA does not know', () => {
