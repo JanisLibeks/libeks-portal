@@ -35,14 +35,14 @@ options:
   sync_times: "06:30,11:30,16:30,21:30"
 schema:
   # Enable Banking application id (production application)
-  eb_app_id: str
-  eb_aspsp_name: str
-  eb_aspsp_country: match(^[A-Za-z]{2}$)
-  eb_redirect_url: url
+  eb_app_id: str?
+  eb_aspsp_name: str?
+  eb_aspsp_country: str?
+  eb_redirect_url: url?
   # Absolute path (/share/…) or a file name inside this app's config folder
-  eb_key_file: str
+  eb_key_file: str?
   # Shared secret: the same value must be set in the Libeks Portal app (min. 32 random characters)
-  portal_shared_key: password
-  publish_sensors: bool
+  portal_shared_key: password?
+  publish_sensors: bool?
   # Background bank syncs, Europe/Riga, HH:MM separated by commas
-  sync_times: match(^([01][0-9]|2[0-3]):[0-5][0-9](,([01][0-9]|2[0-3]):[0-5][0-9])*$)
+  sync_times: str?
