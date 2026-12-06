@@ -42,6 +42,7 @@ export const ta = {
       noAccess: 'Nav piekļuves',
       roles: { user: 'Vadīt', viewer: 'Tikai skatīt' } as Record<string, string>,
       app: 'Māja',
+      budget: 'Budžets',
       confirmDelete: (email: string) => `Dzēst ${email}?`,
     },
 

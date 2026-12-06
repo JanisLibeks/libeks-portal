@@ -3,11 +3,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { AccessVerifier, Identity } from './auth/access.js';
 import { cleanDisplayName, getUser, getUserAppIds, setDisplayName, type User } from './db.js';
 import { HaUnavailableError, type HaApi } from './ha/client.js';
-import { appsForUser } from './apps/registry.js';
+import { appsForUser, enabledApps } from './apps/registry.js';
+import { registerBudgetProxy } from './apps/budget/proxy.js';
 import { registerHaRoutes } from './apps/ha/routes.js';
 import { LabelResolver, NO_LABELS, type LabelSource } from './apps/ha/labels.js';
 import { policyProvider } from './apps/ha/policy.js';
-import { MetaResolver, type MetaSource } from './apps/ha/meta.js';
+import { MetaResolver, registryAliases, type MetaSource } from './apps/ha/meta.js';
 import { HaNotifier, type Notifier } from './apps/ha/notify.js';
 import type { NotifyFrom, NotifyOn } from './settings.js';
 import type { HaEventSource } from './ha/ws.js';
@@ -71,8 +72,20 @@ export interface AppDeps {
    * the HA app are available (no admin, accounts or fingerprints).
    */
   kiosk?: { key: string; staticDir: string };
+  /**
+   * Libeks Budget app proxied at /budget/* (off when sharedKey is empty; never on the kiosk listener).
+   * Timeouts are for tests (defaults 5 s connect, 60 s response).
+   */
+  budget?: { url: string; sharedKey: string; connectTimeoutMs?: number; responseTimeoutMs?: number };
   version: string;
   logger?: boolean;
+}
+
+/** HA entity aliases through the WebSocket API, when the live connection supports commands. */
+function aliasSource(events: HaEventSource | undefined) {
+  const ws = events;
+  if (!ws?.command) return undefined;
+  return registryAliases({ command: <T>(msg: Record<string, unknown>) => ws.command!<T>(msg) });
 }
 
 const PUBLIC_PATHS = new Set(['/api/health']);
@@ -85,6 +98,8 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 16 * 1024 });
   const now = deps.now ?? (() => new Date());
+  const budgetEnabled = Boolean(deps.budget?.sharedKey && deps.budget.url) && !deps.kiosk;
+  const apps = enabledApps({ budget: budgetEnabled });
 
   app.decorateRequest('user', null);
 
@@ -173,7 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           displayName: user.displayName,
           isAdmin: user.isAdmin,
           isGuest: false,
-          apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email)),
+          apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email), apps),
         };
 
   app.get('/api/me', async (req) => meView(req.user!));
@@ -272,11 +287,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       notifier,
       events: deps.haEvents,
       stepUp: webauthn,
-      meta: deps.metaSource ?? new MetaResolver(deps.ha, app.log),
+      meta: deps.metaSource ?? new MetaResolver(deps.ha, app.log, undefined, undefined, aliasSource(deps.haEvents)),
       guests: { requestApproval: (user, input) => guests.requestApproval(user, input) },
     });
     if (!deps.kiosk) registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
+
+  // Separate app behind the portal; the kill switch doesn't apply (it only blocks HA actions).
+  if (budgetEnabled) registerBudgetProxy(app, { db: deps.db, ...deps.budget! });
 
   return app;
 }

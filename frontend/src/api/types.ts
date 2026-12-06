@@ -65,6 +65,8 @@ export interface HaEntity {
   secure?: boolean;
   /** Home Assistant area (room), if set. */
   area?: string;
+  /** Home Assistant aliases (voice commands match them too), if any. */
+  aliases?: string[];
 }
 
 export interface HaEntitiesResponse {
@@ -80,6 +82,8 @@ export interface HaActionRequest {
   confirm?: boolean;
   /** WebAuthn authentication response (fingerprint), required for `requiresStepUp` entities */
   stepUp?: unknown;
+  /** audit only: the action came from a voice command */
+  source?: 'balss';
 }
 
 export interface HaActionResponse {

@@ -128,15 +128,15 @@ test('notify_from filters by who acted', async () => {
   const gate = { entityName: 'Vārti', action: 'open', secure: true };
   const guestsOnly = new HaNotifier(ha, 'notify.phone', 'secure', log, 'guests');
   guestsOnly.actionDone({ ...gate, who: 'Admins', by: 'admin' });
-  guestsOnly.actionDone({ ...gate, who: 'Megija', by: 'user' });
+  guestsOnly.actionDone({ ...gate, who: 'Lietotājs', by: 'user' });
   guestsOnly.actionDone({ ...gate, who: 'Siena', by: 'kiosk' });
   guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest' });
   guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest', secure: false }); // light: not a gate
   const others = new HaNotifier(ha, 'notify.phone', 'all', log, 'others');
   others.actionDone({ ...gate, who: 'Admins', by: 'admin' });
-  others.actionDone({ ...gate, who: 'Megija', by: 'user' });
+  others.actionDone({ ...gate, who: 'Lietotājs', by: 'user' });
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(sent, ['Pēteris (viesis): Vārti — atvērt', 'Megija: Vārti — atvērt']);
+  assert.deepEqual(sent, ['Pēteris (viesis): Vārti — atvērt', 'Lietotājs: Vārti — atvērt']);
   assert.equal(parseNotifyFrom(undefined), 'guests');
   assert.equal(parseNotifyFrom('others'), 'others');
   assert.equal(fromAllowed('everyone', 'admin'), true);

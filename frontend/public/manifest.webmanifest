@@ -15,6 +15,13 @@
     { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Māja", "short_name": "Māja", "url": "/apps/ha", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Māja", "short_name": "Māja", "url": "/apps/ha", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    {
+      "name": "Balss komanda",
+      "short_name": "Balss",
+      "description": "Vadīt māju ar balsi",
+      "url": "/balss?src=shortcut",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
   ]
 }

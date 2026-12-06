@@ -10,7 +10,12 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/admin/AdminPage';
 import { ApprovePage } from './pages/admin/ApprovePage';
+import { VoicePage } from './apps/ha/voice/VoicePage';
+import { initTheme } from './theme/theme';
 import './index.css';
+
+// Theme before the first paint (saved per device, or ?theme=hud|klasisks)
+initTheme();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,6 +35,7 @@ createRoot(document.getElementById('root')!).render(
           <Route element={<Layout />}>
             <Route index element={<LauncherPage />} />
             <Route path="apps/ha" element={<HaPage />} />
+            <Route path="balss" element={<VoicePage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="admin" element={<AdminPage />} />
             <Route path="approve/:id" element={<ApprovePage />} />

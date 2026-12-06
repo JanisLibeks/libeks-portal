@@ -1,0 +1,82 @@
+# Libeks Budget
+
+Private budget app. It runs next to the **Libeks Portal** app and is opened only through the portal
+(`https://libeks.eu/budget/`): the portal checks the login and the user's permission for the app
+`budget`, then forwards the request on Home Assistant's internal network. The app has no port and no
+sidebar entry of its own.
+
+It reads the bank account through [Enable Banking](https://enablebanking.com) (PSD2, read only) and
+publishes a few `sensor.budget_*` entities to Home Assistant.
+
+## 1. Install
+
+1. **Settings → Apps → App store → ⋮ → Repositories**: the Libeks repository is already there if the
+   Libeks Portal app is installed (otherwise add `https://github.com/JanisLibeks/libeks-portal`).
+2. If the image on GitHub Container Registry is **private**: **Settings → Apps → App store → ⋮ →
+   Registries → Add**: registry `ghcr.io`, user name = your GitHub user, password = a GitHub token
+   (classic) with only `read:packages`. Not needed when the package is public.
+3. Open **Libeks Budget** → **Install**. Do not start it yet.
+
+## 2. Bank key (Enable Banking private key)
+
+The app needs the private key (`.pem`) of your **production** Enable Banking application. Two places
+work — pick one:
+
+**A. Shared folder (recommended, works with the File editor)**
+
+1. In the **File editor** app: its **Configuration** tab → turn **off** `enforce_basepath` → save and
+   restart the File editor (otherwise it only sees `/config`).
+2. File editor → folder icon → go to `/share` → create the folder `libeks-budget`.
+3. In it create a new file `enablebanking-prod.pem`, open your `.pem` on the PC in a text editor,
+   copy **all** of it (including the `-----BEGIN … PRIVATE KEY-----` / `-----END … -----` lines),
+   paste, save.
+4. Keep the option `eb_key_file` at its default `/share/libeks-budget/enablebanking-prod.pem`.
+
+**B. The app's own config folder**
+
+Copy the file (e.g. with the Samba share or the Studio Code Server app) into
+`/addon_configs/<id>_libeks_budget/` on the Home Assistant host and set `eb_key_file` to just the
+file name, e.g. `enablebanking-prod.pem` (a relative name is looked up in that folder).
+
+The key is read only from that file, kept in memory and never logged. If the file is missing the app
+still starts; the **Banka** page and the log show `Atslēgas fails nav atrasts: <path>` until you fix
+it and restart the app.
+
+## 3. Options
+
+| Option | |
+|---|---|
+| `eb_app_id` | Enable Banking application id (production) — **required** |
+| `eb_aspsp_name` / `eb_aspsp_country` | bank as Enable Banking lists it, default `Swedbank` / `LV` |
+| `eb_redirect_url` | must be registered in the Enable Banking application, default `https://libeks.eu/budget/callback` |
+| `eb_key_file` | private key, see step 2 |
+| `portal_shared_key` | long random secret (at least 32 characters). **The same value** must be set in the Libeks Portal app's budget key option, otherwise every request is refused (401) |
+| `publish_sensors` | publish `sensor.budget_*` to Home Assistant (default on) |
+| `sync_times` | automatic bank syncs, Europe/Riga time, default `06:30,11:30,16:30,21:30` |
+
+A random secret can be made e.g. in a PowerShell window:
+`-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | % {[char]$_})`.
+
+Save, then **Start**. Check the **Log** tab: it should say `mode: production, portal key required`
+and list the bank. Turn on **Start on boot** (on by default) and **Watchdog** if you like.
+
+## 4. Connect the bank
+
+Open `https://libeks.eu/budget/` → **Vairāk → Banka → Pieslēgt banku**, log in at the bank. The bank
+sends you back to `https://libeks.eu/budget/callback`; the connection is saved at once and the
+transactions are loaded in the background (progress on the Banka page). Access lasts up to 180 days;
+the overview warns 7 days before it ends — then connect again.
+
+## Sensors
+
+Updated after every sync and change, and every hour: `sensor.budget_status` (state `blue` / `green` /
+`yellow` / `red`, attributes `title`, `color`), `sensor.budget_left_today`, `sensor.budget_left_week`,
+`sensor.budget_left_period`, `sensor.budget_daily_avg` (EUR), `sensor.budget_days_to_salary`,
+`sensor.budget_bills_delta` (EUR), `sensor.budget_review_count`, `sensor.budget_flex_mode`.
+They are not stored by Home Assistant across HA restarts until the app publishes again (at most an hour).
+
+## Data and backups
+
+The database is `/data/budget.db` inside the app (included in Home Assistant backups; the app stops
+briefly during a backup). The first start creates the budget plan, the categorisation rules and a few
+**placeholder** goals / wishes marked `(paraugs)` — edit or drop them.

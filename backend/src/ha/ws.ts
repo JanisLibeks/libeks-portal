@@ -23,6 +23,8 @@ export interface HaEventSource {
   readonly connected: boolean;
   onState(listener: StateListener): () => void;
   onConnection(listener: ConnectionListener): () => void;
+  /** One request/response command (e.g. `config/entity_registry/get_entries`); optional in fakes. */
+  command?<T = unknown>(msg: Record<string, unknown>, timeoutMs?: number): Promise<T>;
 }
 
 // ---------- pure helpers ----------
@@ -95,6 +97,17 @@ export function toStateChange(event: Record<string, unknown>): StateChange | nul
   return { entityId, newState: ns && typeof ns === 'object' ? (ns as HaState) : null };
 }
 
+/** A `result` message (answer to a command): id + result or error text. */
+export function toResult(
+  msg: Record<string, unknown>,
+): { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string } | null {
+  const id = msg['id'];
+  if (msg['type'] !== 'result' || typeof id !== 'number') return null;
+  if (msg['success'] === true) return { id, ok: true, result: msg['result'] };
+  const err = msg['error'] as { message?: unknown } | undefined;
+  return { id, ok: false, error: typeof err?.message === 'string' ? err.message : 'command failed' };
+}
+
 // ---------- client ----------
 
 /** Minimal socket surface (the global WebSocket satisfies it; tests pass a fake). */
@@ -124,6 +137,8 @@ export class HaWsClient implements HaEventSource {
   /** subscription id → event type (current connection only) */
   private readonly subscriptions = new Map<number, string>();
   private readonly connectionListeners = new Set<ConnectionListener>();
+  /** command id → waiting caller (current connection only) */
+  private readonly pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private readonly opts: HaWsOptions) {}
 
@@ -139,6 +154,7 @@ export class HaWsClient implements HaEventSource {
 
   stop(): void {
     this.stopped = true;
+    this.failPending('HA websocket stopped');
     this.socket?.close();
     this.socket = null;
     this.setPhase('connecting');
@@ -181,6 +197,29 @@ export class HaWsClient implements HaEventSource {
     return () => this.connectionListeners.delete(listener);
   }
 
+  /** Sends one command and waits for its `result` (rejects when not connected, on an error or timeout). */
+  command<T = unknown>(msg: Record<string, unknown>, timeoutMs = 5000): Promise<T> {
+    if (!this.connected) return Promise.reject(new Error('HA websocket not connected'));
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error('HA websocket command timed out'));
+      }, timeoutMs);
+      timer.unref?.();
+      this.pending.set(id, { resolve: (v) => resolve(v as T), reject, timer });
+      this.sendRaw({ ...msg, id });
+    });
+  }
+
+  private failPending(reason: string): void {
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new Error(reason));
+      this.pending.delete(id);
+    }
+  }
+
   // ---- internals ----
 
   private setPhase(phase: Phase): void {
@@ -209,6 +248,7 @@ export class HaWsClient implements HaEventSource {
     socket.addEventListener('close', () => {
       if (this.socket !== socket) return;
       this.socket = null;
+      this.failPending('HA websocket closed');
       this.setPhase('connecting');
       this.retry();
     });
@@ -225,6 +265,15 @@ export class HaWsClient implements HaEventSource {
   }
 
   private handle(msg: Record<string, unknown>): void {
+    const answer = toResult(msg);
+    const waiting = answer ? this.pending.get(answer.id) : undefined;
+    if (answer && waiting) {
+      this.pending.delete(answer.id);
+      clearTimeout(waiting.timer);
+      if (answer.ok) waiting.resolve(answer.result);
+      else waiting.reject(new Error(answer.error));
+      return;
+    }
     const res = protocolStep(this.phase, msg, this.opts.token);
     for (const m of res.send) this.sendRaw(m);
     if (res.phase !== this.phase) this.setPhase(res.phase);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MetaResolver, metaTemplate, parseMeta, shortName } from '../src/apps/ha/meta.js';
+import { MetaResolver, metaTemplate, parseAliases, parseMeta, registryAliases, shortName } from '../src/apps/ha/meta.js';
 
 test('shortName drops the device-name prefix', () => {
   assert.equal(shortName('Output 1 Virtuve', 'Output 1'), 'Virtuve');
@@ -54,4 +54,45 @@ test('MetaResolver caches, refreshes for new IDs, and survives HA errors', async
   await r.load(['switch.a']);
   assert.equal(r.get('switch.a').area, 'Virtuve'); // last known kept
   assert.deepEqual(r.get('missing.x'), { area: '', device: '' });
+});
+
+test('parseAliases keeps non-empty string aliases only', () => {
+  const m = parseAliases({
+    'light.a': { aliases: ['Griesti', '', null, '  Lustra '] },
+    'light.b': { aliases: [] },
+    'light.c': null,
+    'light.d': { other: 1 },
+  });
+  assert.deepEqual([...m], [['light.a', ['Griesti', 'Lustra']]]);
+  assert.equal(parseAliases('junk').size, 0);
+});
+
+test('MetaResolver adds aliases when a source is given; alias errors keep names working', async () => {
+  let fail = false;
+  let t = 0;
+  const ha = { renderTemplate: async () => JSON.stringify([['light.a', 'Virtuve', '']]) };
+  const r = new MetaResolver(ha, undefined, 1000, () => t, async () => {
+    if (fail) throw new Error('ws down');
+    return new Map([['light.a', ['Griesti']]]);
+  });
+  await r.load(['light.a', 'light.b']);
+  assert.deepEqual(r.get('light.a'), { area: 'Virtuve', device: '', aliases: ['Griesti'] });
+  assert.deepEqual(r.get('light.b'), { area: '', device: '' });
+  fail = true;
+  t = 5000;
+  await r.load(['light.a']);
+  assert.deepEqual(r.get('light.a').aliases, ['Griesti']); // last known kept
+});
+
+test('registryAliases asks the entity registry once for all safe IDs', async () => {
+  const sent: Record<string, unknown>[] = [];
+  const src = registryAliases({
+    command: async <T>(msg: Record<string, unknown>) => {
+      sent.push(msg);
+      return { 'light.a': { aliases: ['Griesti'] } } as T;
+    },
+  });
+  const m = await src(['light.a', "x.y') evil"]);
+  assert.deepEqual(sent, [{ type: 'config/entity_registry/get_entries', entity_ids: ['light.a'] }]);
+  assert.deepEqual(m.get('light.a'), ['Griesti']);
 });

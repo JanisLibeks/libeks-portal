@@ -16,12 +16,13 @@ The first app is remote control for a Home Assistant installation.
 ## Architecture
 
 ```
-Browser ──► Cloudflare Access (login) ──► Cloudflare Worker: frontend + /api proxy
+Browser ──► Cloudflare Access (login) ──► Cloudflare Worker: frontend + /api, /budget proxy
                                                   │ user identity (signed JWT) + service token
                                                   ▼
                           Cloudflare Access (service token only) ──► Cloudflare Tunnel
                                                   ▼
                                    Home Assistant OS app (this backend) ──► Home Assistant
+                                                  └──► Libeks Budget app (/budget/*, shared key)
 ```
 
 - **Authentication** is done entirely by Cloudflare Access. The backend verifies the Access JWTs

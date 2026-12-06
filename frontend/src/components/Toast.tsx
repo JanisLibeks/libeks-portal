@@ -35,7 +35,7 @@ export function Toast({ message, link, onDismiss }: { message: string | null; li
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 1rem)' }}
     >
       {message && (
-        <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border border-danger/40 bg-surface-2 py-1.5 pr-1.5 pl-4 text-sm font-medium text-text shadow-lg shadow-black/40">
+        <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-xl border border-danger/40 bg-surface-2 hud:bg-[#0a1622] py-1.5 pr-1.5 pl-4 text-sm font-medium text-text shadow-lg shadow-black/40">
           <button type="button" onClick={onDismiss} className="min-h-11 flex-1 text-left">
             {message}
           </button>

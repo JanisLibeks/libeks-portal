@@ -302,19 +302,19 @@ test('admin API: users CRUD, non-admins get 403, admins cannot be deleted', asyn
   const list = await req(s.app, ADMIN, 'GET', '/api/admin/users');
   assert.deepEqual(list.body.users.map((u: { email: string }) => u.email), [ADMIN, 'user@example.com']);
 
-  const add = await req(s.app, ADMIN, 'POST', '/api/admin/users', { email: 'Megija@Example.com', apps: [{ app: 'ha', role: 'viewer' }] });
+  const add = await req(s.app, ADMIN, 'POST', '/api/admin/users', { email: 'NewUser@Example.com', apps: [{ app: 'ha', role: 'viewer' }] });
   assert.equal(add.status, 201);
-  assert.ok(add.body.users.some((u: { email: string; apps: { role: string }[] }) => u.email === 'megija@example.com' && u.apps[0]!.role === 'viewer'));
-  assert.equal((await req(s.app, ADMIN, 'POST', '/api/admin/users', { email: 'megija@example.com', apps: [] })).status, 409);
+  assert.ok(add.body.users.some((u: { email: string; apps: { role: string }[] }) => u.email === 'newuser@example.com' && u.apps[0]!.role === 'viewer'));
+  assert.equal((await req(s.app, ADMIN, 'POST', '/api/admin/users', { email: 'newuser@example.com', apps: [] })).status, 409);
   assert.equal((await req(s.app, ADMIN, 'POST', '/api/admin/users', { email: 'x@example.com', apps: [{ app: 'nope', role: 'user' }] })).status, 400);
 
-  const upd = await req(s.app, ADMIN, 'POST', '/api/admin/users/megija@example.com/apps', { apps: [{ app: 'ha', role: 'user' }] });
-  assert.equal(upd.body.users.find((u: { email: string }) => u.email === 'megija@example.com').apps[0].role, 'user');
+  const upd = await req(s.app, ADMIN, 'POST', '/api/admin/users/newuser@example.com/apps', { apps: [{ app: 'ha', role: 'user' }] });
+  assert.equal(upd.body.users.find((u: { email: string }) => u.email === 'newuser@example.com').apps[0].role, 'user');
 
   assert.equal((await req(s.app, ADMIN, 'POST', `/api/admin/users/${ADMIN}/delete`)).body.error, 'cannot_delete_admin');
-  const del = await req(s.app, ADMIN, 'POST', '/api/admin/users/megija@example.com/delete');
+  const del = await req(s.app, ADMIN, 'POST', '/api/admin/users/newuser@example.com/delete');
   assert.equal(del.status, 200);
-  assert.ok(!del.body.users.some((u: { email: string }) => u.email === 'megija@example.com'));
+  assert.ok(!del.body.users.some((u: { email: string }) => u.email === 'newuser@example.com'));
 });
 
 // ---------------- Cloudflare + notifications

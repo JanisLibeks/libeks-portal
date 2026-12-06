@@ -204,3 +204,9 @@ export function gateIcon(e: HaEntity): 'garage' | 'barrier' | 'gate' {
   if (n.includes('ciemat') || e.domain === 'script' || e.domain === 'button') return 'barrier';
   return 'gate';
 }
+
+/** Average current temperature of the heating zones, or undefined. */
+export function insideAverage(zones: HaEntity[]): number | undefined {
+  const temps = zones.map((z) => z.attributes.current_temperature).filter((v): v is number => typeof v === 'number');
+  return temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : undefined;
+}

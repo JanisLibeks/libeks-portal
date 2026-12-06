@@ -54,6 +54,7 @@ const deps = {
       })
     : undefined,
   portalUrl: settings.portalUrl,
+  budget: settings.budget,
   version: pkg.version,
   logger: true,
 };
@@ -82,6 +83,7 @@ app.log.info(
     notify: settings.notifyService || 'persistent_notification',
     notifyOn: settings.notifyOn,
     notifyFrom: settings.notifyFrom,
+    budget: settings.budget.sharedKey ? settings.budget.url : 'off (no budget_shared_key)',
     guestAccessSync: Boolean(settings.cloudflare.apiToken && settings.cloudflare.accountId && settings.cloudflare.guestGroupId),
   },
   'Home Assistant settings',

@@ -1,5 +1,6 @@
 /**
- * Pure logic of the Cloudflare Worker proxy that forwards /api/* to the backend on the Pi.
+ * Pure logic of the Cloudflare Worker proxy that forwards /api/* (and the budget app, /budget/*) to the
+ * backend on the Pi. The backend proxies /budget/* on to the separate "Libeks Budget" HA app.
  *
  * Browser ──► libeks.eu (Cloudflare Access: user login) ──► this proxy ──► api.libeks.eu (Access: service token)
  *
@@ -19,12 +20,49 @@ export interface ProxyEnv {
 export const ALLOWED_METHODS = new Set(['GET', 'POST']);
 
 /** Client headers that are safe to pass through. Everything else is dropped. */
-export const FORWARDED_HEADERS = ['accept', 'accept-language', 'content-type', 'user-agent', 'if-none-match'];
+export const FORWARDED_HEADERS = ['accept', 'accept-language', 'content-type', 'user-agent', 'if-none-match', 'if-modified-since'];
 
 /** Upstream response headers passed back to the browser. */
 export const RETURNED_HEADERS = ['content-type', 'etag', 'retry-after'];
 
 export const UPSTREAM_TIMEOUT_MS = 10_000;
+
+/** The budget app (HTML, assets, its own API) lives under this prefix. */
+export const BUDGET_PREFIX = '/budget';
+/** Backend allows the budget app 60 s; wait a little longer for the response headers. */
+export const BUDGET_TIMEOUT_MS = 65_000;
+
+export function isBudgetPath(pathname: string): boolean {
+  return pathname === BUDGET_PREFIX || pathname.startsWith(`${BUDGET_PREFIX}/`);
+}
+
+/** Budget app response headers passed back (its own CSP and cache policy included). */
+export const BUDGET_RETURNED_HEADERS = [
+  'content-type',
+  'content-language',
+  'content-disposition',
+  'cache-control',
+  'expires',
+  'etag',
+  'last-modified',
+  'vary',
+  'retry-after',
+  'content-security-policy',
+];
+
+/**
+ * Worker responses don't get public/_headers (that file only applies to static assets), so the
+ * budget responses get the portal's security headers here. The CSP comes from the budget app.
+ */
+export const BUDGET_SECURITY_HEADERS: Record<string, string> = {
+  'strict-transport-security': 'max-age=31536000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+};
+/** Used only when the budget app sent no CSP of its own. */
+export const BUDGET_FALLBACK_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
 export function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -79,7 +117,7 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
   }
 
   const origin = new URL(env.API_ORIGIN).origin;
-  if (!incoming.pathname.startsWith('/api/')) return json(404, { error: 'not_found' });
+  if (!incoming.pathname.startsWith('/api/') && !isBudgetPath(incoming.pathname)) return json(404, { error: 'not_found' });
   const target = new URL(origin + incoming.pathname + incoming.search);
   if (target.origin !== origin) return json(400, { error: 'bad_request' });
 
@@ -125,9 +163,71 @@ export function isStreamRequest(request: Request): boolean {
   return request.method === 'GET' && new URL(request.url).pathname === STREAM_PATH;
 }
 
+const wantsHtml = (request: Request) => (request.headers.get('accept') ?? '').includes('text/html');
+
+function withSecurityHeaders(res: Response): Response {
+  for (const [k, v] of Object.entries(BUDGET_SECURITY_HEADERS)) res.headers.set(k, v);
+  if (!res.headers.has('content-security-policy')) res.headers.set('content-security-policy', BUDGET_FALLBACK_CSP);
+  return res;
+}
+
+/** Budget app unreachable: a small page for navigations, JSON for its API calls. */
+export function budgetUnavailable(request: Request): Response {
+  if (!wantsHtml(request)) return withSecurityHeaders(json(502, { error: 'budget_unavailable' }));
+  const html =
+    '<!doctype html><html lang="lv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Budžets</title><body style="font-family:system-ui,sans-serif;margin:0;padding:24px 16px;background:#0b0f14;color:#e6edf3">' +
+    '<h1 style="font-size:20px">Budžets</h1><p>Budžeta lietotne pašlaik nav pieejama. Mēģini vēlreiz pēc brīža.</p>' +
+    '<p><a href="/" style="color:#7cc4ff">Atpakaļ uz portālu</a></p></body></html>';
+  const res = new Response(html, { status: 502, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+  res.headers.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  return withSecurityHeaders(res);
+}
+
+/**
+ * Budget app response for the browser. Redirects pass only within /budget on this origin (e.g.
+ * /budget → /budget/); any other redirect (Access login on api.libeks.eu) means the service token failed.
+ */
+export function toBudgetResponse(upstream: Response, request: Request): Response {
+  const headers = new Headers();
+  if (upstream.status >= 300 && upstream.status < 400) {
+    const here = new URL(request.url);
+    let target: URL | null = null;
+    try {
+      target = new URL(upstream.headers.get('location') ?? '', here);
+    } catch {
+      target = null;
+    }
+    if (!target || target.origin !== here.origin || !isBudgetPath(target.pathname) || !upstream.headers.get('location')) {
+      return withSecurityHeaders(json(502, { error: 'upstream_auth_failed' }));
+    }
+    headers.set('location', target.pathname + target.search + target.hash);
+  }
+  for (const name of BUDGET_RETURNED_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  if (!headers.has('cache-control')) headers.set('cache-control', 'no-store');
+  return withSecurityHeaders(new Response(upstream.body, { status: upstream.status, headers }));
+}
+
 export async function proxy(request: Request, env: ProxyEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
   const upstream = await buildUpstreamRequest(request, env);
-  if (upstream instanceof Response) return upstream;
+  if (upstream instanceof Response) return isBudgetPath(new URL(request.url).pathname) ? withSecurityHeaders(upstream) : upstream;
+
+  if (isBudgetPath(new URL(upstream.url).pathname)) {
+    // Timeout only for the response headers; the backend bounds the rest.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BUDGET_TIMEOUT_MS);
+    try {
+      const res = await fetchImpl(upstream, { signal: controller.signal });
+      return toBudgetResponse(res, request);
+    } catch {
+      return budgetUnavailable(request);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   if (isStreamRequest(request)) {
     // Abort only if the headers don't arrive in time; once streaming, the body may stay open for hours.

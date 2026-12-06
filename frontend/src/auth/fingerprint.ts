@@ -1,4 +1,4 @@
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { startAuthentication, startRegistration, WebAuthnAbortService } from '@simplewebauthn/browser';
 import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { apiGet, apiPost } from '../api/client';
 import type { FingerprintDevice, HaActionRequest } from '../api/types';
@@ -20,6 +20,9 @@ export async function fingerprintFor(req: Pick<HaActionRequest, 'entityId' | 'ac
   const { options } = await apiPost<{ options: PublicKeyCredentialRequestOptionsJSON }>('/api/webauthn/stepup/options', body);
   return startAuthentication({ optionsJSON: options });
 }
+
+/** Closes an open fingerprint prompt (the pending `fingerprintFor` rejects with an AbortError). */
+export const cancelFingerprint = () => WebAuthnAbortService.cancelCeremony();
 
 export const listFingerprintDevices = (signal?: AbortSignal) =>
   apiGet<{ credentials: FingerprintDevice[] }>('/api/webauthn/credentials', signal).then((r) => r.credentials);

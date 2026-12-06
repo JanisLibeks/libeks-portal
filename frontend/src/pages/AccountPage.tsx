@@ -5,6 +5,7 @@ import { NameForm } from '../components/NameForm';
 import { ErrorState, Skeleton } from '../components/States';
 import { t } from '../i18n/lv';
 import { FingerprintSection } from './account/FingerprintSection';
+import { ThemeSection } from './account/ThemeSection';
 
 export function AccountPage() {
   const me = useMe();
@@ -33,6 +34,7 @@ export function AccountPage() {
           <NameForm key={me.data.displayName ?? ''} initial={me.data.displayName ?? ''} />
         </section>
       )}
+      <ThemeSection />
       {me.data && <FingerprintSection />}
     </div>
   );

@@ -15,7 +15,7 @@ There is no login form: if the API answers `401`, the page reloads and Access lo
 | `src/components/` | layout, icons, loading/error states |
 | `src/pages/` | launcher (`/`), 404 |
 | `src/apps/ha/` | Home Assistant app (`/apps/ha`) |
-| `worker/index.ts` | Worker entry: proxies `/api/*` to the backend on the Pi, serves the SPA otherwise |
+| `worker/index.ts` | Worker entry: proxies `/api/*` and `/budget`, `/budget/*` (budget app) to the backend on the Pi, serves the SPA otherwise |
 | `wrangler.jsonc` | Worker config (assets, SPA fallback, `API_ORIGIN`) |
 | `lib/apiProxy.ts` | proxy logic (unit-tested in `test/`) |
 
@@ -36,6 +36,29 @@ The manifest is fetched with `crossorigin="use-credentials"` because it sits beh
 - Primary actions in the lower half of the screen (thumb zone): use bottom sheets, not top menus.
 - Respect safe areas (notch, gesture bar): `pt-safe` / `pb-safe` utilities, `viewport-fit=cover`.
 - Tile text: short details inline ("35 %"), longer ones on their own line — nothing gets cut off.
+
+## Themes (klasisks / HUD)
+
+`src/theme/theme.ts` sets `data-theme` on `<html>`; `src/index.css` redefines the colour, radius and
+font tokens under `:root[data-theme='hud']`, so most components restyle on their own. HUD-only tweaks
+use the `hud:` variant (plus `hud-cut`, `hud-label`, `hud-glow` utilities); where the layout itself
+differs, components read `useTheme()` (gate rows, phone header, `WallHud.tsx` for the wall display).
+The choice is per device (localStorage `libeks:theme`, chosen in Konts → Izskats or with the header
+toggle). The wall display defaults to HUD; to change it, open its URL once with `?theme=klasisks`
+(any page accepts `?theme=hud|klasisks`). Fonts (Exo 2, JetBrains Mono) are self-hosted in
+`public/fonts/` (SIL OFL, see the README there) — the CSP allows fonts from this origin only.
+The scan line and rotating rings stop with `prefers-reduced-motion`.
+
+## Voice commands (`/balss`)
+
+Phone only (the wall display has no microphone; the page redirects the kiosk). Web Speech API
+(`webkitSpeechRecognition`, `lv-LV`; on Android Chrome the audio goes to the browser's own speech
+service), with a text field as fallback. `src/apps/ha/voice/parse.ts` is a deterministic parser (no AI):
+verb → intent, Latvian endings stripped, devices scored by name, HA aliases, area and device words.
+Execution uses the same action runner as the tiles (`useActionRunner.tsx`), so confirmation,
+fingerprint step-up, guest approvals and the kill switch apply unchanged; actions are sent with
+`source: "balss"` (audit log only). The manifest has a "Balss komanda" shortcut (long-press the app
+icon), and `_headers` allows the microphone for this origin only (`microphone=(self)`).
 
 ## Run locally
 
@@ -63,7 +86,9 @@ Checks: `npm run typecheck`, `npm test`, `npm run build`.
 ## Cloudflare Worker (deployment)
 
 The site is a Cloudflare Worker with static assets (`wrangler.jsonc`, entry `worker/index.ts`):
-`/api/*` runs the proxy, everything else is served from `dist/` with SPA fallback.
+`/api/*`, `/budget` and `/budget/*` run the proxy (`run_worker_first`), everything else is served from
+`dist/` with SPA fallback. `public/_headers` applies to static assets only; the budget responses get the
+budget app's own CSP plus HSTS / nosniff / `X-Frame-Options` from `lib/apiProxy.ts`.
 
 Workers Builds (Git integration) settings:
 

@@ -1,7 +1,7 @@
 name: Libeks Portal
-version: "0.7.1"
+version: "0.8.0"
 slug: libeks_portal
-description: Backend for the libeks.eu portal (permissions + Home Assistant remote control)
+description: Backend for the libeks.eu portal (permissions + Home Assistant remote control + budget proxy)
 url: https://github.com/JanisLibeks/libeks-portal
 arch:
   - aarch64
@@ -41,6 +41,8 @@ options:
   cloudflare_account_id: ""
   access_guest_group_id: ""
   kiosk_key: ""
+  budget_url: ""
+  budget_shared_key: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -71,3 +73,8 @@ schema:
   access_guest_group_id: str?
   # Wall display: open http://<HA address>:8100/kiosk?key=<kiosk_key> once on the wall (min. 16 characters)
   kiosk_key: password?
+  # Libeks Budget app at https://libeks.eu/budget/ (off while budget_shared_key is empty).
+  # budget_url: the budget app on the HA internal network (empty = <this app's repo hash>-libeks-budget:8787).
+  # budget_shared_key: must equal the budget app's portal_shared_key (sent upstream as X-Budget-Key).
+  budget_url: str?
+  budget_shared_key: password?

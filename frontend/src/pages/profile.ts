@@ -16,3 +16,11 @@ export function cleanName(input: string): string | null {
   const name = input.replace(/\s+/g, ' ').trim();
   return name.length >= 1 && [...name].length <= 40 ? name : null;
 }
+
+/**
+ * Launcher tiles: the portal's own pages (/apps/…) are client-side routes; separate apps behind the
+ * portal (e.g. /budget/, served by the Worker proxy) need a full page navigation.
+ */
+export function isPortalRoute(path: string): boolean {
+  return path.startsWith('/apps/');
+}

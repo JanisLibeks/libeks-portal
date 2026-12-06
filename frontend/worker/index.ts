@@ -1,7 +1,8 @@
 // Cloudflare Worker entry for libeks.eu.
 // - /api/*  → proxy to the backend on the Pi (logic in lib/apiProxy.ts, unit-tested)
+// - /budget, /budget/* → same proxy; the backend forwards it to the separate budget app (full page, not the SPA)
 // - else    → static frontend from ./dist (SPA fallback configured in wrangler.jsonc)
-import { proxy, type ProxyEnv } from '../lib/apiProxy';
+import { isBudgetPath, proxy, type ProxyEnv } from '../lib/apiProxy';
 
 export interface Env extends ProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -17,7 +18,7 @@ export async function handle(request: Request, env: Env, fetchImpl: typeof fetch
     return Response.redirect(url.toString(), 301);
   }
   const { pathname } = url;
-  if (pathname === '/api' || pathname.startsWith('/api/')) return proxy(request, env, fetchImpl);
+  if (pathname === '/api' || pathname.startsWith('/api/') || isBudgetPath(pathname)) return proxy(request, env, fetchImpl);
   return env.ASSETS.fetch(request);
 }
 

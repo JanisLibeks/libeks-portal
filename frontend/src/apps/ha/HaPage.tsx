@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { ApiError } from '../../api/client';
-import { useHaAction, useHaEntities, useMe } from '../../api/queries';
+import { useHaEntities, useMe } from '../../api/queries';
 import type { HaAction, HaActionRequest, HaEntity } from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Icon } from '../../components/Icon';
@@ -9,13 +8,15 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { Toast, useToast } from '../../components/Toast';
 import { t } from '../../i18n/lv';
 import { ClimateControls, CoverControls, LightControls } from './ControlSheets';
-import { actionErrorMessage, actionLabel, classifyActionError, sheetKind } from './controls';
-import { fingerprintFor, isFingerprintCancel } from '../../auth/fingerprint';
+import { sheetKind } from './controls';
 import { useHaStream } from './stream';
-import { isPending } from '../../api/types';
 import { GuestBanner } from '../../components/GuestBanner';
-import { PendingApprovals, useGuestApprovals } from './approvals';
-import { dashboard, type CoverRow, type Dashboard } from './dashboard';
+import { PendingApprovals } from './approvals';
+import { useActionRunner } from './useActionRunner';
+import { useTheme } from '../../theme/theme';
+import { localStore, readLastVoice } from './voice/lastCommand';
+import { WallHud } from './WallHud';
+import { dashboard, degrees, insideAverage, WEATHER_TEXT, type CoverRow, type Dashboard } from './dashboard';
 import {
   BatteryChip,
   Clock,
@@ -34,14 +35,6 @@ import {
   WasteList,
   WeatherNow,
 } from './Tiles';
-
-const haptic = () => {
-  try {
-    navigator.vibrate?.(10);
-  } catch {
-    // not supported
-  }
-};
 
 /** Same condition as the `wall:` CSS variant (index.css): wide landscape screen. */
 const WALL_QUERY = '(min-width: 1100px) and (orientation: landscape)';
@@ -70,85 +63,22 @@ export function HaPage() {
   const live = useHaStream();
   const q = useHaEntities(live === 'live');
   const me = useMe();
-  const action = useHaAction();
   const toast = useToast();
+  const runner = useActionRunner(toast.show);
+  const { isBusy, approvals } = runner;
   const now = useNow();
   const isWall = useIsWall();
+  const theme = useTheme();
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [groupFor, setGroupFor] = useState<string | null>(null);
   const [heatOpen, setHeatOpen] = useState(false);
-  const [confirm, setConfirm] = useState<{ e: HaEntity; req: HaActionRequest } | null>(null);
-  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
-  const approvals = useGuestApprovals();
 
   const entities = q.data?.entities ?? [];
   const d = dashboard(entities, now);
   const sheetEntity = entities.find((x) => x.entityId === sheetFor) ?? null;
   const group = d.covers.find((r) => r.e.entityId === groupFor) ?? null;
 
-  const setBusy = (id: string, on: boolean) =>
-    setBusyIds((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  const isBusy = (id: string) => busyIds.has(id) || approvals.pendingIds.has(id);
-
-  /**
-   * Sends an action: asks for confirmation first when the entity requires it, and for secure
-   * entities (gates, doors) asks the phone for a fingerprint bound to exactly this action.
-   */
-  const run = async (e: HaEntity, req: HaActionRequest, stepUpTried = false) => {
-    if (e.requiresConfirm && !req.confirm) {
-      setConfirm({ e, req });
-      return;
-    }
-    haptic();
-    setBusy(e.entityId, true);
-    try {
-      let send = req;
-      if (e.requiresStepUp || stepUpTried) {
-        try {
-          send = { ...req, stepUp: await fingerprintFor(req) };
-        } catch (err) {
-          if (isFingerprintCancel(err)) {
-            toast.show(t.ha.actionErrors.stepUpCancelled);
-            return;
-          }
-          throw err;
-        }
-      }
-      // exactly one request per user action
-      const res = await action.mutateAsync(send);
-      // Guest on a secure device: wait for the owner's approval
-      if (isPending(res)) approvals.track(res.approvalId, e.entityId, e.name);
-    } catch (err) {
-      const status = err instanceof ApiError ? err.status : undefined;
-      const code = err instanceof ApiError ? err.code : undefined;
-      const outcome = classifyActionError(status, code, stepUpTried || e.requiresStepUp);
-      switch (outcome.kind) {
-        case 'confirm':
-          // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
-          setConfirm({ e: { ...e, requiresConfirm: true }, req: { ...req, confirm: false } });
-          break;
-        case 'stepup-retry':
-          // Backend says this is a secure device (e.g. a label was just added): retry with a fingerprint
-          await run({ ...e, requiresStepUp: true }, req, true);
-          break;
-        case 'enroll':
-          toast.show(t.ha.actionErrors.stepUpEnroll, { label: t.ha.actionErrors.stepUpEnrollLink, to: '/account' });
-          break;
-        case 'toast':
-          toast.show(actionErrorMessage(outcome.status, outcome.code));
-          break;
-        case 'silent':
-          break;
-      }
-    } finally {
-      setBusy(e.entityId, false);
-    }
-  };
+  const run = (e: HaEntity, req: HaActionRequest) => void runner.run(e, req);
 
   const toggle = (e: HaEntity) => void run(e, { entityId: e.entityId, action: 'toggle' });
   const coverAction = (e: HaEntity, a: HaAction) => void run(e, { entityId: e.entityId, action: a });
@@ -167,7 +97,7 @@ export function HaPage() {
   const sendFromSheet = (req: Omit<HaActionRequest, 'entityId'>) => {
     if (sheetEntity) void run(sheetEntity, { ...req, entityId: sheetEntity.entityId });
   };
-  const sheetBusy = sheetEntity ? busyIds.has(sheetEntity.entityId) : false;
+  const sheetBusy = sheetEntity ? runner.busyIds.has(sheetEntity.entityId) : false;
 
   const parts: Parts = {
     d,
@@ -228,7 +158,14 @@ export function HaPage() {
   } else if (entities.length === 0) {
     body = <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.ha.empty}</p>;
   } else {
-    body = isWall ? <WallView p={parts} notices={notices} liveDot={liveDot} kiosk={Boolean(me.data?.isKiosk)} /> : <PhoneView p={parts} notices={notices} liveDot={liveDot} />;
+    const kiosk = Boolean(me.data?.isKiosk);
+    body = !isWall ? (
+      <PhoneView p={parts} notices={notices} liveDot={liveDot} voice={!kiosk} />
+    ) : theme === 'hud' ? (
+      <WallHud p={parts} notices={notices} kiosk={kiosk} live={live === 'live'} entities={entities} />
+    ) : (
+      <WallView p={parts} notices={notices} liveDot={liveDot} kiosk={kiosk} />
+    );
   }
 
   return (
@@ -259,40 +196,14 @@ export function HaPage() {
         )}
       </BottomSheet>
 
-      <BottomSheet open={!!confirm} onClose={() => setConfirm(null)} title={t.ha.confirm.title} layer={50}>
-        {confirm && (
-          <div className="space-y-5">
-            <p className="text-base">{t.ha.confirm.text(confirm.e.name, actionLabel(confirm.e, confirm.req))}</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setConfirm(null)}
-                className="tap h-14 rounded-2xl border border-line bg-surface-2 font-medium"
-              >
-                {t.ha.confirm.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const { e, req } = confirm;
-                  setConfirm(null);
-                  void run(e, { ...req, confirm: true });
-                }}
-                className="tap h-14 rounded-2xl bg-accent font-semibold text-bg"
-              >
-                {t.ha.confirm.ok}
-              </button>
-            </div>
-          </div>
-        )}
-      </BottomSheet>
+      {runner.confirmSheet}
 
       <Toast message={toast.message} link={toast.link} onDismiss={toast.dismiss} />
     </>
   );
 }
 
-interface Parts {
+export interface Parts {
   d: Dashboard;
   now: Date;
   isBusy: (id: string) => boolean;
@@ -372,22 +283,38 @@ function Others({ p }: { p: Parts }) {
 }
 
 /** Phone (concept A): header with clock + weather, chips, then lights, blinds, heating, gates, waste. */
-function PhoneView({ p, notices, liveDot }: { p: Parts; notices: React.ReactNode; liveDot: React.ReactNode }) {
+function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.ReactNode; liveDot: React.ReactNode; voice: boolean }) {
   const { d, now } = p;
+  const hud = useTheme() === 'hud';
   return (
-    <div className="flex flex-col gap-6 pb-4">
+    <div className="flex flex-col gap-6 pb-4 hud:gap-5">
       <header className="flex flex-col gap-3">
         <div className="flex items-center gap-1">
           <Link to="/" aria-label={t.back} className="tap -ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2">
             <Icon name="back" className="size-5" />
           </Link>
-          <h1 className="flex-1 text-sm font-semibold tracking-wider text-muted uppercase">{t.ha.title}</h1>
+          <h1 className="flex-1 text-sm font-semibold tracking-wider text-muted uppercase hud:hud-label hud:text-[11px] hud:tracking-[0.3em] hud:text-accent">
+            {hud ? t.ha.hudBrand : t.ha.title}
+          </h1>
           {liveDot}
+          {voice && (
+            <Link
+              to="/balss?auto=1"
+              aria-label={t.ha.voiceOpen}
+              className="tap ml-2 grid size-11 shrink-0 place-items-center rounded-full border border-accent/55 bg-accent-soft text-accent hud:shadow-[0_0_14px_rgb(57_208_255/0.35)]"
+            >
+              <Icon name="mic" className="size-5" />
+            </Link>
+          )}
         </div>
-        <div className="flex items-end justify-between gap-3">
-          <Clock now={now} />
-          {d.weather && <WeatherNow e={d.weather} />}
-        </div>
+        {hud ? (
+          <HudPhoneHeader d={d} now={now} />
+        ) : (
+          <div className="flex items-end justify-between gap-3">
+            <Clock now={now} />
+            {d.weather && <WeatherNow e={d.weather} />}
+          </div>
+        )}
         {(d.batteries.length > 0 || d.waste.length > 0) && (
           <div className="flex flex-wrap gap-2">
             {d.batteries.map((e) => (
@@ -400,6 +327,7 @@ function PhoneView({ p, notices, liveDot }: { p: Parts; notices: React.ReactNode
         )}
       </header>
 
+      {voice && <LastVoicePanel now={now} />}
       {notices}
 
       <Lights p={p} cols="grid-cols-2 sm:grid-cols-3" />
@@ -409,7 +337,7 @@ function PhoneView({ p, notices, liveDot }: { p: Parts; notices: React.ReactNode
           <HeatCard zones={d.climate} onOpen={p.openHeat} />
         </Section>
       )}
-      <Gates p={p} cols="grid-cols-3" />
+      <Gates p={p} cols="grid-cols-3 hud:grid-cols-1" />
       {d.waste.length > 0 && (
         <Section title={t.ha.waste}>
           <WasteList items={d.waste} now={now} />
@@ -434,7 +362,7 @@ function WallView({ p, notices, liveDot, kiosk }: { p: Parts; notices: React.Rea
           {liveDot}
         </div>
         {d.weather && (
-          <section className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface p-4">
+          <section className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-4">
             <WeatherNow e={d.weather} />
             <Forecast entityId={d.weather.entityId} />
           </section>
@@ -445,7 +373,7 @@ function WallView({ p, notices, liveDot, kiosk }: { p: Parts; notices: React.Rea
           </Section>
         )}
         {d.batteries.length > 0 && (
-          <section className="flex flex-wrap justify-between gap-2 rounded-[22px] border border-line bg-surface p-4">
+          <section className="flex flex-wrap justify-between gap-2 rounded-panel border border-line bg-surface p-4">
             {d.batteries.map((e) => (
               <BatteryChip key={e.entityId} e={e} />
             ))}
@@ -469,5 +397,50 @@ function WallView({ p, notices, liveDot, kiosk }: { p: Parts; notices: React.Rea
         <Gates p={p} cols="grid-cols-2" className="flex-1" wideLast />
       </div>
     </div>
+  );
+}
+
+/** HUD phone header (design "Gala-Maja"): time + date, outside temperature, condition · inside average. */
+function HudPhoneHeader({ d, now }: { d: Dashboard; now: Date }) {
+  const outside = (d.weather?.attributes as { temperature?: number } | undefined)?.temperature;
+  const inside = insideAverage(d.climate);
+  const line = [d.weather ? (WEATHER_TEXT[d.weather.state] ?? d.weather.state) : undefined, inside !== undefined ? `iekšā ${degrees(inside)}` : undefined]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="flex items-end justify-between gap-3">
+      <p className="text-[26px] leading-none font-light tabular-nums">
+        {now.toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' })}{' '}
+        <span className="text-[13px] text-muted">{now.toLocaleDateString('lv-LV', { weekday: 'long', day: 'numeric', month: 'short' })}</span>
+      </p>
+      {(d.weather || inside !== undefined) && (
+        <div className="flex flex-col items-end gap-0.5 text-right">
+          {outside !== undefined && <span className="text-[22px] leading-none font-light tabular-nums">{degrees(outside)}</span>}
+          {line && <span className="font-mono text-[10px] tracking-wider text-muted uppercase">{line}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Last voice command on this phone + its result (design "Gala-Maja"). */
+function LastVoicePanel({ now }: { now: Date }) {
+  const last = readLastVoice(localStore(), now);
+  if (!last) return null;
+  const at = new Date(last.at).toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' });
+  return (
+    <Link
+      to="/balss"
+      className={`tap flex flex-col gap-1.5 rounded-2xl border px-3.5 py-3 hud:hud-cut ${last.ok ? 'border-ok/45 bg-ok/6' : 'border-danger/45 bg-danger/6'}`}
+    >
+      <span className="text-xs font-semibold tracking-wider text-muted uppercase hud:hud-label">
+        {t.ha.lastVoice} · {at}
+      </span>
+      <span className="text-[15px] text-[#9fc4d6] italic">“{last.text}”</span>
+      <span className={`flex items-start gap-2 text-sm ${last.ok ? 'text-ok' : 'text-danger'}`}>
+        <Icon name={last.ok ? 'check' : 'alert'} className="mt-0.5 size-4 shrink-0" />
+        {last.result}
+      </span>
+    </Link>
   );
 }

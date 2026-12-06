@@ -1,7 +1,8 @@
 # API contract (frontend ⇄ backend)
 
 The browser only ever talks to `https://libeks.eu`. Cloudflare Access protects the whole site
-(Google login). A Cloudflare Worker forwards `/api/*` to `https://api.libeks.eu` and adds:
+(Google login). A Cloudflare Worker forwards `/api/*` (and the budget app, `/budget` + `/budget/*`, see
+"Budget app" below) to `https://api.libeks.eu` and adds:
 
 | Header | Set by | Meaning |
 |---|---|---|
@@ -30,11 +31,15 @@ All responses are JSON. Errors: `{ "error": "<code>" }` with status 401 (not aut
   "displayName": "Jānis",
   "isAdmin": true,
   "apps": [
-    { "id": "ha", "name": "Māja", "description": "Home Assistant", "icon": "home", "path": "/apps/ha" }
+    { "id": "ha", "name": "Māja", "description": "Home Assistant", "icon": "home", "path": "/apps/ha" },
+    { "id": "budget", "name": "Budžets", "description": "Mājas budžets", "icon": "wallet", "path": "/budget/" }
   ]
 }
 ```
 `displayName` is `null` until the user sets it. `isGuest` is `false` for regular users.
+`apps`: admins get every enabled app, users the ones granted to them. `budget` is listed only while the
+budget proxy is configured (`budget_shared_key` set). A `path` under `/apps/` is a portal route; any other
+path (`/budget/`) is a separate app and is opened with a full page navigation.
 
 Guests (see "Guests" below) get
 `{ "email", "displayName": "<name the admin gave>", "isAdmin": false, "isGuest": true, "validUntil": "<ISO>", "apps": [ha] }`.
@@ -69,6 +74,9 @@ Only entities the portal exposes (see "Which entities" below).
 - `name`: HA's friendly name without the device-name prefix ("Output 1 Virtuve" → "Virtuve").
 - `area`: the entity's HA area (or its device's area); omitted when none. Area and device are
   resolved through `POST /api/template` (`area_name`, `device_attr`) and cached for 5 minutes.
+- `aliases`: the entity's HA aliases (Settings → Entities → Voice assistants → Aliases), used by the
+  voice commands page (`/balss`); omitted when none. Read over the WebSocket API
+  (`config/entity_registry/get_entries`) together with the area; on errors the last known ones are kept.
 - `secure`: gate / garage / door (also `true` for guests, who get approvals instead of `requiresStepUp`);
   the UI shows these in their own section.
 - `remoteEnabled`: `false` when the kill switch (`kill_switch_entity`, default
@@ -121,6 +129,9 @@ Request (JSON):
 { "entityId": "cover.uz_ielu", "action": "set_position", "value": 40, "confirm": false }
 ```
 For `requiresStepUp` entities add `"stepUp": <AuthenticationResponseJSON>` (from `startAuthentication`).
+Optional `"source": "balss"` marks a voice command: it changes nothing about the checks (whitelist,
+confirmation, fingerprint, guest approval, kill switch) and only shows up in the audit log as
+`result` + ` (balss)`, e.g. `ok (balss)`.
 Response 200 — the entity after the action (same shape as in `/entities`):
 ```json
 { "entity": { "entityId": "cover.uz_ielu", "state": "opening", "...": "..." } }
@@ -229,7 +240,7 @@ The Worker proxy only forwards GET/POST, so changes use POST.
 | Method & path | Body | Result |
 |---|---|---|
 | `GET /api/admin/users` | — | `{ users: [{ email, displayName, isAdmin, createdAt, apps: [{ app, role }] }] }` |
-| `POST /api/admin/users` | `{ email, apps: [{ app: "ha", role: "user" \| "viewer" }] }` | 201 `{ users }`; 409 `already_exists`; 400 `invalid_email` / `invalid_apps` |
+| `POST /api/admin/users` | `{ email, apps: [{ app: "ha" \| "budget", role: "user" \| "viewer" }] }` | 201 `{ users }`; 409 `already_exists`; 400 `invalid_email` / `invalid_apps` |
 | `POST /api/admin/users/:email/apps` | `{ apps: [...] }` (replaces all) | `{ users }`; 400 `admin_has_all_apps` for admins |
 | `POST /api/admin/users/:email/delete` | — | `{ users }`; 400 `cannot_delete_admin` (admins come from `admin_emails`, incl. yourself) |
 | `GET /api/admin/guests` | — | `{ guests: [{ id, email, name, createdBy, validFrom, validUntil, revokedAt, needsApprovalSecure, createdAt, entities[], status: active\|scheduled\|expired\|revoked }] }` |
@@ -250,6 +261,43 @@ for guests whose access ended. The sweep also expires pending approvals. The tok
 
 ### Planned
 - Fingerprint (WebAuthn) step-up for `requiresStepUp` entities (hook `approvalGuard` for approving guest requests)
+
+## Budget app (`/budget/`)
+
+The separate HA app "Libeks Budget" is shown at `https://libeks.eu/budget/` through the portal:
+
+```
+Browser ─► Worker (/budget, /budget/*) ─► api.libeks.eu ─► backend /budget/* ─► budget_url + same path + query
+```
+
+- **Options** (backend `config.yaml`): `budget_url` (default empty =
+  derived from this app's own hostname `<repo hash>-libeks-portal` → `<repo hash>-libeks-budget:8787`) and
+  `budget_shared_key` (password; **must equal the budget app's `portal_shared_key`**). Empty key = feature off:
+  no route, no launcher tile.
+- **Authentication** as for `/api` (both Access JWTs). **Authorization**: admins, or users granted app
+  `budget`; guests and the wall display never (403). The kill switch does not apply (it only blocks HA actions).
+  The kiosk listener (port 8100) has no budget route.
+- **Methods**: GET and POST (POST: same-Origin + `application/json` enforced by the Worker). Body ≤ 1 MB (413).
+- **Upstream request**: only `accept`, `accept-language`, `content-type`, `if-none-match`, `if-modified-since`
+  from the client, plus headers set by the backend (client-supplied values under these names are never forwarded):
+
+  | Header | Value |
+  |---|---|
+  | `X-Budget-Key` | `budget_shared_key` |
+  | `X-Portal-User` | the user's email |
+  | `X-Portal-Client-Ip` | real client IP (CF-Connecting-IP forwarded by the Worker, else first `X-Forwarded-For` hop) |
+  | `X-Portal-User-Agent` | the browser's User-Agent |
+
+- **Paths**: only `/budget` and `/budget/…`; dot segments (also percent-encoded), encoded slash or backslash,
+  `//` and control characters → 400, so nothing outside `/budget` on the budget app is reachable.
+- **Response** is streamed back with status, `content-type`, cache headers (`cache-control`, `etag`,
+  `last-modified`, `expires`, `vary`), the budget app's own `content-security-policy` and a few others;
+  no cookies. Redirects to the budget app's own origin become paths. The Worker adds HSTS, `nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` (and `frame-ancestors 'none'` when the
+  budget app sent no CSP); redirects outside `/budget` → 502 `upstream_auth_failed`.
+- **Timeouts / errors**: connect 5 s, response 60 s (idle) → 502 `budget_unavailable` (a small HTML page
+  when the request accepts `text/html`, else JSON). A 401 from the budget app (shared key mismatch)
+  becomes 502 `budget_misconfigured`, so the browser never mistakes it for a portal logout.
 
 ## Wall display (local kiosk port 8100)
 Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port

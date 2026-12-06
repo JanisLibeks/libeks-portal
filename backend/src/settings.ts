@@ -36,6 +36,8 @@ export interface Settings {
   cloudflare: { apiToken: string; accountId: string; guestGroupId: string };
   /** Base URL for links in notifications. */
   portalUrl: string;
+  /** Libeks Budget app proxied under /budget/ (HA internal network); key '' = off. */
+  budget: { url: string; sharedKey: string };
   /** Local wall-display listener (home network only); key '' = off. */
   kiosk: { key: string; port: number; staticDir: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
@@ -64,6 +66,8 @@ interface AddonOptions {
   access_guest_group_id?: string;
   portal_url?: string;
   kiosk_key?: string;
+  budget_url?: string;
+  budget_shared_key?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -127,6 +131,10 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       guestGroupId: pick(o.access_guest_group_id, env.ACCESS_GUEST_GROUP_ID, ''),
     },
     portalUrl: pick(o.portal_url, env.PORTAL_URL, 'https://libeks.eu') || 'https://libeks.eu',
+    budget: {
+      url: (pick(o.budget_url, env.BUDGET_URL, '') || defaultBudgetUrl(env.HOSTNAME)).replace(/\/+$/, ''),
+      sharedKey: pick(o.budget_shared_key, env.BUDGET_SHARED_KEY, ''),
+    },
     kiosk: {
       key: pick(o.kiosk_key, env.KIOSK_KEY, ''),
       port: Number(env.KIOSK_PORT || 8100),
@@ -134,6 +142,17 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     },
     devIdentityEmail: env.NODE_ENV === 'production' ? undefined : env.DEV_IDENTITY_EMAIL?.toLowerCase(),
   };
+}
+
+export const DEFAULT_BUDGET_URL = 'http://libeks-budget:8787';
+
+/**
+ * Apps from the same HA repository share the hostname prefix `<repo hash>-`: this app runs as
+ * `<hash>-libeks-portal`, so the budget app is `<hash>-libeks-budget`. Otherwise the default.
+ */
+export function defaultBudgetUrl(hostname: string | undefined): string {
+  const m = /^([0-9a-f]{8})-libeks-portal$/.exec(hostname ?? '');
+  return m ? `http://${m[1]}-libeks-budget:8787` : DEFAULT_BUDGET_URL;
 }
 
 export function parseNotifyOn(v: string | undefined): NotifyOn {

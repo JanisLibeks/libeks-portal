@@ -244,3 +244,42 @@ test('POST without auth → 401', async () => {
   const res = await app.inject({ method: 'POST', url: '/api/apps/ha/actions', payload: { entityId: 'x.y', action: 'toggle' } });
   assert.equal(res.statusCode, 401);
 });
+
+test('voice commands are marked in the audit log; unknown sources are rejected', async () => {
+  const { app, db } = setup();
+  const res = await post(app, 'user@example.com', { entityId: 'switch.light_kitchen_ceiling', action: 'turn_off', source: 'balss' });
+  assert.equal(res.statusCode, 200);
+  const viewer = await post(app, 'viewer@example.com', { entityId: 'switch.light_kitchen_ceiling', action: 'turn_off', source: 'balss' });
+  assert.equal(viewer.statusCode, 403);
+  assert.deepEqual(
+    auditRows(db).map((r) => r.result),
+    ['ok (balss)', 'forbidden (balss)'],
+  );
+  const bad = await post(app, 'user@example.com', { entityId: 'switch.light_kitchen_ceiling', action: 'turn_off', source: 'evil' });
+  assert.equal(bad.statusCode, 400);
+});
+
+test('entities carry HA aliases from the meta source', async () => {
+  const db = openDb(':memory:');
+  ensureAdmins(db, ['admin@example.com']);
+  const { ha } = fakeHa();
+  const app = buildApp({
+    db,
+    verifier,
+    ha,
+    haEntities: WHITELIST,
+    notifier: SILENT,
+    version: 't',
+    metaSource: { load: async () => {}, get: (id) => (id === 'light.virtuve' ? { area: 'Virtuve', device: '', aliases: ['Griesti'] } : { area: '', device: '' }) },
+  });
+  const res = await app.inject({
+    url: '/api/apps/ha/entities',
+    headers: {
+      'cf-access-jwt-assertion': await sign(privateKey, { aud: API_AUD }),
+      'x-portal-user-jwt': await sign(privateKey, { aud: PORTAL_AUD, email: 'admin@example.com' }),
+    },
+  });
+  const list = res.json().entities as { entityId: string; aliases?: string[]; area?: string }[];
+  assert.deepEqual(list.find((e) => e.entityId === 'light.virtuve')?.aliases, ['Griesti']);
+  assert.equal(list.find((e) => e.entityId === 'cover.uz_ielu')?.aliases, undefined);
+});

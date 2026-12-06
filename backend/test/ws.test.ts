@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backoffMs, HaWsClient, parseFrame, protocolStep, toStateChange, wsUrlFor, type SocketLike } from '../src/ha/ws.js';
+import { backoffMs, HaWsClient, parseFrame, protocolStep, toResult, toStateChange, wsUrlFor, type SocketLike } from '../src/ha/ws.js';
 
 test('wsUrlFor: supervisor and plain HA URLs', () => {
   assert.equal(wsUrlFor('http://supervisor/core'), 'ws://supervisor/core/websocket');
@@ -142,4 +142,37 @@ test('client: auth_invalid closes and backs off; stop() prevents reconnects', ()
   client.stop();
   scheduled[0]!.fn();
   assert.equal(sockets.length, 1);
+});
+
+test('toResult reads success and error answers', () => {
+  assert.deepEqual(toResult({ type: 'result', id: 4, success: true, result: { a: 1 } }), { id: 4, ok: true, result: { a: 1 } });
+  assert.deepEqual(toResult({ type: 'result', id: 5, success: false, error: { code: 'unauthorized', message: 'Unauthorized' } }), {
+    id: 5,
+    ok: false,
+    error: 'Unauthorized',
+  });
+  assert.equal(toResult({ type: 'event', id: 4 }), null);
+});
+
+test('client: command resolves with its result, rejects on error, close and when offline', async () => {
+  const { client, sockets } = makeClient();
+  await assert.rejects(client.command({ type: 'x' }), /not connected/);
+  client.start();
+  const s = sockets[0]!;
+  s.emit('message', { type: 'auth_required' });
+  s.emit('message', { type: 'auth_ok' });
+  const ok = client.command<{ n: number }>({ type: 'config/entity_registry/get_entries', entity_ids: ['light.a'] });
+  const sent = s.sent.at(-1)!;
+  assert.equal(sent['type'], 'config/entity_registry/get_entries');
+  s.emit('message', { type: 'result', id: sent['id'], success: true, result: { n: 1 } });
+  assert.deepEqual(await ok, { n: 1 });
+
+  const bad = client.command({ type: 'y' });
+  s.emit('message', { type: 'result', id: s.sent.at(-1)!['id'], success: false, error: { message: 'nope' } });
+  await assert.rejects(bad, /nope/);
+
+  const lost = client.command({ type: 'z' });
+  s.emit('close');
+  await assert.rejects(lost, /closed/);
+  client.stop();
 });

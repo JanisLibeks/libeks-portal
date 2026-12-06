@@ -17,8 +17,111 @@
   --color-warn: #f5a524;
   --color-danger: #f0506e;
 
+  --color-ahead: #8b9dff;
+
   --radius-card: 1rem;
+  /* wall-display panels, gate tiles, small square buttons */
+  --radius-panel: 22px;
+  --radius-tile: 20px;
+  --radius-btn: 14px;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/*
+ * HUD theme (data-theme="hud" on <html>, see src/theme/theme.ts): the same tokens, redefined.
+ * Components restyle through these; structural differences use the `hud:` variant below.
+ * Fonts are self-hosted (public/fonts, SIL OFL) — the CSP allows fonts from this origin only.
+ */
+@font-face {
+  font-family: 'Exo 2';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/exo-2-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Exo 2';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/exo-2-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('/fonts/jetbrains-mono-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root[data-theme='hud'] {
+  color-scheme: dark;
+  --color-bg: #04070c;
+  --color-surface: rgb(10 22 34 / 0.62);
+  --color-surface-2: rgb(14 32 48 / 0.72);
+  --color-line: rgb(57 208 255 / 0.24);
+  --color-text: #d8f6ff;
+  --color-muted: #7f9db0;
+  --color-accent: #39d0ff;
+  --color-accent-soft: rgb(57 208 255 / 0.12);
+  --color-ok: #46f0b0;
+  --color-warn: #ffb347;
+  --color-danger: #ff4d6a;
+  --color-ahead: #8b9dff;
+
+  /* angular: thin borders, (almost) no rounding; clipped corners via `hud-cut` */
+  --radius-card: 0;
+  --radius-panel: 0;
+  --radius-tile: 0;
+  --radius-btn: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-2xl: 2px;
+  --radius-3xl: 2px;
+  --font-sans: 'Exo 2', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+}
+
+/* `hud:` = only in the HUD theme (e.g. `hud:font-mono`, `hud:hud-cut`) */
+@custom-variant hud (&:where([data-theme='hud'], [data-theme='hud'] *));
+
+/* Panel with the top-right corner cut off (HUD frames). */
+@utility hud-cut {
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
+
+/* Tile with two cut corners (top-left, bottom-right). */
+@utility hud-cut-2 {
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+/* Small uppercase letter-spaced label (section titles, states). */
+@utility hud-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+@utility hud-glow {
+  text-shadow: 0 0 18px rgb(57 208 255 / 0.55);
+}
+
+@utility hud-glow-box {
+  box-shadow: 0 0 16px rgb(57 208 255 / 0.35);
 }
 
 /*
@@ -42,6 +145,103 @@ body {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   overscroll-behavior-y: none;
+}
+
+/* HUD background: radial cyan glow + faint 26 px grid (fixed layer behind everything) */
+:root[data-theme='hud'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgb(57 208 255 / 0.16), rgb(4 7 12 / 0) 60%),
+    linear-gradient(rgb(57 208 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(57 208 255 / 0.045) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    26px 26px,
+    26px 26px;
+}
+
+/* Slow scan line, top to bottom (decoration only: no pointer events, hidden from AT) */
+:root[data-theme='hud'] body::after {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  z-index: 30;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(57 208 255 / 0.35), transparent);
+  animation: hud-scan 7s linear infinite;
+}
+
+@keyframes hud-scan {
+  from {
+    transform: translateY(-4px);
+  }
+  to {
+    transform: translateY(100vh);
+  }
+}
+
+/* slow rotating dashed rings (wall display) */
+@keyframes hud-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.hud-spin {
+  animation: hud-spin 80s linear infinite;
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+}
+.hud-spin-r {
+  animation: hud-spin 120s linear infinite reverse;
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+}
+
+/* voice: level bars + pulsing ring */
+@keyframes voice-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes voice-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+.voice-bar {
+  animation: voice-wave 1s ease-in-out infinite;
+  transform-origin: 50% 50%;
+}
+.voice-ring {
+  animation: voice-ring 1.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme='hud'] body::after {
+    display: none;
+  }
+  .hud-spin,
+  .hud-spin-r,
+  .voice-bar,
+  .voice-ring {
+    animation: none;
+  }
 }
 
 /*

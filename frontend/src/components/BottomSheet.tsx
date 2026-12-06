@@ -15,6 +15,7 @@ export function BottomSheet({
   title,
   children,
   layer = 40,
+  tone,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +23,8 @@ export function BottomSheet({
   children: ReactNode;
   /** z-index; a confirmation shown on top of another sheet uses a higher layer */
   layer?: number;
+  /** 'warn' = amber edge (fingerprint confirmation of a gate) */
+  tone?: 'warn';
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -78,7 +81,7 @@ export function BottomSheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`pb-safe absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-lg overflow-y-auto rounded-t-3xl border-t border-line bg-surface px-5 pt-2 outline-none transition-transform duration-200 ease-out ${
+        className={`pb-safe absolute inset-x-0 bottom-0 mx-auto max-h-[85dvh] max-w-lg overflow-y-auto rounded-t-3xl border-t bg-surface px-5 ${tone === 'warn' ? 'border-warn/60 hud:shadow-[0_-10px_40px_rgb(255_179_71/0.12)]' : 'border-line hud:border-accent/50 hud:shadow-[0_-10px_40px_rgb(57_208_255/0.12)]'} hud:bg-[linear-gradient(180deg,#0e141c,#060a10)] pt-2 outline-none transition-transform duration-200 ease-out ${
           shown ? 'translate-y-0' : 'translate-y-full'
         }`}
       >

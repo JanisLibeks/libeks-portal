@@ -4,6 +4,7 @@ import { apiGet } from '../../api/client';
 import type { HaAction, HaEntity } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import { t } from '../../i18n/lv';
+import { useTheme } from '../../theme/theme';
 import { hasMoreControls } from './controls';
 import {
   batteryName,
@@ -60,10 +61,10 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={`flex flex-col gap-2.5 wall:rounded-[22px] wall:border wall:border-line wall:bg-surface wall:p-4 ${className}`}>
-      <h2 className="flex items-baseline justify-between gap-3 px-0.5 text-xs font-semibold tracking-wider text-muted uppercase">
+    <section className={`flex flex-col gap-2.5 wall:rounded-panel wall:border wall:border-line wall:bg-surface wall:p-4 ${className}`}>
+      <h2 className="flex items-baseline justify-between gap-3 px-0.5 text-xs font-semibold tracking-wider text-muted uppercase hud:hud-label">
         <span>{title}</span>
-        {aside && <span className="truncate font-medium tracking-normal normal-case">{aside}</span>}
+        {aside && <span className="truncate font-medium tracking-normal normal-case hud:font-sans hud:text-xs">{aside}</span>}
       </h2>
       {children}
     </section>
@@ -134,7 +135,7 @@ export function BatteryChip({ e }: { e: HaEntity }) {
   const pct = Number(e.state);
   const ok = Number.isFinite(pct);
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] wall:h-auto wall:border-0 wall:bg-transparent wall:px-0 wall:text-sm">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] hud:rounded-none wall:h-auto wall:border-0 wall:bg-transparent wall:px-0 wall:text-sm">
       <span className={`size-2 rounded-full ${ok ? TONE[batteryTone(pct)] : 'bg-muted'}`} aria-hidden />
       {batteryName(e.name)} · {ok ? `${pct} %` : stateLabel(e)}
     </span>
@@ -146,7 +147,7 @@ export function WasteChip({ e, now }: { e: HaEntity; now: Date }) {
   const n = daysUntil(when, now);
   if (n === undefined || n > 1) return null;
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px]">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] hud:rounded-none">
       <span className="size-2 rounded-full" style={{ background: wasteColor(e.name) }} aria-hidden />
       {n <= 0 ? 'Šodien' : 'Rīt'}: {wasteShort(e.name).toLocaleLowerCase('lv')}
     </span>
@@ -181,8 +182,10 @@ export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boole
   const pct = on && typeof e.attributes.brightness === 'number' ? Math.round((e.attributes.brightness / 255) * 100) : undefined;
   return (
     <div
-      className={`relative flex min-h-24 flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-colors wall:min-h-16 wall:flex-row wall:items-center wall:justify-start wall:gap-3 wall:p-3 ${
-        on ? 'border-[#6b5320] bg-[#2a2213]' : 'border-line bg-surface wall:bg-surface-2'
+      className={`relative flex min-h-24 flex-col justify-between gap-2.5 rounded-2xl border p-3.5 transition-colors wall:min-h-16 wall:flex-row wall:items-center wall:justify-start wall:gap-3 wall:p-3 hud:min-h-16 hud:justify-center hud:px-3 hud:py-2.5 ${
+        on
+          ? 'border-[#6b5320] bg-[#2a2213] hud:border-accent/60 hud:bg-accent/12 hud:shadow-[inset_0_0_18px_rgb(57_208_255/0.12)]'
+          : 'border-line bg-surface wall:bg-surface-2 hud:border-[rgb(127_157_176/0.25)]'
       } ${off ? 'opacity-50' : ''} ${can ? 'tap' : ''}`}
       aria-busy={busy}
     >
@@ -196,7 +199,7 @@ export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boole
         />
       )}
       <span
-        className={`pointer-events-none relative grid size-9 shrink-0 place-items-center rounded-xl ${on ? 'bg-warn text-[#1a1306]' : 'bg-surface-2 text-muted wall:bg-surface'}`}
+        className={`pointer-events-none relative grid size-9 shrink-0 place-items-center rounded-xl ${busy ? '' : 'hud:hidden'} ${on ? 'bg-warn text-[#1a1306] hud:bg-transparent hud:text-accent hud:[filter:drop-shadow(0_0_6px_rgb(57_208_255/0.8))]' : 'bg-surface-2 text-muted wall:bg-surface hud:bg-transparent'}`}
       >
         {busy ? <Spinner /> : <Icon name={lightIcon(e.name)} className="size-5" />}
       </span>
@@ -211,8 +214,8 @@ export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boole
         </button>
       )}
       <span className="pointer-events-none relative min-w-0">
-        <span className="line-clamp-2 block text-[15px] leading-tight font-semibold [overflow-wrap:anywhere]">{e.name}</span>
-        <span className={`block truncate text-[13px] ${on ? 'text-[#f5c56a]' : 'text-muted'}`}>
+        <span className="line-clamp-2 block text-[15px] leading-tight font-semibold [overflow-wrap:anywhere] hud:pr-6 hud:font-normal hud:[overflow-wrap:normal] hud:wall:text-base">{e.name}</span>
+        <span className={`block truncate text-[13px] hud:mt-0.5 hud:font-mono hud:text-[10px] hud:tracking-[0.12em] hud:uppercase ${on ? 'text-[#f5c56a] hud:text-accent' : 'text-muted'}`}>
           {stateLabel(e)}
           {pct !== undefined && ` · ${pct} %`}
         </span>
@@ -224,7 +227,7 @@ export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boole
 // ---- blinds -------------------------------------------------------------------------------
 
 const ROUND_BTN =
-  'tap grid size-11 shrink-0 place-items-center rounded-xl bg-surface-2 text-text active:bg-line disabled:opacity-40 wall:size-12 wall:rounded-[14px] wall:bg-surface-2';
+  'tap grid size-11 shrink-0 place-items-center rounded-xl bg-surface-2 text-text active:bg-line disabled:opacity-40 wall:size-12 wall:rounded-btn wall:bg-surface-2';
 
 /** One blind row: name + state, (wall: position bar), ▲ ■ ▼. Tapping the name opens the sheet. */
 export function CoverRowView({
@@ -309,16 +312,16 @@ export function HeatCard({ zones, onOpen }: { zones: HaEntity[]; onOpen: () => v
 }
 
 /** Wall: every zone visible (2 columns); tap opens that zone's controls. Also used in the phone sheet. */
-export function HeatGrid({ zones, onPick, columns = 2 }: { zones: HaEntity[]; onPick: (e: HaEntity) => void; columns?: 1 | 2 }) {
+export function HeatGrid({ zones, onPick, columns = 2 }: { zones: HaEntity[]; onPick: (e: HaEntity) => void; columns?: 1 | 2 | 3 }) {
   return (
-    <div className={`grid gap-2 ${columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+    <div className={`grid gap-2 ${columns === 3 ? 'grid-cols-3' : columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
       {zones.map((z) => (
         <button
           key={z.entityId}
           type="button"
           onClick={() => onPick(z)}
           disabled={unavailable(z)}
-          className={`tap flex min-h-[52px] items-center gap-2 rounded-[14px] border bg-surface-2 px-3 py-1.5 text-left disabled:opacity-50 ${
+          className={`tap flex min-h-[52px] items-center gap-2 rounded-btn border bg-surface-2 px-3 py-1.5 text-left disabled:opacity-50 hud:min-h-11 hud:py-1 ${
             isHeating(z) ? 'border-[#7a3a1c] shadow-[0_0_14px_1px_rgba(255,90,0,0.3)]' : 'border-line'
           }`}
         >
@@ -380,6 +383,7 @@ export function GateButton({
     if (holding && !fired.current) onHint();
     setHolding(false);
   };
+  const hud = useTheme() === 'hud';
   const sub = e.domain === 'cover' ? stateLabel(e) : hold ? t.ha.gateHold : e.requiresStepUp ? t.ha.withFingerprint : t.ha.gateHint;
 
   return (
@@ -397,9 +401,13 @@ export function GateButton({
         // hold buttons act on the hold; a keyboard "click" (detail 0) goes through the dialog
         if (!hold || ev.detail === 0) onRun(false);
       }}
-      className={`tap relative flex touch-none flex-col items-center justify-center gap-2.5 overflow-hidden rounded-[20px] border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
-        wide ? 'col-span-full' : ''
-      }`}
+      className={
+        hud
+          ? `tap relative flex min-h-[52px] touch-none items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''}`
+          : `tap relative flex touch-none flex-col items-center justify-center gap-2.5 overflow-hidden rounded-tile border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
+              wide ? 'col-span-full' : ''
+            }`
+      }
     >
       {hold && (
         <span
@@ -408,11 +416,31 @@ export function GateButton({
           style={{ width: holding ? '100%' : '0%', transition: holding ? `width ${HOLD_MS}ms linear` : 'width 150ms' }}
         />
       )}
-      <span className="relative grid size-16 place-items-center rounded-full bg-surface-2 shadow-[inset_0_0_0_3px_var(--color-line)] wall:size-auto wall:bg-transparent wall:shadow-none">
-        {busy ? <Spinner className="size-6" /> : <Icon name={gateIcon(e)} className="size-[30px] wall:size-[34px]" strokeWidth={1.6} />}
-      </span>
-      <span className="relative text-sm font-semibold wall:text-[15px]">{e.name}</span>
-      <span className="relative -mt-1.5 text-xs text-muted wall:hidden">{sub}</span>
+      {hud ? (
+        <>
+          <span className="relative grid size-[22px] shrink-0 place-items-center text-warn">
+            {busy ? <Spinner className="size-5" /> : <Icon name={gateIcon(e)} className="size-[22px]" strokeWidth={1.6} />}
+          </span>
+          <span className="relative min-w-0 flex-1 text-[15px] wall:text-[17px]">
+            <span className="block truncate">{e.name}</span>
+            <span className="block truncate font-mono text-[10px] tracking-[0.12em] text-muted uppercase">{e.domain === 'cover' ? stateLabel(e) : hold ? t.ha.gateHold : t.ha.gateHint}</span>
+          </span>
+          {e.requiresStepUp && (
+            <span className="relative flex shrink-0 items-center gap-1.5 font-mono text-[10px] tracking-[0.12em] text-warn uppercase">
+              <Icon name="fingerprint" className="size-[18px]" strokeWidth={1.6} />
+              {t.ha.fingerprintTag}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="relative grid size-16 place-items-center rounded-full bg-surface-2 shadow-[inset_0_0_0_3px_var(--color-line)] wall:size-auto wall:bg-transparent wall:shadow-none">
+            {busy ? <Spinner className="size-6" /> : <Icon name={gateIcon(e)} className="size-[30px] wall:size-[34px]" strokeWidth={1.6} />}
+          </span>
+          <span className="relative text-sm font-semibold wall:text-[15px]">{e.name}</span>
+          <span className="relative -mt-1.5 text-xs text-muted wall:hidden">{sub}</span>
+        </>
+      )}
     </button>
   );
 }

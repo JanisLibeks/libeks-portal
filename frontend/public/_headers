@@ -3,6 +3,9 @@
 # Vite's hashed files in /assets never change, so they can be cached forever.
 # Security headers: no framing (clickjacking of gate buttons), scripts only from this origin,
 # API/SSE only to this origin (the Worker proxies /api), HTTPS only.
+# Fonts are self-hosted (/fonts). Microphone: this origin only (voice commands on /balss; the browser
+# asks the user first). Camera, location, payment, USB: nobody.
+# Not applied to Worker responses (/api/*, /budget/*): the budget app's own CSP + security headers are set in lib/apiProxy.ts.
 /*
   Cache-Control: no-cache
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
@@ -10,7 +13,10 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: same-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()
 /assets/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
+/fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=2592000

@@ -54,9 +54,9 @@ beforeEach(async () => {
 function setup(ha: HaApi = fakeHa()) {
   const db = openDb(':memory:');
   ensureAdmins(db, ['admin@example.com']);
-  addUser(db, 'megija@example.com');
+  addUser(db, 'user@example.com');
   addUser(db, 'guest@example.com');
-  grantApp(db, 'megija@example.com', 'ha');
+  grantApp(db, 'user@example.com', 'ha');
   const app = buildApp({ db, verifier, ha, haEntities: ['light.virtuve'], version: 'test' });
   return { app, db };
 }
@@ -118,7 +118,7 @@ test('/api/me: user without permissions sees no apps', async () => {
 
 test('HA entities: only whitelisted entities and allowed attributes', async () => {
   const { app } = setup();
-  const res = await app.inject({ url: '/api/apps/ha/entities', headers: await headers('megija@example.com') });
+  const res = await app.inject({ url: '/api/apps/ha/entities', headers: await headers('user@example.com') });
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.json(), {
     remoteEnabled: true,

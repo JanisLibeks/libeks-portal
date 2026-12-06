@@ -20,3 +20,11 @@ describe('profile helpers', () => {
     expect(cleanName('x'.repeat(41))).toBeNull();
   });
 });
+
+describe('launcher links', () => {
+  it('uses client-side routes only for the portal apps', async () => {
+    const { isPortalRoute } = await import('../src/pages/profile');
+    expect(isPortalRoute('/apps/ha')).toBe(true);
+    expect(isPortalRoute('/budget/')).toBe(false);
+  });
+});

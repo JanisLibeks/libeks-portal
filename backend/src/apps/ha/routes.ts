@@ -64,8 +64,13 @@ export function toPublicEntity(
 export type PublicEntity = ReturnType<typeof toPublicEntity>;
 
 /** Adds the HA room and drops the device-name prefix from the name. */
-export function withMeta(e: PublicEntity, meta: EntityMeta): PublicEntity & { area?: string } {
-  return { ...e, name: shortName(e.name, meta.device), ...(meta.area ? { area: meta.area } : {}) };
+export function withMeta(e: PublicEntity, meta: EntityMeta): PublicEntity & { area?: string; aliases?: string[] } {
+  return {
+    ...e,
+    name: shortName(e.name, meta.device),
+    ...(meta.area ? { area: meta.area } : {}),
+    ...(meta.aliases?.length ? { aliases: meta.aliases } : {}),
+  };
 }
 
 /** Whitelisted IDs that don't exist in Home Assistant (typos, display names instead of IDs …). */
@@ -114,6 +119,8 @@ interface ActionBody {
   confirm?: boolean;
   /** WebAuthn authentication response for secure entities */
   stepUp?: unknown;
+  /** where the action came from (audit only): "balss" = voice command */
+  source?: 'balss';
 }
 
 const header = (req: FastifyRequest, name: string): string | undefined => {
@@ -242,16 +249,17 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
             value: { type: 'number' },
             confirm: { type: 'boolean' },
             stepUp: { type: 'object' },
+            source: { type: 'string', enum: ['balss'] },
           },
         },
       },
     },
     async (req, reply) => {
       const user = req.user!;
-      const { entityId, action, value, confirm, stepUp } = req.body;
+      const { entityId, action, value, confirm, stepUp, source } = req.body;
       const ip = header(req, 'x-portal-client-ip');
       const log = (result: string) =>
-        audit(deps.db, { email: user.email, app: 'ha', action: value === undefined ? action : `${action}:${value}`, target: entityId, result, ip });
+        audit(deps.db, { email: user.email, app: 'ha', action: value === undefined ? action : `${action}:${value}`, target: entityId, result: source ? `${result} (${source})` : result, ip });
       const fail = (status: number, code: string) => {
         log(code);
         req.log.warn({ email: user.email, entityId, action, code }, 'ha action rejected');

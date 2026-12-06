@@ -6,9 +6,36 @@ export interface EntityMeta {
   area: string;
   /** device name ('' = no device) */
   device: string;
+  /** HA entity aliases (voice assistants), only set when there are any */
+  aliases?: string[];
 }
 
 const NO_META: EntityMeta = { area: '', device: '' };
+
+/** Entity aliases per ID (HA entity registry); missing IDs have none. */
+export type AliasSource = (ids: string[]) => Promise<Map<string, string[]>>;
+
+/**
+ * Parses the answer of `config/entity_registry/get_entries` ({ "<id>": { aliases: [...] } | null }).
+ * Only non-empty strings are kept (newer HA versions may put `null` = "the entity name" in the list).
+ */
+export function parseAliases(result: unknown): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!result || typeof result !== 'object') return out;
+  for (const [id, entry] of Object.entries(result as Record<string, unknown>)) {
+    const list = (entry as { aliases?: unknown } | null)?.aliases;
+    if (!Array.isArray(list)) continue;
+    const names = list.filter((a): a is string => typeof a === 'string' && a.trim() !== '').map((a) => a.trim().slice(0, 100));
+    if (names.length > 0) out.set(id, names.slice(0, 10));
+  }
+  return out;
+}
+
+/** Reads aliases through HA's WebSocket API (one request for all IDs). */
+export const registryAliases =
+  (ws: { command<T>(msg: Record<string, unknown>): Promise<T> }): AliasSource =>
+  async (ids) =>
+    parseAliases(await ws.command({ type: 'config/entity_registry/get_entries', entity_ids: ids.filter((id) => SAFE_ENTITY_ID.test(id)) }));
 
 /** Only plain entity IDs are put into the template (nothing that could break out of the Jinja string). */
 export const SAFE_ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
@@ -74,7 +101,12 @@ export class MetaResolver implements MetaSource {
     private readonly log: { warn(obj: object, msg: string): void } = { warn: () => {} },
     private readonly refreshMs = 5 * 60_000,
     private readonly now: () => number = Date.now,
+    /** optional: HA entity aliases (voice commands match them too) */
+    private readonly aliases?: AliasSource,
   ) {}
+
+  private aliasMap = new Map<string, string[]>();
+  private aliasWarned = false;
 
   async load(ids: string[]): Promise<void> {
     const stale = this.now() - this.fetchedAt >= this.refreshMs;
@@ -87,10 +119,31 @@ export class MetaResolver implements MetaSource {
   }
 
   get(id: string): EntityMeta {
-    return this.cache.get(id) ?? NO_META;
+    const m = this.cache.get(id) ?? NO_META;
+    const aliases = this.aliasMap.get(id);
+    return aliases ? { ...m, aliases } : m;
   }
 
   private async refresh(ids: string[]): Promise<void> {
+    await Promise.all([this.refreshMeta(ids), this.refreshAliases(ids)]);
+    this.fetchedAt = this.now();
+  }
+
+  /** Aliases are optional: on errors the last known ones are kept (one warning). */
+  private async refreshAliases(ids: string[]): Promise<void> {
+    if (!this.aliases) return;
+    try {
+      this.aliasMap = await this.aliases(ids);
+      this.aliasWarned = false;
+    } catch (err) {
+      if (!this.aliasWarned) {
+        this.aliasWarned = true;
+        this.log.warn({ reason: (err as Error).message }, 'could not read HA entity aliases (voice commands use names only)');
+      }
+    }
+  }
+
+  private async refreshMeta(ids: string[]): Promise<void> {
     try {
       const next = parseMeta(await this.ha.renderTemplate(metaTemplate(ids)));
       // IDs HA didn't answer for are remembered as "no meta" so we don't ask again every request
@@ -105,7 +158,6 @@ export class MetaResolver implements MetaSource {
         this.log.warn({ reason: (err as Error).message }, 'could not resolve HA areas/devices (showing plain names)');
       }
     }
-    this.fetchedAt = this.now();
   }
 }
 

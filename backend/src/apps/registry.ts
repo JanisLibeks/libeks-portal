@@ -4,15 +4,24 @@ export interface AppManifest {
   description: string;
   /** icon name the frontend maps to an icon component */
   icon: string;
-  /** frontend route */
+  /**
+   * Frontend route. Paths under /apps/ are client-side routes of the portal SPA; anything else
+   * (e.g. /budget/) is a separate app behind the portal and is opened with a full page navigation.
+   */
   path: string;
 }
 
-/** All apps the portal knows about. Users see only the ones they're permitted to. */
+/** All apps the portal knows about (and admins can grant). Users see only the ones they're permitted to. */
 export const APPS: AppManifest[] = [
   { id: 'ha', name: 'Māja', description: 'Home Assistant', icon: 'home', path: '/apps/ha' },
+  { id: 'budget', name: 'Budžets', description: 'Mājas budžets', icon: 'wallet', path: '/budget/' },
 ];
 
-export function appsForUser(isAdmin: boolean, permitted: string[]): AppManifest[] {
-  return isAdmin ? APPS : APPS.filter((a) => permitted.includes(a.id));
+/** Apps that are switched on in this installation (budget only when its proxy is configured). */
+export function enabledApps(opts: { budget: boolean }): AppManifest[] {
+  return APPS.filter((a) => a.id !== 'budget' || opts.budget);
+}
+
+export function appsForUser(isAdmin: boolean, permitted: string[], apps: AppManifest[] = APPS): AppManifest[] {
+  return isAdmin ? apps : apps.filter((a) => permitted.includes(a.id));
 }
