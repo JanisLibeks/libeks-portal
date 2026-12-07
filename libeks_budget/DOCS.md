@@ -51,7 +51,7 @@ it and restart the app.
 | `eb_redirect_url` | must be registered in the Enable Banking application, default `https://libeks.eu/budget/callback` |
 | `eb_key_file` | private key, see step 2 |
 | `portal_shared_key` | long random secret (at least 32 characters). **The same value** must be set in the Libeks Portal app's budget key option, otherwise every request is refused (401) |
-| `publish_sensors` | publish `sensor.budget_*` to Home Assistant (default on) |
+| `publish_sensors` | ignored since 0.3.2: the app has no Home Assistant API access, so no `sensor.budget_*` (budget numbers stay out of HA) |
 | `sync_times` | automatic bank syncs, Europe/Riga time, default `06:30,11:30,16:30,21:30` |
 
 A random secret can be made e.g. in a PowerShell window:

@@ -2,17 +2,17 @@
 # The image is prebuilt by GitHub Actions in the libeks-budget repo; HA pulls image:version.
 # `version` MUST equal "version" in server/package.json of libeks-budget (bump both together).
 name: Libeks Budget
-version: "0.3.1"
+version: "0.3.2"
 slug: libeks_budget
-description: Private budget app behind the libeks.eu portal (Enable Banking + HA sensors)
+description: Private budget app behind the libeks.eu portal (Enable Banking)
 url: https://github.com/JanisLibeks/libeks-portal
 image: ghcr.io/janislibeks/libeks-budget
 arch:
   - aarch64
 startup: application
 boot: auto
-# Supervisor token for the HA API: publishes sensor.budget_* states
-homeassistant_api: true
+# No Home Assistant API access (since 0.3.2): the budget app never needs to call HA, so a bug or a
+# compromised dependency here can't switch lights or open gates. Sensor publishing is therefore off.
 # Stop the app during HA backups so the SQLite database is copied consistently
 backup: cold
 # No ports and no ingress: only the portal app reaches it on the internal network
@@ -31,7 +31,7 @@ options:
   eb_redirect_url: https://libeks.eu/budget/callback
   eb_key_file: /share/libeks-budget/enablebanking-prod.pem
   portal_shared_key: ""
-  publish_sensors: true
+  publish_sensors: false
   sync_times: "06:30,11:30,16:30,21:30"
 schema:
   # Enable Banking application id (production application)
@@ -43,6 +43,7 @@ schema:
   eb_key_file: str?
   # Shared secret: the same value must be set in the Libeks Portal app (min. 32 random characters)
   portal_shared_key: password?
+  # Ignored since 0.3.2 (no HA API access); kept so saved options stay valid
   publish_sensors: bool?
   # Background bank syncs, Europe/Riga, HH:MM separated by commas
   sync_times: str?
