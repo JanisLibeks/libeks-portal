@@ -14,8 +14,9 @@
     "binding": "ASSETS",
     // unknown paths serve index.html so React Router can handle them
     "not_found_handling": "single-page-application",
-    // /api/* and the budget app must reach the Worker (never a static file or the SPA fallback)
-    "run_worker_first": ["/api/*", "/budget", "/budget/*"]
+    // /api/* and the budget app must reach the Worker (never a static file or the SPA fallback);
+    // /apps/ha gets the "Māja" manifest so it installs as its own app (worker/index.ts)
+    "run_worker_first": ["/api/*", "/budget", "/budget/*", "/apps/ha", "/apps/ha/*"]
   },
   "vars": {
     "API_ORIGIN": "https://api.libeks.eu"

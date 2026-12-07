@@ -59,7 +59,21 @@ function gateAction(e: HaEntity): HaAction | null {
  * The Māja page, following the design canvas: phone = concept A (one column),
  * wall display / wide landscape = concept C (three columns, one screen, no scrolling).
  */
+/** While Māja is open, installing gives the separate "Māja" app (the Worker does the same on a direct load). */
+function useMajaManifest() {
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) return;
+    const before = link.getAttribute('href');
+    link.setAttribute('href', '/manifest-maja.webmanifest');
+    return () => {
+      if (before) link.setAttribute('href', before);
+    };
+  }, []);
+}
+
 export function HaPage() {
+  useMajaManifest();
   const live = useHaStream();
   const q = useHaEntities(live === 'live');
   const me = useMe();

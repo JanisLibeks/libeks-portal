@@ -1,0 +1,27 @@
+{
+  "id": "/apps/ha",
+  "name": "Māja",
+  "short_name": "Māja",
+  "description": "Libeks Māja — gaismas, vārti, siltums",
+  "lang": "lv",
+  "start_url": "/apps/ha",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#04090f",
+  "theme_color": "#04090f",
+  "icons": [
+    { "src": "/icons/maja-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maja-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maja-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Balss komanda",
+      "short_name": "Balss",
+      "description": "Vadīt māju ar balsi",
+      "url": "/balss?src=shortcut",
+      "icons": [{ "src": "/icons/maja-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

@@ -60,3 +60,26 @@ describe('worker routing', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('page manifests (Māja installs as its own app)', () => {
+  const html = '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />';
+  const htmlEnv = (body: string, type: string) =>
+    ({ ...env(), ASSETS: { fetch: async () => new Response(body, { headers: { 'content-type': type, etag: '"x"' } }) } }) as Env;
+
+  it('links the Māja manifest on /apps/ha and below', async () => {
+    for (const path of ['/apps/ha', '/apps/ha/x']) {
+      const res = await handle(new Request(`https://libeks.eu${path}`), htmlEnv(html, 'text/html; charset=utf-8'));
+      expect(await res.text()).toContain('href="/manifest-maja.webmanifest"');
+      expect(res.headers.get('etag')).toBeNull();
+    }
+  });
+
+  it('keeps the main manifest elsewhere and leaves non-HTML alone', async () => {
+    let res = await handle(new Request('https://libeks.eu/'), htmlEnv(html, 'text/html'));
+    expect(await res.text()).toContain('href="/manifest.webmanifest"');
+    res = await handle(new Request('https://libeks.eu/apps/hall'), htmlEnv(html, 'text/html'));
+    expect(await res.text()).toContain('href="/manifest.webmanifest"');
+    res = await handle(new Request('https://libeks.eu/apps/ha/icon.png'), htmlEnv('png', 'image/png'));
+    expect(await res.text()).toBe('png');
+  });
+});
