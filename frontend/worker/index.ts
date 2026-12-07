@@ -1,4 +1,4 @@
-// Cloudflare Worker entry for libeks.eu.
+// Cloudflare Worker entry for libeks.eu. Only functions may be exported here (workerd treats named exports as entrypoints).
 // - /api/*  → proxy to the backend on the Pi (logic in lib/apiProxy.ts, unit-tested)
 // - /budget, /budget/* → same proxy; the backend forwards it to the separate budget app (full page, not the SPA)
 // - /apps/ha, /apps/ha/* → the SPA, but linking the "Māja" manifest, so installing from there gives a separate Māja app
@@ -10,13 +10,13 @@ export interface Env extends ProxyEnv {
 }
 
 /** Canonical host: passkeys (WebAuthn) are bound to one origin, so www redirects to the apex. */
-export const CANONICAL_HOST = 'libeks.eu';
+const CANONICAL_HOST = 'libeks.eu';
 
 /** Pages that install as their own app: path prefix → manifest. */
-export const PAGE_MANIFESTS: [prefix: string, manifest: string][] = [['/apps/ha', '/manifest-maja.webmanifest']];
+const PAGE_MANIFESTS: [prefix: string, manifest: string][] = [['/apps/ha', '/manifest-maja.webmanifest']];
 const MAIN_MANIFEST = 'href="/manifest.webmanifest"';
 
-export function pageManifest(pathname: string): string | null {
+function pageManifest(pathname: string): string | null {
   for (const [prefix, manifest] of PAGE_MANIFESTS) if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return manifest;
   return null;
 }
