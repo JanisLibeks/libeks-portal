@@ -15,7 +15,7 @@ import { PendingApprovals } from './approvals';
 import { useActionRunner } from './useActionRunner';
 import { useTheme } from '../../theme/theme';
 import { localStore, readLastVoice } from './voice/lastCommand';
-import { WallHud } from './WallHud';
+import { HudRing, WallHud } from './WallHud';
 import { dashboard, degrees, insideAverage, WEATHER_TEXT, type CoverRow, type Dashboard } from './dashboard';
 import {
   BatteryChip,
@@ -297,7 +297,7 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
             {hud ? t.ha.hudBrand : t.ha.title}
           </h1>
           {liveDot}
-          {voice && (
+          {voice && !hud && (
             <Link
               to="/balss?auto=1"
               aria-label={t.ha.voiceOpen}
@@ -327,6 +327,20 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
         )}
       </header>
 
+      {hud && voice && (
+        <div className="mb-3">
+          <HudRing d={d}>
+            <Link
+              to="/balss?auto=1"
+              aria-label={t.ha.voiceOpen}
+              className="tap absolute inset-[22%] flex flex-col items-center justify-center gap-1.5 rounded-full text-accent active:bg-accent/10"
+            >
+              <Icon name="mic" className="hud-glow size-12" />
+              <span className="hud-label text-[11px] text-[#9fc4d6]">{t.ha.hud.speak}</span>
+            </Link>
+          </HudRing>
+        </div>
+      )}
       {voice && <LastVoicePanel now={now} />}
       {notices}
 

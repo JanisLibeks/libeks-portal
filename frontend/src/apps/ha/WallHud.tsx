@@ -25,15 +25,32 @@ export function lastChange(entities: HaEntity[]): HaEntity | undefined {
 }
 
 /**
- * Centre ring: inside average temperature; outer arc = share of lights on, inner amber arc =
- * share of heating zones that are heating (design "Gala-Siena", rings as in "Gala-Parskats").
+ * Centre ring: outer arc = share of lights on, inner amber arc = share of heating zones that are
+ * heating (design "Gala-Siena", rings as in "Gala-Parskats"). The wall shows the inside temperature
+ * in the middle; the phone puts the voice button there.
  */
 function Ring({ p }: { p: Parts }) {
   const { d } = p;
-  const lightsOn = d.lights.filter((l) => l.state === 'on').length;
-  const heating = d.climate.filter((z) => z.attributes.hvac_action === 'heating').length;
   const inside = insideAverage(d.climate);
   const outside = (d.weather?.attributes as { temperature?: number } | undefined)?.temperature;
+  return (
+    <HudRing d={d}>
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
+        <span className="hud-label text-muted">{t.ha.hud.inside}</span>
+        <span className="hud-glow text-[54px] leading-none font-extralight text-[#eafaff] tabular-nums">{degrees(inside)}</span>
+        {outside !== undefined && (
+          <span className="text-[13px] text-[#9fc4d6]">
+            {t.ha.hud.outside} {degrees(outside)}
+          </span>
+        )}
+      </div>
+    </HudRing>
+  );
+}
+
+export function HudRing({ d, children }: { d: Parts['d']; children: ReactNode }) {
+  const lightsOn = d.lights.filter((l) => l.state === 'on').length;
+  const heating = d.climate.filter((z) => z.attributes.hvac_action === 'heating').length;
   const C1 = 2 * Math.PI * 128;
   const C2 = 2 * Math.PI * 110;
   const f1 = d.lights.length ? lightsOn / d.lights.length : 0;
@@ -75,15 +92,7 @@ function Ring({ p }: { p: Parts }) {
         />
         <circle cx="150" cy="150" r="96" fill="rgb(6 14 22 / 0.88)" stroke="rgb(57 208 255 / 0.25)" strokeWidth="1" />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-        <span className="hud-label text-muted">{t.ha.hud.inside}</span>
-        <span className="hud-glow text-[54px] leading-none font-extralight text-[#eafaff] tabular-nums">{degrees(inside)}</span>
-        {outside !== undefined && (
-          <span className="text-[13px] text-[#9fc4d6]">
-            {t.ha.hud.outside} {degrees(outside)}
-          </span>
-        )}
-      </div>
+      {children}
       <div className="absolute inset-x-0 -bottom-4 flex justify-center gap-4 font-mono text-[10px] tracking-wider text-muted uppercase">
         <span className="flex items-center gap-1.5">
           <span className="h-[3px] w-3.5 bg-accent" />

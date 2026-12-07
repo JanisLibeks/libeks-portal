@@ -62,11 +62,24 @@ export function stem(word: string): string {
   return word;
 }
 
-/** Same stem, or one a prefix of the other (long stems, small difference: "virtuv" / "virtuvit"). */
+/** At most one letter added, dropped or changed ("edamzon" / "edamzom"). */
+function oneEditApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+
+/**
+ * Same stem, or one a prefix of the other (long stems, small difference: "virtuv" / "virtuvit"), or a
+ * one-letter slip of speech recognition on a long stem ("edamzon" / "edamzom").
+ */
 export function stemsMatch(a: string, b: string): boolean {
   if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
-  return short.length >= 5 && long.length - short.length <= 2 && long.startsWith(short);
+  if (short.length >= 5 && long.length - short.length <= 2 && long.startsWith(short)) return true;
+  return short.length >= 6 && oneEditApart(a, b);
 }
 
 // ---- vocabulary ------------------------------------------------------------------------------
@@ -286,6 +299,13 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
       if (c === want && isPluralWord(raw)) plural = true;
     } else location.push(query[i]!);
   });
+  // Speech recognition often splits compound names: "ēdam zonas" → also try "edamzon".
+  for (let i = 0; i + 1 < rest.length; i++) {
+    if (classOfWord(query[i]!) || classOfWord(query[i + 1]!)) continue;
+    const joined = stem(rest[i]! + rest[i + 1]!);
+    query.push(joined);
+    location.push(joined);
+  }
 
   const compatible = entities.filter((e) => actionFor(intent, e) !== null && (!want || classOf(e) === want));
   const target = (e: HaEntity): VoiceTarget => ({ entity: e, action: actionFor(intent, e)!, ...(value !== undefined ? { value } : {}) });

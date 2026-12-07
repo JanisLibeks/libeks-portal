@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HaEntity } from '../src/api/types';
 import { LAST_VOICE_KEY, readLastVoice, saveLastVoice } from '../src/apps/ha/voice/lastCommand';
-import { parseBest } from '../src/apps/ha/voice/parse';
+import { parseBest, parseCommand } from '../src/apps/ha/voice/parse';
 import { readResults, speechErrorCode } from '../src/apps/ha/voice/speech';
 
 const light = (entityId: string, name: string): HaEntity => ({
@@ -67,5 +67,42 @@ describe('last voice command', () => {
     const broken = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } };
     expect(() => saveLastVoice(broken, { text: 'a', result: 'b', ok: true, at: now.toISOString() })).not.toThrow();
     expect(readLastVoice(broken, now)).toBeNull();
+  });
+});
+
+describe('speech recognition slips (compound names)', () => {
+  const base = { requiresConfirm: false, requiresStepUp: false, attributes: {}, lastChanged: '', state: 'off' };
+  const light = (id: string, name: string, area?: string) =>
+    ({ ...base, entityId: id, domain: 'light', name, area, controls: ['turn_on', 'turn_off', 'toggle'] }) as HaEntity;
+  const cover = (id: string, name: string, area?: string) =>
+    ({ ...base, entityId: id, domain: 'cover', name, area, controls: ['open', 'close', 'stop'] }) as HaEntity;
+  const ents = [
+    light('light.edamzona', 'Ēdamzona', 'Ēdamzona'),
+    light('light.virtuve', 'Virtuve', 'Virtuve'),
+    light('light.fasade', 'Fasādes gaisma'),
+    cover('cover.edamzona_visas', 'Ēdamzona visas', 'Ēdamzona'),
+    cover('cover.edamzona_sani', 'Ēdamzona sāni', 'Ēdamzona'),
+  ];
+  const id = (text: string) => {
+    const r = parseCommand(text, ents);
+    return r.kind === 'ok' ? r.targets.map((x) => `${x.entity.entityId}:${x.action}`).join(',') : r.kind;
+  };
+  it.each([
+    'ieslēdz ēdamzonas gaismu',
+    'Ieslēdz Ēdam zonas gaismu',
+    'ieslēdz ēdam zona',
+    'ieslēdz gaismu ēdamzonā',
+    'ieslēdz edamzonas gaismas',
+    'ieslēdz ēdamzonu',
+    'ieslēdz ēdamzomas gaismu',
+  ])('%s → the Ēdamzona light', (text) => {
+    expect(id(text)).toBe('light.edamzona:turn_on');
+  });
+  it('still keeps other lights apart', () => {
+    expect(id('izslēdz virtuves gaismu')).toBe('light.virtuve:turn_off');
+    expect(id('ieslēdz fasādes gaismu')).toBe('light.fasade:turn_on');
+  });
+  it('blinds in the same area are not confused with the light', () => {
+    expect(id('aizver ēdam zonas sānus')).toBe('cover.edamzona_sani:close');
   });
 });

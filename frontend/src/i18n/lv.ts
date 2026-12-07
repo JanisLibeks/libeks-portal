@@ -165,6 +165,7 @@ export const t = {
     hudBrand: 'LIBEKS // MĀJA',
     hud: {
       inside: 'Iekšā',
+      speak: 'Runā',
       insideShort: 'Iekšā',
       outside: 'Ārā',
       lights: (on: number, all: number) => `gaismas ${on}/${all}`,
