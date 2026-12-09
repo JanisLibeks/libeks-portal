@@ -299,6 +299,49 @@ Browser ─► Worker (/budget, /budget/*) ─► api.libeks.eu ─► backend /
   when the request accepts `text/html`, else JSON). A 401 from the budget app (shared key mismatch)
   becomes 502 `budget_misconfigured`, so the browser never mistakes it for a portal logout.
 
+## Auto app — Libeks Car history (admins only, read-only)
+
+The Libeks Car phone app uploads its history records (scans, fault reads, live recordings, mileage
+checks, coding backups, notes). The portal only stores and shows them; **nothing here can talk to a car**.
+Records stay in the app's SQLite database on the Pi (`/data`). Example (demo) records are stored but
+hidden from every view.
+
+### `POST /api/car/sync` — phone upload
+Not a portal-user request. Authentication:
+1. Cloudflare Access on the API hostname: the phone sends a **service token** (`CF-Access-Client-Id`,
+   `CF-Access-Client-Secret`) that is allowed by the API Access application's Service Auth policy; the
+   backend verifies the resulting service JWT like every other request.
+2. `Authorization: Bearer <device token>` — created in the Auto page (shown once, stored as SHA-256).
+   Revoked tokens get 401.
+
+Body `{ "records": HistoryRecord[] }` (1–50 records, each ≤ 1 MiB, request ≤ 8 MiB). Records are
+upserted by `id`. Response `{ "accepted": string[], "rejected": { id, error }[] }`
+(`bad_id`, `bad_car`, `bad_kind`, `bad_time`, `bad_title`, `bad_summary`, `too_large`).
+
+### `GET /api/apps/car/summary`
+`{ cars: [{ carId, chassis?, model?, year?, appVersion?, records, lastSyncAt, lastScan, mileage, openFaults }], devices }`
+— `lastScan` = `{ recordId, at, modulesAnswered, modulesTotal, faultCount, activeCount }`;
+`mileage` = `{ recordId, at, verdict, clusterKm, highestKm, reasons }`; `openFaults` = faults of the last scan.
+
+### `GET /api/apps/car/records?car=&kind=&limit=` · `GET /api/apps/car/records/:id` · `GET /api/apps/car/cars/:car/faults`
+History rows (newest first, limit ≤ 500); one full record (+ `scan` view for scans); faults across the
+last 20 scans with `seenInScans`, `firstSeen`, `lastSeen`, `inLastScan`.
+
+### Devices: `GET /api/apps/car/devices` · `POST /api/apps/car/devices` `{ name }` → `201 { device, token }` · `POST /api/apps/car/devices/:id/delete`
+
+The `car` app is admin-only: it is never listed for other users and cannot be granted (400 `invalid_apps`).
+
+### MCP server: `POST /mcp` (Streamable HTTP, JSON responses)
+On only when the option `access_mcp_aud` is set. Meant for its own hostname routed through the tunnel and
+protected by a Cloudflare Access application that acts as the OAuth server for MCP clients; the backend
+verifies the Access JWT (`Cf-Access-Jwt-Assertion`, audience = `access_mcp_aud`) and requires an admin.
+`GET`/`DELETE /mcp` → 405 (no server-initiated stream). Protocol versions 2025-06-18, 2025-03-26, 2024-11-05.
+
+Tools (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
+`get_live_recordings {car_id, recording_id?, limit?}`, `get_history {car_id, kind?, limit?, record_id?}`,
+`explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen).
+There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
+
 ## Wall display (local kiosk port 8100)
 Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port
 8100 (published on the HA host, home network only; never routed through the tunnel) serves the

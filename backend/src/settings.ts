@@ -38,6 +38,8 @@ export interface Settings {
   portalUrl: string;
   /** Libeks Budget app proxied under /budget/ (HA internal network); key '' = off. */
   budget: { url: string; sharedKey: string };
+  /** Libeks Car MCP: AUD of the Access app on the MCP hostname ('' = MCP off). */
+  mcpAud: string;
   /** Local wall-display listener (home network only); key '' = off. */
   kiosk: { key: string; port: number; staticDir: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
@@ -68,6 +70,7 @@ interface AddonOptions {
   kiosk_key?: string;
   budget_url?: string;
   budget_shared_key?: string;
+  access_mcp_aud?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -135,6 +138,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       url: (pick(o.budget_url, env.BUDGET_URL, '') || defaultBudgetUrl(env.HOSTNAME)).replace(/\/+$/, ''),
       sharedKey: pick(o.budget_shared_key, env.BUDGET_SHARED_KEY, ''),
     },
+    mcpAud: pick(o.access_mcp_aud, env.ACCESS_MCP_AUD, ''),
     kiosk: {
       key: pick(o.kiosk_key, env.KIOSK_KEY, ''),
       port: Number(env.KIOSK_PORT || 8100),

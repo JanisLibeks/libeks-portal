@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
-import { APPS } from '../apps/registry.js';
+import { ADMIN_ONLY_APPS, APPS } from '../apps/registry.js';
 import type { EntityPolicy } from '../apps/ha/policy.js';
 import { ALLOW_ALL, type ApprovalGuard, type GuestService } from '../guests/service.js';
 import { createGuest, getApproval, getGuest, listApprovals, listGuests, revokeGuest, type ApprovalStatus } from '../guests/store.js';
@@ -16,7 +16,7 @@ export interface AdminRouteDeps {
 }
 
 const STATUSES: ApprovalStatus[] = ['pending', 'approved', 'denied', 'expired', 'failed'];
-const KNOWN_APPS = new Set(APPS.map((a) => a.id));
+const KNOWN_APPS = new Set(APPS.filter((a) => !ADMIN_ONLY_APPS.has(a.id)).map((a) => a.id));
 
 const header = (req: FastifyRequest, name: string): string | undefined => {
   const v = req.headers[name];

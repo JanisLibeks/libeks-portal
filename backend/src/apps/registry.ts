@@ -15,7 +15,11 @@ export interface AppManifest {
 export const APPS: AppManifest[] = [
   { id: 'ha', name: 'Māja', description: 'Home Assistant', icon: 'home', path: '/apps/ha' },
   { id: 'budget', name: 'Budžets', description: 'Mājas budžets', icon: 'wallet', path: '/budget/' },
+  { id: 'car', name: 'Auto', description: 'Libeks Car diagnostika', icon: 'car', path: '/apps/car' },
 ];
+
+/** Apps only admins see (never granted to other users). */
+export const ADMIN_ONLY_APPS = new Set(['car']);
 
 /** Apps that are switched on in this installation (budget only when its proxy is configured). */
 export function enabledApps(opts: { budget: boolean }): AppManifest[] {
@@ -23,5 +27,5 @@ export function enabledApps(opts: { budget: boolean }): AppManifest[] {
 }
 
 export function appsForUser(isAdmin: boolean, permitted: string[], apps: AppManifest[] = APPS): AppManifest[] {
-  return isAdmin ? apps : apps.filter((a) => permitted.includes(a.id));
+  return isAdmin ? apps : apps.filter((a) => permitted.includes(a.id) && !ADMIN_ONLY_APPS.has(a.id));
 }

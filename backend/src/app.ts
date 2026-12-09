@@ -21,10 +21,15 @@ import { NO_SYNC, type AccessSync } from './guests/cloudflare.js';
 import { registerGuestApprovalRoute } from './guests/routes.js';
 import { registerAdminRoutes } from './admin/routes.js';
 import { KIOSK_USER, kioskAllowed, registerKioskRoutes } from './kiosk.js';
+import { bearer, CAR_SYNC_PATH, registerCarRoutes, registerCarSyncRoute } from './apps/car/routes.js';
+import { deviceForToken } from './apps/car/store.js';
+import { MCP_PATH, registerMcpRoute } from './apps/car/mcp.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
     user: User | null;
+    /** Libeks Car phone that authenticated a sync upload (device id). */
+    carDevice: number | null;
   }
 }
 
@@ -77,6 +82,11 @@ export interface AppDeps {
    * Timeouts are for tests (defaults 5 s connect, 60 s response).
    */
   budget?: { url: string; sharedKey: string; connectTimeoutMs?: number; responseTimeoutMs?: number };
+  /**
+   * AUD of the Cloudflare Access application on the MCP hostname ('' / undefined = MCP off). Access is
+   * the OAuth server for MCP clients there and forwards its JWT in Cf-Access-Jwt-Assertion.
+   */
+  mcpAud?: string;
   version: string;
   logger?: boolean;
 }
@@ -102,11 +112,45 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const apps = enabledApps({ budget: budgetEnabled });
 
   app.decorateRequest('user', null);
+  app.decorateRequest('carDevice', null);
+  const mcpEnabled = Boolean(deps.mcpAud) && !deps.kiosk;
 
   // Authentication: every request except PUBLIC_PATHS must carry valid Cloudflare Access JWTs.
   app.addHook('onRequest', async (req, reply) => {
     const path = req.url.split('?')[0] ?? '';
     if (PUBLIC_PATHS.has(path)) return;
+
+    // Libeks Car phone upload: Access service token (api hostname) + the device's own token.
+    if (path === CAR_SYNC_PATH && !deps.kiosk) {
+      try {
+        if (deps.verifier) await deps.verifier.verifyService(header(req, 'cf-access-jwt-assertion'));
+        else if (!deps.devIdentityEmail) throw new Error('Cloudflare Access is not configured');
+      } catch (err) {
+        req.log.warn({ reason: (err as Error).message }, 'car sync: access check failed');
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+      const device = deviceForToken(deps.db, bearer(req), now());
+      if (device === null) return reply.code(401).send({ error: 'bad_device_token' });
+      req.carDevice = device;
+      return;
+    }
+
+    // MCP (read-only car history): Access JWT of the MCP application; admins only.
+    if (path === MCP_PATH && mcpEnabled) {
+      let email: string;
+      try {
+        if (deps.verifier) email = (await deps.verifier.verifyUserFor(header(req, 'cf-access-jwt-assertion'), deps.mcpAud!)).email;
+        else if (deps.devIdentityEmail) email = deps.devIdentityEmail;
+        else throw new Error('Cloudflare Access is not configured');
+      } catch (err) {
+        req.log.warn({ reason: (err as Error).message }, 'mcp: authentication failed');
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+      const u = getUser(deps.db, email);
+      if (!u?.isAdmin) return reply.code(403).send({ error: 'forbidden' });
+      req.user = u;
+      return;
+    }
 
     if (deps.kiosk) {
       // Frontend files and the pairing page are public; the API needs the paired wall display.
@@ -292,6 +336,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     if (!deps.kiosk) registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
+
+  // Libeks Car history (read-only views + phone upload + MCP). Never on the kiosk listener.
+  if (!deps.kiosk) {
+    registerCarSyncRoute(app, { db: deps.db, now });
+    registerCarRoutes(app, { db: deps.db, now });
+    if (mcpEnabled) registerMcpRoute(app, { db: deps.db });
+  }
 
   // Separate app behind the portal; the kill switch doesn't apply (it only blocks HA actions).
   if (budgetEnabled) registerBudgetProxy(app, { db: deps.db, ...deps.budget! });

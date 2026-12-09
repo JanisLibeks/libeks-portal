@@ -28,6 +28,19 @@ export class AccessVerifier {
     await jwtVerify(token, this.keys, { issuer: this.issuer, audience: this.apiAud, algorithms: ['RS256'] });
   }
 
+  /**
+   * A user JWT issued by another Access application (e.g. the MCP hostname, where Access itself is the
+   * OAuth server for MCP clients). Same team, same keys, its own AUD.
+   */
+  async verifyUserFor(token: string | undefined, audience: string): Promise<Identity> {
+    if (!token) throw new Error('missing token');
+    if (!audience) throw new Error('audience not configured');
+    const { payload } = await jwtVerify(token, this.keys, { issuer: this.issuer, audience, algorithms: ['RS256'] });
+    const email = payload['email'];
+    if (typeof email !== 'string' || !email.includes('@')) throw new Error('token has no email');
+    return { email: email.toLowerCase() };
+  }
+
   async verifyUser(token: string | undefined): Promise<Identity> {
     if (!token) throw new Error('missing user token');
     const { payload } = await jwtVerify(token, this.keys, {

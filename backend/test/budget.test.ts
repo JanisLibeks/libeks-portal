@@ -320,7 +320,7 @@ test('disabled without a shared key: no route and no app tile', async () => {
   const me = await app.inject({ url: '/api/me', headers: h });
   assert.deepEqual(
     me.json().apps.map((a: { id: string }) => a.id),
-    ['ha'],
+    ['ha', 'car'],
   );
   assert.equal(seen.length, 0);
 });
@@ -328,7 +328,7 @@ test('disabled without a shared key: no route and no app tile', async () => {
 test('/api/me lists the budget app for admins and permitted users only', async () => {
   const { app } = setup();
   const ids = async (email: string) => (await app.inject({ url: '/api/me', headers: await auth(email) })).json().apps.map((a: { id: string }) => a.id);
-  assert.deepEqual(await ids('admin@example.com'), ['ha', 'budget']);
+  assert.deepEqual(await ids('admin@example.com'), ['ha', 'budget', 'car']);
   assert.deepEqual(await ids('user@example.com'), ['budget']);
   assert.deepEqual(await ids('haonly@example.com'), ['ha']);
   assert.deepEqual(await ids('guest@example.com'), ['ha']);
