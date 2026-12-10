@@ -107,7 +107,7 @@ test('/api/me: admin sees all apps', async () => {
   const body = res.json();
   assert.equal(body.email, 'admin@example.com');
   assert.equal(body.isAdmin, true);
-  assert.deepEqual(body.apps.map((a: { id: string }) => a.id), ['ha']);
+  assert.deepEqual(body.apps.map((a: { id: string }) => a.id), ['ha', 'car']);
 });
 
 test('/api/me: user without permissions sees no apps', async () => {

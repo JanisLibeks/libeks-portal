@@ -6,6 +6,7 @@ import { ApiError } from './api/client';
 import { Layout } from './components/Layout';
 import { LauncherPage } from './pages/LauncherPage';
 import { HaPage } from './apps/ha/HaPage';
+import { CarPage } from './apps/car/CarPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { AccountPage } from './pages/AccountPage';
 import { AdminPage } from './pages/admin/AdminPage';
@@ -35,6 +36,7 @@ createRoot(document.getElementById('root')!).render(
           <Route element={<Layout />}>
             <Route index element={<LauncherPage />} />
             <Route path="apps/ha" element={<HaPage />} />
+            <Route path="apps/car" element={<CarPage />} />
             <Route path="balss" element={<VoicePage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="admin" element={<AdminPage />} />

@@ -1,0 +1,229 @@
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import type { CryptoKey } from 'jose';
+import { buildApp } from '../src/app.js';
+import { openDb, ensureAdmins, addUser, grantApp } from '../src/db.js';
+import type { HaApi } from '../src/ha/client.js';
+import type { AccessVerifier } from '../src/auth/access.js';
+import { handleMcp, TOOLS } from '../src/apps/car/mcp.js';
+import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
+
+const MCP_AUD = 'mcp-aud';
+
+const ha: HaApi = {
+  ping: async () => 'ok',
+  getStates: async () => [],
+  getState: async () => null,
+  callService: async () => [],
+  renderTemplate: async () => '[]',
+};
+
+let privateKey: CryptoKey;
+let verifier: AccessVerifier;
+beforeEach(async () => {
+  ({ privateKey, verifier } = await makeKeys());
+});
+
+function setup() {
+  const db = openDb(':memory:');
+  ensureAdmins(db, ['admin@example.com']);
+  addUser(db, 'user@example.com');
+  grantApp(db, 'user@example.com', 'ha');
+  const app = buildApp({ db, verifier, ha, haEntities: [], mcpAud: MCP_AUD, version: 'test' });
+  return { app, db };
+}
+
+const userHeaders = async (email: string) => ({
+  'cf-access-jwt-assertion': await sign(privateKey, { aud: API_AUD }),
+  'x-portal-user-jwt': await sign(privateKey, { aud: PORTAL_AUD, email }),
+});
+
+const scan = (id: string, at: number, faults: { code: string; title: string; status?: string }[], extra: Record<string, unknown> = {}) => ({
+  schema: 1,
+  id,
+  kind: 'scan',
+  carId: 'e38',
+  createdAt: at,
+  title: 'Scan',
+  summary: `${faults.length} faults`,
+  app: { version: '0.10.0', demo: false, car: { chassis: 'E38', model: '740i', year: 1999 } },
+  data: {
+    report: {
+      id,
+      carId: 'e38',
+      startedAt: at,
+      finishedAt: at + 1000,
+      results: [
+        {
+          module: { id: 'IHKA', name: 'Climate' },
+          state: faults.length ? 'faults' : 'ok',
+          faultCount: faults.length,
+          activeCount: 0,
+          variant: 'IHKA38_3',
+          faults: faults.map((f) => ({ moduleId: 'IHKA', code: f.code, title: f.title, status: f.status ?? 'stored', count: 1, environment: [] })),
+        },
+        { module: { id: 'EDC', name: 'Damper control' }, state: 'no-response', faultCount: 0, activeCount: 0 },
+      ],
+    },
+  },
+  ...extra,
+});
+
+async function newDevice(app: ReturnType<typeof setup>['app']) {
+  const res = await app.inject({ method: 'POST', url: '/api/apps/car/devices', headers: await userHeaders('admin@example.com'), payload: { name: 'Phone' } });
+  assert.equal(res.statusCode, 201);
+  return res.json().token as string;
+}
+
+const syncHeaders = async (token?: string) => ({
+  'cf-access-jwt-assertion': await sign(privateKey, { aud: API_AUD }),
+  ...(token ? { authorization: `Bearer ${token}` } : {}),
+});
+
+test('device token is shown once and stored only hashed', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  assert.match(token, /^lc_/);
+  const row = db.prepare('SELECT token_hash FROM car_devices').get() as { token_hash: string };
+  assert.notEqual(row.token_hash, token);
+  assert.equal(row.token_hash.length, 64);
+  const list = (await app.inject({ url: '/api/apps/car/devices', headers: await userHeaders('admin@example.com') })).json();
+  assert.equal(JSON.stringify(list).includes(token), false);
+});
+
+test('sync needs the Access service JWT and a valid device token', async () => {
+  const { app } = setup();
+  const token = await newDevice(app);
+  const payload = { records: [scan('s1', 1000, [])] };
+  assert.equal((await app.inject({ method: 'POST', url: '/api/car/sync', payload })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(), payload })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders('lc_wrongwrongwrongwrongwrong'), payload })).statusCode, 401);
+  const noAccess = await app.inject({ method: 'POST', url: '/api/car/sync', headers: { authorization: `Bearer ${token}` }, payload });
+  assert.equal(noAccess.statusCode, 401);
+  const ok = await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(ok.json(), { accepted: ['s1'], rejected: [] });
+});
+
+test('revoked device can no longer sync', async () => {
+  const { app } = setup();
+  const token = await newDevice(app);
+  const h = await userHeaders('admin@example.com');
+  const id = (await app.inject({ url: '/api/apps/car/devices', headers: h })).json().devices[0].id;
+  assert.equal((await app.inject({ method: 'POST', url: `/api/apps/car/devices/${id}/delete`, headers: h })).statusCode, 200);
+  const res = await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [scan('s1', 1, [])] } });
+  assert.equal(res.statusCode, 401);
+});
+
+test('sync validates records, upserts by id and accepts large bodies', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  const bad = { ...scan('x', 1, []), kind: 'flash' };
+  const big = scan('big', 2, Array.from({ length: 300 }, (_, i) => ({ code: `0x${i}`, title: `Fault ${i} `.repeat(10) })));
+  const res = await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [bad, big] } });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.json().rejected, [{ id: 'x', error: 'bad_kind' }]);
+  await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [{ ...big, summary: 'changed' }] } });
+  const rows = db.prepare('SELECT id, summary FROM car_records').all() as { id: string; summary: string }[];
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ id: 'big', summary: 'changed' }]);
+});
+
+test('Auto tile API is admin-only and summarises the last scan', async () => {
+  const { app } = setup();
+  const token = await newDevice(app);
+  await app.inject({
+    method: 'POST',
+    url: '/api/car/sync',
+    headers: await syncHeaders(token),
+    payload: {
+      records: [
+        scan('s1', 1000, [{ code: '0x10', title: 'Water valve' }]),
+        scan('s2', 2000, [{ code: '0x10', title: 'Water valve' }, { code: '0x20', title: 'Blower', status: 'active' }]),
+        { ...scan('demo', 3000, [{ code: '0x99', title: 'Demo' }]), app: { version: '0.10.0', demo: true } },
+      ],
+    },
+  });
+  assert.equal((await app.inject({ url: '/api/apps/car/summary', headers: await userHeaders('user@example.com') })).statusCode, 403);
+  const me = (await app.inject({ url: '/api/me', headers: await userHeaders('user@example.com') })).json();
+  assert.equal(me.apps.some((a: { id: string }) => a.id === 'car'), false);
+
+  const sum = (await app.inject({ url: '/api/apps/car/summary', headers: await userHeaders('admin@example.com') })).json();
+  assert.equal(sum.cars.length, 1);
+  const car = sum.cars[0];
+  assert.equal(car.carId, 'e38');
+  assert.equal(car.model, '740i');
+  assert.equal(car.lastScan.recordId, 's2');
+  assert.equal(car.lastScan.modulesAnswered, 1);
+  assert.equal(car.lastScan.activeCount, 1);
+  assert.deepEqual(car.openFaults.map((f: { code: string }) => f.code), ['0x10', '0x20']);
+
+  const faults = (await app.inject({ url: '/api/apps/car/cars/e38/faults', headers: await userHeaders('admin@example.com') })).json().faults;
+  assert.equal(faults.find((f: { code: string }) => f.code === '0x10').seenInScans, 2);
+});
+
+test('admins cannot grant the Auto app to other users', async () => {
+  const { app } = setup();
+  const res = await app.inject({ method: 'POST', url: '/api/admin/users/user@example.com/apps', headers: await userHeaders('admin@example.com'), payload: { apps: [{ app: 'car' }] } });
+  assert.equal(res.statusCode, 400);
+});
+
+// ---------------------------------------------------------------- MCP
+
+const mcpHeaders = async (email: string, aud = MCP_AUD) => ({ 'cf-access-jwt-assertion': await sign(privateKey, { aud, email }) });
+
+test('MCP: needs the MCP Access JWT of an admin', async () => {
+  const { app } = setup();
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+  assert.equal((await app.inject({ method: 'POST', url: '/mcp', payload: body })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com', PORTAL_AUD), payload: body })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('user@example.com'), payload: body })).statusCode, 403);
+  const ok = await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com'), payload: body });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(
+    ok.json().result.tools.map((t: { name: string }) => t.name),
+    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault'],
+  );
+});
+
+test('MCP: off without access_mcp_aud', async () => {
+  const db = openDb(':memory:');
+  ensureAdmins(db, ['admin@example.com']);
+  const app = buildApp({ db, verifier, ha, haEntities: [], version: 'test' });
+  const res = await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com'), payload: { jsonrpc: '2.0', id: 1, method: 'ping' } });
+  assert.equal(res.statusCode, 401); // not a public path: falls through to the normal portal auth
+});
+
+test('MCP: every tool is read-only and none can reach a car', () => {
+  const names = TOOLS.map((t) => t.name).join(' ');
+  assert.doesNotMatch(names, /clear|delete|write|code|run|reset|set|send|flash/i);
+  const { db } = setup();
+  const list = handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, db) as { result: { tools: { annotations: { readOnlyHint: boolean } }[] } };
+  assert.ok(list.result.tools.every((t) => t.annotations.readOnlyHint));
+});
+
+test('MCP: initialize, notifications and tool calls', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [scan('s1', 1000, [{ code: '0x10', title: 'Water valve' }])] } });
+
+  const init = handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, db) as {
+    result: { protocolVersion: string; capabilities: unknown };
+  };
+  assert.equal(init.result.protocolVersion, '2025-03-26');
+  assert.equal(handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, db), null);
+
+  const note = await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com'), payload: { jsonrpc: '2.0', method: 'notifications/initialized' } });
+  assert.equal(note.statusCode, 202);
+
+  const call = (name: string, args: Record<string, unknown>) =>
+    (handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
+  assert.equal((call('list_cars', {}).structuredContent['cars'] as unknown[]).length, 1);
+  assert.equal(call('get_last_scan', { car_id: 'e38' }).structuredContent['faultCount'], 1);
+  assert.equal(call('explain_fault', { car_id: 'e38', module_id: 'ihka', code: '0x10' }).structuredContent['title'], 'Water valve');
+  assert.equal(call('explain_fault', { car_id: 'e38', module_id: 'DME', code: '1' }).isError, true);
+  assert.equal((call('get_history', { car_id: 'e38' }).structuredContent['entries'] as unknown[]).length, 1);
+
+  const unknown = handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clear_faults', arguments: {} } }, db) as { error: { code: number } };
+  assert.equal(unknown.error.code, -32602);
+  assert.equal((await app.inject({ method: 'GET', url: '/mcp', headers: await mcpHeaders('admin@example.com') })).statusCode, 405);
+});

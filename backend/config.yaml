@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.8.0"
+version: "0.9.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control + budget proxy)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -43,6 +43,7 @@ options:
   kiosk_key: ""
   budget_url: ""
   budget_shared_key: ""
+  access_mcp_aud: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -78,3 +79,5 @@ schema:
   # budget_shared_key: must equal the budget app's portal_shared_key (sent upstream as X-Budget-Key).
   budget_url: str?
   budget_shared_key: password?
+  # Libeks Car MCP (read-only): AUD of the Cloudflare Access app on the MCP hostname (empty = MCP off).
+  access_mcp_aud: str?

@@ -74,6 +74,29 @@ const MIGRATIONS: string[] = [
      decided_by  TEXT
    );
    CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created_at);`,
+  // Libeks Car: phones that may upload (token stored hashed) + the history records they sent.
+  `CREATE TABLE IF NOT EXISTS car_devices (
+     id           INTEGER PRIMARY KEY,
+     name         TEXT NOT NULL,
+     token_hash   TEXT NOT NULL UNIQUE,
+     created_by   TEXT NOT NULL,
+     created_at   TEXT NOT NULL,
+     last_seen_at TEXT,
+     revoked_at   TEXT
+   );
+   CREATE TABLE IF NOT EXISTS car_records (
+     id          TEXT PRIMARY KEY,
+     car_id      TEXT NOT NULL,
+     kind        TEXT NOT NULL,
+     created_at  INTEGER NOT NULL,
+     title       TEXT NOT NULL,
+     summary     TEXT NOT NULL,
+     demo        INTEGER NOT NULL DEFAULT 0,
+     body        TEXT NOT NULL,
+     device_id   INTEGER,
+     received_at TEXT NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS car_records_car ON car_records(car_id, kind, created_at);`,
 ];
 
 export function openDb(path: string): DatabaseSync {
