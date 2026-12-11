@@ -3,8 +3,11 @@ import { Link, Outlet, useMatch } from 'react-router';
 import { useMe } from '../api/queries';
 import { t } from '../i18n/lv';
 import { ta } from '../i18n/lv-admin';
+import { setSheetIdleClose } from './BottomSheet';
 import { Icon } from './Icon';
 import { applyKioskDefault, otherTheme, setTheme, useTheme } from '../theme/theme';
+
+const KIOSK_SHEET_IDLE_MS = 30_000;
 
 export function Layout() {
   const me = useMe();
@@ -15,6 +18,8 @@ export function Layout() {
   // The wall display starts in HUD unless the device has its own choice (?theme=…)
   useEffect(() => {
     if (kiosk) applyKioskDefault();
+    // Popups on the wall close by themselves 30 s after the last touch (as on the old HA wall).
+    setSheetIdleClose(kiosk ? KIOSK_SHEET_IDLE_MS : 0);
   }, [kiosk]);
 
   return (

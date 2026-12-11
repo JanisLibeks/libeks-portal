@@ -6,6 +6,15 @@ import { Icon } from './Icon';
 const openSheets: string[] = [];
 
 /**
+ * Close sheets after this long without a touch/key (0 = never). The wall display (kiosk) turns
+ * it on, like the old HA wall dashboard's popup timeout, so a popup never stays open for hours.
+ */
+let idleCloseMs = 0;
+export function setSheetIdleClose(ms: number): void {
+  idleCloseMs = ms;
+}
+
+/**
  * Phone-first bottom sheet: slides up from the bottom (thumb zone), closes on backdrop tap,
  * Esc or the close button, moves focus into the sheet and restores it afterwards.
  */
@@ -63,6 +72,22 @@ export function BottomSheet({
       previouslyFocused?.focus?.();
     };
   }, [open, titleId]);
+
+  // Idle auto-close (kiosk): every touch, key or wheel anywhere restarts the countdown.
+  useEffect(() => {
+    if (!open || idleCloseMs <= 0) return;
+    let timer = setTimeout(() => onCloseRef.current(), idleCloseMs);
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onCloseRef.current(), idleCloseMs);
+    };
+    const events = ['pointerdown', 'keydown', 'wheel'] as const;
+    for (const e of events) window.addEventListener(e, restart, { capture: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const e of events) window.removeEventListener(e, restart, { capture: true });
+    };
+  }, [open]);
 
   if (!open) return null;
 

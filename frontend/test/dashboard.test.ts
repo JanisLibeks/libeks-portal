@@ -67,6 +67,31 @@ describe('dashboard sections (design A/C)', () => {
     expect(rows[1]!.children.map((c) => c.entityId)).toEqual(['cover.dl', 'cover.dr', 'cover.dm']);
     expect(rows[0]!.children).toEqual([]);
   });
+
+  it('a group lists all its blinds, also those of a sub-group (real setup with "sāni")', () => {
+    const g = (id: string, name: string, members: string[]) => e(id, name, { attributes: { entity_id: members } });
+    const all = ['cover.dl', 'cover.dm', 'cover.dr', 'cover.bs', 'cover.bd'];
+    for (const names of [
+      { sides: 'Ēdamzona sāni', dining: 'Ēdamzona visas', l: 'Ēdamzona kreisā', r: 'Ēdamzona labā', m: 'Ēdamzona vidus' },
+      { sides: 'Ēdamz. sāni', dining: 'Ēdamzona', l: 'Ēdamz. kreisā', r: 'Ēdamz. labā', m: 'Ēdamzona vidus' },
+    ]) {
+      const rows = coverTree([
+        g('cover.sides', names.sides, ['cover.dl', 'cover.dr']),
+        g('cover.dining', names.dining, ['cover.dl', 'cover.dr', 'cover.dm']),
+        g('cover.all', 'Visas', all),
+        e('cover.dl', names.l),
+        e('cover.dm', names.m),
+        e('cover.dr', names.r),
+        e('cover.bs', 'Uz ielu'),
+        e('cover.bd', 'Uz terasi'),
+      ]);
+      const row = (id: string) => rows.find((r) => r.e.entityId === id)!;
+      expect(rows.map((r) => r.e.entityId)).toEqual(['cover.all', 'cover.dining', 'cover.sides', 'cover.bs', 'cover.bd']);
+      expect(row('cover.dining').children.map((c) => c.entityId).sort()).toEqual(['cover.dl', 'cover.dm', 'cover.dr']);
+      expect(row('cover.sides').children.map((c) => c.entityId).sort()).toEqual(['cover.dl', 'cover.dr']);
+      expect(row('cover.all').children).toEqual([]);
+    }
+  });
 });
 
 describe('texts', () => {

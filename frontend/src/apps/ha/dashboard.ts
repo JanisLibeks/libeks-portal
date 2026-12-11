@@ -49,7 +49,16 @@ export function coverTree(covers: HaEntity[]): CoverRow[] {
   const top = covers
     .filter((c) => !parentOf.has(c.entityId))
     .sort((a, b) => (Number(isCoverGroup(b)) - Number(isCoverGroup(a))) || (b.attributes.entity_id?.length ?? 0) - (a.attributes.entity_id?.length ?? 0) || byName(a, b));
-  return top.map((e) => ({ e, children: covers.filter((c) => parentOf.get(c.entityId) === e.entityId).sort(byName) }));
+  // A group that owns at least one blind lists ALL its hidden member blinds, also those owned by a
+  // sub-group ("Ēdamzona visas" shows kreisā + labā from "Ēdamzona sāni" and vidus: 3, not 1).
+  // Groups that own none ("Visas 1. stāvs", "Abas lielās") stay plain group rows.
+  const owns = new Set(parentOf.values());
+  return top.map((e) => ({
+    e,
+    children: owns.has(e.entityId)
+      ? covers.filter((c) => !isCoverGroup(c) && parentOf.has(c.entityId) && (e.attributes.entity_id ?? []).includes(c.entityId)).sort(byName)
+      : [],
+  }));
 }
 
 /** Waste calendars with no pick-up within this many days are hidden (e.g. bio paused for winter). */

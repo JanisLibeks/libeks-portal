@@ -352,6 +352,7 @@ export function GateButton({
   onRun,
   onHint,
   wide = false,
+  round = false,
 }: {
   e: HaEntity;
   busy: boolean;
@@ -359,6 +360,8 @@ export function GateButton({
   onRun: (confirmed: boolean) => void;
   onHint: () => void;
   wide?: boolean;
+  /** HUD wall ("orb"): pill button with the icon in a circle */
+  round?: boolean;
 }) {
   const off = unavailable(e) || e.controls.length === 0;
   const hold = e.requiresConfirm && !e.requiresStepUp;
@@ -403,7 +406,7 @@ export function GateButton({
       }}
       className={
         hud
-          ? `tap relative flex min-h-[52px] touch-none items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''}`
+          ? `tap relative flex min-h-[52px] touch-none items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''} ${round ? 'rounded-full wall:pl-2' : ''}`
           : `tap relative flex touch-none flex-col items-center justify-center gap-2.5 overflow-hidden rounded-tile border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
               wide ? 'col-span-full' : ''
             }`
@@ -418,7 +421,9 @@ export function GateButton({
       )}
       {hud ? (
         <>
-          <span className="relative grid size-[22px] shrink-0 place-items-center text-warn">
+          <span
+            className={`relative grid shrink-0 place-items-center text-warn ${round ? 'size-12 rounded-full border border-warn/50 bg-warn/10 shadow-[0_0_12px_rgb(255_179_71/0.25)]' : 'size-[22px]'}`}
+          >
             {busy ? <Spinner className="size-5" /> : <Icon name={gateIcon(e)} className="size-[22px]" strokeWidth={1.6} />}
           </span>
           <span className="relative min-w-0 flex-1 text-[15px] wall:text-[17px]">

@@ -205,7 +205,7 @@ export function HaPage() {
             <p className="-mt-2 mb-4 text-sm text-muted">{stateLabel(sheetEntity)}</p>
             {kind === 'light' && <LightControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
             {kind === 'cover' && <CoverControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
-            {kind === 'climate' && <ClimateControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} />}
+            {kind === 'climate' && <ClimateControls e={sheetEntity} send={sendFromSheet} busy={sheetBusy} dial={isWall && theme === 'hud'} />}
           </>
         )}
       </BottomSheet>

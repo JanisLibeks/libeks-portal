@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HaAction, HaActionRequest, HaEntity } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import { t } from '../../i18n/lv';
-import { brightnessToPct, clampPct, clampTemp, stepTemp } from './controls';
+import { brightnessToPct, clampPct, clampTemp, stepTemp, TEMP_MAX, TEMP_MIN } from './controls';
 import { formatTemp } from './format';
 
 type Send = (req: Omit<HaActionRequest, 'entityId'>) => void;
@@ -138,7 +138,96 @@ export function CoverControls({ e, send, busy }: { e: HaEntity; send: Send; busy
 
 const TEMP_DEBOUNCE_MS = 600;
 
-export function ClimateControls({ e, send, busy }: { e: HaEntity; send: Send; busy: boolean }) {
+// ---- round thermostat (HUD wall) ---------------------------------------------------------
+
+const DIAL_START = 135; // degrees, 0 = 3 o'clock, clockwise; the gap is at the bottom
+const DIAL_SWEEP = 270;
+const dialAngle = (temp: number) => DIAL_START + ((Math.min(TEMP_MAX, Math.max(TEMP_MIN, temp)) - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * DIAL_SWEEP;
+const polar = (r: number, deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  return { x: 150 + r * Math.cos(a), y: 150 + r * Math.sin(a) };
+};
+function arcPath(r: number, from: number, to: number): string {
+  const a = polar(r, from);
+  const b = polar(r, to);
+  return `M ${a.x} ${a.y} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
+}
+
+/**
+ * Round thermostat: the arc runs from TEMP_MIN to TEMP_MAX, filled up to the target (red while
+ * heating), a dot marks the current temperature; − / + are round buttons in the dial's gap.
+ */
+function ThermostatDial({
+  target,
+  current,
+  heating,
+  canSet,
+  busy,
+  onStep,
+}: {
+  target: number;
+  current: number | undefined;
+  heating: boolean;
+  canSet: boolean;
+  busy: boolean;
+  onStep: (dir: 1 | -1) => void;
+}) {
+  const end = DIAL_START + DIAL_SWEEP;
+  const tgt = dialAngle(target);
+  const knob = polar(118, tgt);
+  const cur = current === undefined ? undefined : polar(118, dialAngle(current));
+  const fill = heating ? '#ff5a3c' : '#39d0ff';
+  const ticks = Array.from({ length: TEMP_MAX - TEMP_MIN + 1 }, (_, i) => TEMP_MIN + i);
+  const btn =
+    'tap grid size-16 shrink-0 place-items-center rounded-full border border-accent/40 bg-surface-2 text-text shadow-[0_0_14px_rgb(57_208_255/0.18)] active:border-accent disabled:opacity-40';
+  return (
+    <div className="flex items-center justify-center gap-3 pb-1">
+      <button type="button" aria-label={t.ha.cooler} disabled={busy || !canSet} onClick={() => onStep(-1)} className={btn}>
+        <Icon name="minus" className="size-6" />
+      </button>
+    <div className="relative size-[260px] shrink-0">
+      {heating && <div className="absolute inset-[24%] rounded-full shadow-[0_0_44px_12px_rgb(255_64_40/0.45)]" aria-hidden />}
+      <svg viewBox="0 0 300 300" className="absolute inset-0 size-full" aria-hidden>
+        {ticks.map((v) => {
+          const major = v % 5 === 0;
+          const a = polar(major ? 136 : 139, dialAngle(v));
+          const b = polar(145, dialAngle(v));
+          return <line key={v} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={major ? 'rgb(57 208 255 / 0.55)' : 'rgb(57 208 255 / 0.2)'} strokeWidth={major ? 2 : 1} />;
+        })}
+        <path d={arcPath(118, DIAL_START, end)} fill="none" stroke="rgb(57 208 255 / 0.12)" strokeWidth="14" strokeLinecap="round" />
+        <path
+          d={arcPath(118, DIAL_START, Math.max(DIAL_START + 0.5, tgt))}
+          fill="none"
+          stroke={fill}
+          strokeWidth="14"
+          strokeLinecap="round"
+          style={{ filter: `drop-shadow(0 0 6px ${heating ? 'rgb(255 90 60 / 0.8)' : 'rgb(57 208 255 / 0.7)'})` }}
+        />
+        {cur && <circle cx={cur.x} cy={cur.y} r="4" fill="#eafaff" />}
+        <circle cx={knob.x} cy={knob.y} r="13" fill="#04070c" stroke={fill} strokeWidth="4" />
+        <circle cx="150" cy="150" r="92" fill="rgb(6 14 22 / 0.9)" stroke={heating ? 'rgb(255 90 60 / 0.7)' : 'rgb(57 208 255 / 0.25)'} strokeWidth={heating ? 2 : 1} />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="hud-label text-muted">{t.ha.target}</span>
+        <span className="text-[60px] leading-none font-extralight text-[#eafaff] tabular-nums">{formatTemp(target)?.replace(' °C', '°')}</span>
+        {current !== undefined && (
+          <span className="mt-1.5 text-sm text-[#9fc4d6] tabular-nums">
+            {t.ha.current} {formatTemp(current)}
+          </span>
+        )}
+        <span className={`mt-1 font-mono text-[11px] tracking-[0.14em] uppercase ${heating ? 'text-[#ff8a70]' : 'text-muted'}`}>
+          {heating ? t.ha.states.heating : t.ha.states.idle}
+        </span>
+      </div>
+    </div>
+      <button type="button" aria-label={t.ha.warmer} disabled={busy || !canSet} onClick={() => onStep(1)} className={btn}>
+        <Icon name="plus" className="size-6" />
+      </button>
+    </div>
+  );
+}
+
+export function ClimateControls({ e, send, busy, dial = false }: { e: HaEntity; send: Send; busy: boolean; dial?: boolean }) {
   const remote = typeof e.attributes.temperature === 'number' ? clampTemp(e.attributes.temperature) : 21;
   const [target, setTarget] = useState(remote);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -163,6 +252,20 @@ export function ClimateControls({ e, send, busy }: { e: HaEntity; send: Send; bu
 
   const current = formatTemp(e.attributes.current_temperature);
   const canSet = e.controls.includes('set_temperature');
+
+  if (dial) {
+    const now = e.attributes.current_temperature;
+    return (
+      <ThermostatDial
+        target={target}
+        current={typeof now === 'number' ? now : undefined}
+        heating={e.attributes.hvac_action === 'heating'}
+        canSet={canSet}
+        busy={busy}
+        onStep={change}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -94,6 +94,26 @@
   --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 
+/*
+ * HUD on the wall display ("orb"): the round dial is the centrepiece, so everything around it is
+ * rounded too: pill cards, round buttons, no cut corners. WallHud sets the `orb` class on <html>
+ * while it is shown, so the sheets (popups) follow as well; phones keep the angular HUD.
+ */
+:root[data-theme='hud'].orb {
+  --radius-card: 24px;
+  --radius-panel: 28px;
+  --radius-tile: 26px;
+  --radius-btn: 9999px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+  --radius-3xl: 30px;
+}
+:root[data-theme='hud'].orb .hud-cut,
+:root[data-theme='hud'].orb .hud-cut-2 {
+  clip-path: none;
+}
+
 /* `hud:` = only in the HUD theme (e.g. `hud:font-mono`, `hud:hud-cut`) */
 @custom-variant hud (&:where([data-theme='hud'], [data-theme='hud'] *));
 
