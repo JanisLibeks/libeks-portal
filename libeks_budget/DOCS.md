@@ -67,6 +67,23 @@ sends you back to `https://libeks.eu/budget/callback`; the connection is saved a
 transactions are loaded in the background (progress on the Banka page). Access lasts up to 180 days;
 the overview warns 7 days before it ends — then connect again.
 
+## 5. Google Sheet with the money coach (optional)
+
+Two-way sync of goals, wishes and plan proposals with the "rekini" Google Sheet (off while
+`sheet_id` or `google_key_file` is empty). One-time setup:
+
+1. Google Cloud console: enable the **Google Sheets API**, create a **service account**, add a **JSON key** and download it.
+2. Share the sheet with the service account's e-mail as **Editor**.
+3. Put the JSON file into this app's config folder (`addon_configs/<repo-hash>_libeks_budget/`) or `/share/libeks-budget/`.
+4. Options: `sheet_id` = the part of the sheet address between `/d/` and `/edit`; `google_key_file` = the file
+   name (or an absolute `/share/…` path). Restart the app.
+5. **Vairāk → Google tabula → Sinhronizēt tabulu** shows what would change (nothing is changed yet). When the list looks
+   right, switch on **Atļaut rakstīt tabulā**. Rows are never deleted; before the first write a copy of the sheet is
+   saved to this app's config folder (`addon_configs/<repo-hash>_libeks_budget/sheet-snapshot-….json`, File editor).
+
+On the first sync, a goal or wish that exists on both sides takes the sheet's values (except Saved €). After that,
+whichever side changed wins; if both changed, Mērķi uses the newer Changed date (a tie keeps the app's values).
+
 ## Sensors
 
 Updated after every sync and change, and every hour: `sensor.budget_status` (state `blue` / `green` /

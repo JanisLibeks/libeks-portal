@@ -2,7 +2,7 @@
 # The image is prebuilt by GitHub Actions in the libeks-budget repo; HA pulls image:version.
 # `version` MUST equal "version" in server/package.json of libeks-budget (bump both together).
 name: Libeks Budget
-version: "0.3.8"
+version: "0.4.0"
 slug: libeks_budget
 description: Private budget app behind the libeks.eu portal (Enable Banking)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -33,6 +33,8 @@ options:
   portal_shared_key: ""
   publish_sensors: false
   sync_times: "06:30,11:30,16:30,21:30"
+  sheet_id: ""
+  google_key_file: ""
 schema:
   # Enable Banking application id (production application)
   eb_app_id: str?
@@ -47,3 +49,8 @@ schema:
   publish_sensors: bool?
   # Background bank syncs, Europe/Riga, HH:MM separated by commas
   sync_times: str?
+  # Google Sheet sync with the money coach (since 0.4.0): off while either is empty.
+  # The sheet id is the part between /d/ and /edit in the sheet's address.
+  sheet_id: str?
+  # Service account JSON key: absolute path (/share/…) or a file name inside this app's config folder
+  google_key_file: str?
