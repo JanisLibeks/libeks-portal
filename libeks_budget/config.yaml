@@ -2,7 +2,7 @@
 # The image is prebuilt by GitHub Actions in the libeks-budget repo; HA pulls image:version.
 # `version` MUST equal "version" in server/package.json of libeks-budget (bump both together).
 name: Libeks Budget
-version: "0.4.0"
+version: "0.4.1"
 slug: libeks_budget
 description: Private budget app behind the libeks.eu portal (Enable Banking)
 url: https://github.com/JanisLibeks/libeks-portal
