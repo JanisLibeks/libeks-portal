@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiGet, apiPost } from '../../api/client';
+import { ApiError, apiGet, apiPost } from '../../api/client';
+import { fingerprintFor } from '../../auth/fingerprint';
 import type { ApprovalStatus } from '../../api/types';
 
 export interface AppGrant {
@@ -58,6 +59,20 @@ export interface NewGuest {
   needsApprovalSecure: boolean;
 }
 
+/**
+ * Creates a guest. A grant with a gate / garage / door needs the admin's fingerprint: the server answers
+ * 409 stepup_required, then the phone signs a challenge bound to the guest's email and we send again.
+ */
+export async function createGuest(g: NewGuest, sign: typeof fingerprintFor = fingerprintFor): Promise<{ guest: Guest }> {
+  try {
+    return await apiPost<{ guest: Guest }>('/api/admin/guests', g);
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409 && err.code === 'stepup_required')) throw err;
+  }
+  const stepUp = await sign({ entityId: `guest:${g.email.trim().toLowerCase()}`, action: 'create_guest' });
+  return apiPost<{ guest: Guest }>('/api/admin/guests', { ...g, stepUp });
+}
+
 const K = {
   users: ['admin', 'users'] as const,
   guests: ['admin', 'guests'] as const,
@@ -101,7 +116,7 @@ export function useAdminMutations() {
       onSuccess: usersSet,
     }),
     addGuest: useMutation({
-      mutationFn: (g: NewGuest) => apiPost<{ guest: Guest }>('/api/admin/guests', g),
+      mutationFn: (g: NewGuest) => createGuest(g),
       onSuccess: () => void qc.invalidateQueries({ queryKey: K.guests }),
     }),
     revokeGuest: useMutation({

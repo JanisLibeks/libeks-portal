@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGuest } from '../src/pages/admin/api';
 import { formatLv, fromLocalInput, presetUntil, secondsLeft, shareText, toLocalInput } from '../src/pages/admin/guestForm';
 import { approvalActionText } from '../src/pages/admin/actionText';
 import { approvalMessage } from '../src/apps/ha/approvals';
@@ -73,5 +74,42 @@ describe('approvals', () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe('createGuest: fingerprint for guests with gates', () => {
+  const guest = { email: ' Guest@Example.com ', name: 'Pēteris', entities: ['cover.vartI'], validUntil: '2026-12-02T10:00:00Z', needsApprovalSecure: true };
+  const bodies: Record<string, unknown>[] = [];
+  const replyWith = (answers: Response[]) => {
+    bodies.length = 0;
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return answers.shift()!;
+    });
+  };
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('no fingerprint needed: one request', async () => {
+    replyWith([json(201, { guest: { id: 1 } })]);
+    const sign = vi.fn();
+    expect(await createGuest(guest, sign)).toEqual({ guest: { id: 1 } });
+    expect(sign).not.toHaveBeenCalled();
+    expect(bodies).toHaveLength(1);
+  });
+
+  it('stepup_required: signs for the guest email and sends again with stepUp', async () => {
+    replyWith([json(409, { error: 'stepup_required' }), json(201, { guest: { id: 2 } })]);
+    const sign = vi.fn(async () => ({ id: 'cred', response: 'signed' }));
+    expect(await createGuest(guest, sign)).toEqual({ guest: { id: 2 } });
+    expect(sign).toHaveBeenCalledWith({ entityId: 'guest:guest@example.com', action: 'create_guest' });
+    expect(bodies[1]!['stepUp']).toEqual({ id: 'cred', response: 'signed' });
+  });
+
+  it('other errors (e.g. no registered phone) are not retried', async () => {
+    replyWith([json(409, { error: 'stepup_enrollment_required' })]);
+    const sign = vi.fn();
+    await expect(createGuest(guest, sign)).rejects.toMatchObject({ code: 'stepup_enrollment_required' });
+    expect(sign).not.toHaveBeenCalled();
   });
 });

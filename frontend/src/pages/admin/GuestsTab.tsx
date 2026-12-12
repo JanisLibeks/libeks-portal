@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
+import { isFingerprintCancel } from '../../auth/fingerprint';
 import { useHaEntities } from '../../api/queries';
 import { groupEntities } from '../../apps/ha/format';
 import { Icon } from '../../components/Icon';
@@ -21,7 +22,14 @@ export function GuestsTab({ onError }: { onError: (m: string) => void }) {
   const [created, setCreated] = useState<Guest | null>(null);
   const hud = useTheme() === 'hud';
 
-  const fail = (err: unknown) => onError(err instanceof ApiError ? (ta.admin.errors[err.code] ?? ta.admin.failed) : ta.admin.failed);
+  const fail = (err: unknown) =>
+    onError(
+      err instanceof ApiError
+        ? (ta.admin.errors[err.code] ?? ta.admin.failed)
+        : isFingerprintCancel(err)
+          ? t.ha.actionErrors.stepUpCancelled
+          : ta.admin.failed,
+    );
 
   if (created) return <ShareCard guest={created} onDone={() => setCreated(null)} />;
   if (creating)

@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { ADMIN_ONLY_APPS, APPS } from '../apps/registry.js';
-import type { EntityPolicy } from '../apps/ha/policy.js';
+import { isSecure, type EntityPolicy } from '../apps/ha/policy.js';
+import type { HaApi } from '../ha/client.js';
+import type { StepUpGate } from '../auth/webauthn.js';
 import { ALLOW_ALL, type ApprovalGuard, type GuestService } from '../guests/service.js';
 import { createGuest, getApproval, getGuest, listApprovals, listGuests, revokeGuest, type ApprovalStatus } from '../guests/store.js';
 import { cleanEmail, parseGuestInput, type GuestInputBody } from '../guests/validate.js';
@@ -13,7 +15,14 @@ export interface AdminRouteDeps {
   policy: () => Promise<EntityPolicy>;
   approvalGuard?: ApprovalGuard;
   now: () => Date;
+  /** fingerprint step-up; with it, a guest grant that includes a secure device needs the admin's fingerprint */
+  stepUp?: StepUpGate;
+  /** current HA states (to tell gate/garage/door covers apart); required together with stepUp */
+  ha?: Pick<HaApi, 'getStates'>;
 }
+
+/** Step-up binding for creating a guest: bound to the guest's email (60 s, single use). */
+export const guestStepUpBinding = (email: string) => ({ entityId: `guest:${email}`, action: 'create_guest' });
 
 const STATUSES: ApprovalStatus[] = ['pending', 'approved', 'denied', 'expired', 'failed'];
 const KNOWN_APPS = new Set(APPS.filter((a) => !ADMIN_ONLY_APPS.has(a.id)).map((a) => a.id));
@@ -70,13 +79,24 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
     // ---------------- guests
     scope.get('/api/admin/guests', async () => ({ guests: listGuests(deps.db, deps.now()) }));
 
-    scope.post<{ Body: GuestInputBody }>('/api/admin/guests', async (req, reply) => {
+    scope.post<{ Body: GuestInputBody & { stepUp?: unknown } }>('/api/admin/guests', async (req, reply) => {
       const now = deps.now();
       const policy = await deps.policy();
       const parsed = parseGuestInput(req.body ?? {}, now, policy.allowed);
       if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
       const g = parsed.value;
       if (userExists(deps.db, g.email)) return reply.code(409).send({ error: 'already_user' });
+      // A guest with a gate/garage/door (or any secure device) needs the admin's fingerprint: otherwise a stolen
+      // admin login could invite itself as a guest and open the gates without one.
+      if (deps.stepUp && deps.ha) {
+        const granted = new Set(g.entities);
+        const states = (await deps.ha.getStates()).filter((s) => granted.has(s.entity_id));
+        const secure = g.entities.some((id) => policy.secure.has(id)) || states.some((s) => isSecure(s, policy));
+        if (secure) {
+          const gate = await deps.stepUp.check(req.user!.email, guestStepUpBinding(g.email), req.body?.stepUp);
+          if (!gate.ok) return reply.code(gate.status).send({ error: gate.code });
+        }
+      }
       const guest = createGuest(deps.db, { ...g, createdBy: req.user!.email }, now);
       await deps.guests.sweep(); // add to the Cloudflare Access group right away
       deps.guests.notify(`Pievienots viesis ${guest.name} (${guest.email}) līdz ${fmtLv(guest.validUntil)}.`);

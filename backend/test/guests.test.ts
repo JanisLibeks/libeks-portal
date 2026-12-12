@@ -1,4 +1,5 @@
 import { test, beforeEach } from 'node:test';
+import { addCredential } from '../src/auth/webauthn-store.js';
 import assert from 'node:assert/strict';
 import type { CryptoKey } from 'jose';
 import { buildApp } from '../src/app.js';
@@ -31,6 +32,16 @@ let verifier: AccessVerifier;
 beforeEach(async () => {
   ({ privateKey, verifier } = await makeKeys());
 });
+
+let challengeSeq = 0;
+/** Fake WebAuthn: a response is valid when it echoes the challenge. Registration is never used here. */
+const adminOnlyCrypto = {
+  authenticationOptions: async () => ({ challenge: `c-${++challengeSeq}` }),
+  verifyAuthentication: async (i: { response: unknown; expectedChallenge: string; credential: { counter: number } }) => ({
+    verified: (i.response as { challenge?: string }).challenge === i.expectedChallenge,
+    newCounter: i.credential.counter + 1,
+  }),
+} as never;
 
 function setup(opts: { guard?: ApprovalGuard; killSwitchOff?: boolean; webauthn?: boolean } = {}) {
   let now = T0;
@@ -70,8 +81,8 @@ function setup(opts: { guard?: ApprovalGuard; killSwitchOff?: boolean; webauthn?
     notifier,
     accessSync,
     approvalGuard: opts.guard,
-    // guests must never reach the WebAuthn crypto; an empty fake proves it
-    webauthn: opts.webauthn ? { rpId: 'libeks.eu', origin: 'https://libeks.eu', crypto: {} as never } : undefined,
+    // only the admin's fingerprint (guest invitations) reaches this fake; guests never do
+    webauthn: opts.webauthn ? { rpId: 'libeks.eu', origin: 'https://libeks.eu', crypto: adminOnlyCrypto } : undefined,
     now: () => now,
     version: 't',
   });
@@ -90,6 +101,16 @@ async function req(app: ReturnType<typeof setup>['app'], email: string, method: 
     payload: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.statusCode, body: res.body ? res.json() : undefined };
+}
+
+/** The admin's phone answers the step-up for inviting `email` (registers a fake credential first). */
+async function adminFingerprint(s: { app: ReturnType<typeof setup>['app']; db: ReturnType<typeof setup>['db'] }, email = GUEST) {
+  if (!(s.db.prepare('SELECT 1 FROM webauthn_credentials WHERE email = ?').get(ADMIN))) {
+    addCredential(s.db, { id: 'admin-phone', email: ADMIN, publicKey: new Uint8Array([1]), counter: 0, transports: ['internal'], deviceName: 'Pixel' });
+  }
+  const opt = await req(s.app, ADMIN, 'POST', '/api/webauthn/stepup/options', { entityId: `guest:${email}`, action: 'create_guest' });
+  assert.equal(opt.status, 200);
+  return { id: 'admin-phone', challenge: opt.body.options.challenge as string };
 }
 
 async function invite(app: ReturnType<typeof setup>['app'], extra: Record<string, unknown> = {}) {
@@ -376,8 +397,9 @@ test('notifyPayload: companion-app link in data, persistent notification gets th
 // ---------------- guests + fingerprint step-up together (merge regression)
 
 test('with fingerprint step-up enabled, guests get approval requests, never step-up errors', async () => {
-  const { app } = setup({ webauthn: true });
-  assert.equal((await invite(app)).status, 201);
+  const s = setup({ webauthn: true });
+  const { app } = s;
+  assert.equal((await invite(app, { stepUp: await adminFingerprint(s) })).status, 201);
   const ents = await req(app, GUEST, 'GET', '/api/apps/ha/entities');
   const gate = (ents.body.entities as { entityId: string; requiresStepUp: boolean; requiresConfirm: boolean }[]).find(
     (e) => e.entityId === 'switch.pagalma_varti',
@@ -390,14 +412,42 @@ test('with fingerprint step-up enabled, guests get approval requests, never step
 });
 
 test('with step-up enabled, a guest without approval requirement confirms secure actions instead', async () => {
-  const { app, calls } = setup({ webauthn: true });
-  assert.equal((await invite(app, { needsApprovalSecure: false })).status, 201);
+  const s = setup({ webauthn: true });
+  const { app, calls } = s;
+  assert.equal((await invite(app, { needsApprovalSecure: false, stepUp: await adminFingerprint(s) })).status, 201);
   const no = await req(app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.pagalma_varti', action: 'toggle' });
   assert.equal(no.status, 409);
   assert.equal(no.body.error, 'confirmation_required');
   const yes = await req(app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.pagalma_varti', action: 'toggle', confirm: true });
   assert.equal(yes.status, 200);
   assert.equal(calls.filter((c) => c.data['entity_id'] === 'switch.pagalma_varti').length, 1);
+});
+
+test('with step-up enabled, inviting a guest with a secure device needs the admin fingerprint', async () => {
+  const s = setup({ webauthn: true });
+  const { app, db } = s;
+  // no phone registered yet
+  assert.deepEqual((await invite(app)).body, { error: 'stepup_enrollment_required' });
+  // phone registered, but no fingerprint sent / a forged one
+  await adminFingerprint(s);
+  assert.equal((await invite(app)).body.error, 'stepup_required');
+  assert.equal((await invite(app, { stepUp: { id: 'admin-phone', challenge: 'forged' } })).body.error, 'stepup_failed');
+  // a fingerprint for another guest's email does not count
+  const other = await adminFingerprint(s, 'someone@example.com');
+  assert.equal((await invite(app, { stepUp: other })).status, 403);
+  // garage cover (device_class garage) counts as secure too, also with approval required
+  const garage = await invite(app, { entities: ['cover.garaza'], needsApprovalSecure: true });
+  assert.equal(garage.body.error, 'stepup_required');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM guests').get()!['n'], 0);
+  // the right fingerprint: created; it is single use
+  const fp = await adminFingerprint(s);
+  assert.equal((await invite(app, { stepUp: fp })).status, 201);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM guests').get()!['n'], 1);
+});
+
+test('with step-up enabled, a guest with only ordinary devices needs no fingerprint', async () => {
+  const { app } = setup({ webauthn: true });
+  assert.equal((await invite(app, { entities: ['switch.light_a', 'switch.light_b'] })).status, 201);
 });
 
 test('with step-up enabled, the admin still needs a fingerprint for secure actions', async () => {

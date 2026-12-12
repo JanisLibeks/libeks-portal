@@ -400,7 +400,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   if (deps.kiosk) registerKioskRoutes(app, deps.kiosk);
-  else registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now });
+  else registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now, stepUp: webauthn, ha: deps.ha });
 
   // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {

@@ -32,6 +32,9 @@ export const ta = {
       already_exists: 'Lietotājs jau eksistē',
       cannot_delete_admin: 'Administratoru dzēst nevar',
       invalid_apps: 'Nederīgas lietotnes',
+      stepup_enrollment_required: 'Viesim ar vārtiem vajag tavu pirksta nospiedumu — vispirms reģistrē šo tālruni (Konts)',
+      stepup_required: 'Viesim ar vārtiem vajag tavu pirksta nospiedumu',
+      stepup_failed: 'Pirksta nospiedums netika apstiprināts',
     } as Record<string, string>,
 
     users: {

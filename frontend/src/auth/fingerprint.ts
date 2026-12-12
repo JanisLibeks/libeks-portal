@@ -14,9 +14,11 @@ export function isFingerprintCancel(err: unknown): boolean {
  * Asks the phone for a fingerprint for exactly this action and returns the signed response.
  * The server binds the challenge to entity + action + value, valid for 60 s and single use.
  */
-export async function fingerprintFor(req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'>): Promise<unknown> {
+export async function fingerprintFor(
+  req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'> | { entityId: string; action: 'create_guest' },
+): Promise<unknown> {
   const body: Record<string, unknown> = { entityId: req.entityId, action: req.action };
-  if (req.value !== undefined) body.value = req.value;
+  if ('value' in req && req.value !== undefined) body.value = req.value;
   const { options } = await apiPost<{ options: PublicKeyCredentialRequestOptionsJSON }>('/api/webauthn/stepup/options', body);
   return startAuthentication({ optionsJSON: options });
 }
