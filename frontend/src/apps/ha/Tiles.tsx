@@ -386,6 +386,11 @@ export function GateButton({
     if (holding && !fired.current) onHint();
     setHolding(false);
   };
+  /** finger moved away / the page started scrolling (touch-pan-y): drop the hold quietly, no hint */
+  const abort = () => {
+    clearTimeout(timer.current);
+    setHolding(false);
+  };
   const hud = useTheme() === 'hud';
   const sub = e.domain === 'cover' ? stateLabel(e) : hold ? t.ha.gateHold : e.requiresStepUp ? t.ha.withFingerprint : t.ha.gateHint;
 
@@ -397,8 +402,8 @@ export function GateButton({
       aria-label={`${e.name}: ${sub}`}
       onPointerDown={start}
       onPointerUp={end}
-      onPointerLeave={end}
-      onPointerCancel={end}
+      onPointerLeave={abort}
+      onPointerCancel={abort}
       onContextMenu={(ev) => hold && ev.preventDefault()}
       onClick={(ev) => {
         // hold buttons act on the hold; a keyboard "click" (detail 0) goes through the dialog
@@ -406,8 +411,8 @@ export function GateButton({
       }}
       className={
         hud
-          ? `tap relative flex min-h-[52px] touch-none items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''} ${round ? 'rounded-full wall:pl-2' : ''}`
-          : `tap relative flex touch-none flex-col items-center justify-center gap-2.5 overflow-hidden rounded-tile border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
+          ? `tap relative flex min-h-[52px] touch-pan-y [-webkit-touch-callout:none] items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''} ${round ? 'rounded-full wall:pl-2' : ''}`
+          : `tap relative flex touch-pan-y [-webkit-touch-callout:none] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-tile border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
               wide ? 'col-span-full' : ''
             }`
       }

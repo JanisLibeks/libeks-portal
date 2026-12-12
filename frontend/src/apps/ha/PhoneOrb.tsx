@@ -61,7 +61,7 @@ function Band({ e, p, side, top, extra }: { e?: HaEntity; p: Parts; side: 'left'
       aria-pressed={extra ? undefined : on}
       aria-busy={busy}
       {...hold.handlers}
-      className={`absolute flex touch-none flex-col justify-center gap-px select-none disabled:opacity-50 ${left ? 'left-0 items-start pl-3.5 text-left' : 'right-0 items-end pr-3.5 text-right'} ${
+      className={`absolute flex touch-pan-y [-webkit-touch-callout:none] flex-col justify-center gap-px select-none disabled:opacity-50 ${left ? 'left-0 items-start pl-3.5 text-left' : 'right-0 items-end pr-3.5 text-right'} ${
         lit ? 'text-text' : 'text-[#9fb5c3]'
       }`}
       style={{

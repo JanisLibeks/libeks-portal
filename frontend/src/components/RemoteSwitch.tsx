@@ -27,7 +27,7 @@ export function RemoteSwitch({ remote, onMessage, className = '' }: { remote: Re
         type="button"
         {...hold.handlers}
         aria-label={`${t.remote.label}: ${t.remote.on}. ${t.remote.holdToTurnOff}`}
-        className={`tap relative flex min-h-14 w-full touch-none items-center gap-3 overflow-hidden rounded-full border border-ok/55 bg-ok/8 py-2 pr-2.5 pl-4 text-left shadow-[0_0_18px_rgb(70_240_176/0.18)] select-none ${className}`}
+        className={`tap relative flex min-h-14 w-full touch-pan-y [-webkit-touch-callout:none] items-center gap-3 overflow-hidden rounded-full border border-ok/55 bg-ok/8 py-2 pr-2.5 pl-4 text-left shadow-[0_0_18px_rgb(70_240_176/0.18)] select-none ${className}`}
       >
         <span
           aria-hidden
