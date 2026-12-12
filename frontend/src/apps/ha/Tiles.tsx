@@ -135,7 +135,7 @@ export function BatteryChip({ e }: { e: HaEntity }) {
   const pct = Number(e.state);
   const ok = Number.isFinite(pct);
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] hud:rounded-none wall:h-auto wall:border-0 wall:bg-transparent wall:px-0 wall:text-sm">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] wall:h-auto wall:border-0 wall:bg-transparent wall:px-0 wall:text-sm">
       <span className={`size-2 rounded-full ${ok ? TONE[batteryTone(pct)] : 'bg-muted'}`} aria-hidden />
       {batteryName(e.name)} · {ok ? `${pct} %` : stateLabel(e)}
     </span>
@@ -147,7 +147,7 @@ export function WasteChip({ e, now }: { e: HaEntity; now: Date }) {
   const n = daysUntil(when, now);
   if (n === undefined || n > 1) return null;
   return (
-    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] hud:rounded-none">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px]">
       <span className="size-2 rounded-full" style={{ background: wasteColor(e.name) }} aria-hidden />
       {n <= 0 ? 'Šodien' : 'Rīt'}: {wasteShort(e.name).toLocaleLowerCase('lv')}
     </span>
@@ -411,7 +411,7 @@ export function GateButton({
       }}
       className={
         hud
-          ? `tap relative flex min-h-[52px] touch-pan-y [-webkit-touch-callout:none] items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''} ${round ? 'rounded-full wall:pl-2' : ''}`
+          ? `tap relative flex min-h-[52px] touch-pan-y [-webkit-touch-callout:none] items-center gap-3 overflow-hidden border border-warn/50 bg-warn/6 px-3.5 text-left select-none disabled:opacity-50 wall:min-h-16 wall:px-4 ${wide ? 'col-span-full' : ''} ${round ? 'rounded-full wall:pl-2' : 'rounded-tile'}`
           : `tap relative flex touch-pan-y [-webkit-touch-callout:none] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-tile border border-line bg-surface px-2 py-4 select-none disabled:opacity-50 wall:h-24 wall:flex-col wall:gap-2 wall:bg-surface-2 wall:py-0 ${
               wide ? 'col-span-full' : ''
             }`

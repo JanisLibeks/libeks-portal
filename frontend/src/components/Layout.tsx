@@ -30,12 +30,12 @@ export function Layout() {
   const path = useLocation().pathname;
   const section = SECTION.find(([re]) => re.test(path))?.[1];
   const wideHud = home || WIDE_HUD.test(path);
-  // Rounded JARVIS look on every HUD page except the phone Māja page (it keeps its own HUD)
+  // Rounded JARVIS look on every HUD page (the wall orb adds its own `orb` class on top)
   useEffect(() => {
-    const on = theme === 'hud' && !wide;
+    const on = theme === 'hud';
     document.documentElement.classList.toggle('jarvis', on);
     return () => document.documentElement.classList.remove('jarvis');
-  }, [theme, wide]);
+  }, [theme]);
   const kiosk = me.data?.isKiosk === true;
   // The wall display starts in HUD unless the device has its own choice (?theme=…)
   useEffect(() => {
