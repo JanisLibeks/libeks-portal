@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import { Icon } from '../../components/Icon';
 import { ErrorState, Skeleton } from '../../components/States';
 import { t } from '../../i18n/lv';
+import { useTheme } from '../../theme/theme';
+import { CarHud } from './CarHud';
 import { useCarDeviceMutations, useCarDevices, useCarHistory, useCarSummary, type CarSummary } from './api';
 import { carName, faultTone, km, mileageTone, OPEN_ON_PHONE_URL, when, type Tone } from './view';
 
@@ -21,6 +23,10 @@ const DOT: Record<Tone, string> = {
 
 /** Auto tile: synced Libeks Car diagnostics (admins only, read-only). */
 export function CarPage() {
+  return useTheme() === 'hud' ? <CarHud /> : <CarClassic />;
+}
+
+function CarClassic() {
   const summary = useCarSummary();
   const c = t.car;
 
@@ -161,7 +167,7 @@ function History({ carId }: { carId: string }) {
   );
 }
 
-function DevicesSection() {
+export function DevicesSection() {
   const d = t.car.devices;
   const devices = useCarDevices();
   const { add, remove } = useCarDeviceMutations();
@@ -202,7 +208,7 @@ function DevicesSection() {
           </div>
         </div>
       ) : (
-        <form onSubmit={(e) => void submit(e)} className="flex gap-2">
+        <form onSubmit={(e) => void submit(e)} className="flex flex-wrap gap-2">
           <label className="sr-only" htmlFor="car-device-name">
             {d.nameLabel}
           </label>
@@ -212,7 +218,7 @@ function DevicesSection() {
             onChange={(e) => setName(e.target.value)}
             maxLength={60}
             placeholder={d.namePlaceholder}
-            className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-sm"
+            className="h-11 min-w-40 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-sm"
           />
           <button type="submit" disabled={!name.trim() || add.isPending} className="tap h-11 rounded-xl bg-accent px-4 text-sm font-medium text-bg disabled:opacity-50">
             {d.add}

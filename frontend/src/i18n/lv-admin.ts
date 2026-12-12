@@ -66,6 +66,8 @@ export const ta = {
       copied: 'Nokopēts',
       done: 'Gatavs',
       none: 'Nav viesu',
+      leftLabel: 'atlicis',
+      ended: 'Beigušies',
     },
 
     approvals: {
@@ -81,6 +83,8 @@ export const ta = {
         failed: 'Neizdevās',
       } as Record<string, string>,
       wants: (guest: string, device: string, action: string) => `${guest} grib: ${device} — ${action}`,
+      wantsWho: (guest: string) => `${guest} grib`,
+      leftLabel: 'atlicis',
       notFound: 'Pieprasījums nav atrasts',
       decided: 'Jau izlemts',
       title: 'Viesa pieprasījums',

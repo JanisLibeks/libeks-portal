@@ -95,11 +95,15 @@
 }
 
 /*
+ * `jarvis` (set by Layout on every HUD page except the phone Māja page) = the same rounded look as the
+ * JARVIS launcher.
+ *
  * HUD on the wall display ("orb"): the round dial is the centrepiece, so everything around it is
  * rounded too: pill cards, round buttons, no cut corners. WallHud sets the `orb` class on <html>
  * while it is shown, so the sheets (popups) follow as well; phones keep the angular HUD.
  */
-:root[data-theme='hud'].orb {
+:root[data-theme='hud'].orb,
+:root[data-theme='hud'].jarvis {
   --radius-card: 24px;
   --radius-panel: 28px;
   --radius-tile: 26px;
@@ -110,7 +114,9 @@
   --radius-3xl: 30px;
 }
 :root[data-theme='hud'].orb .hud-cut,
-:root[data-theme='hud'].orb .hud-cut-2 {
+:root[data-theme='hud'].orb .hud-cut-2,
+:root[data-theme='hud'].jarvis .hud-cut,
+:root[data-theme='hud'].jarvis .hud-cut-2 {
   clip-path: none;
 }
 
@@ -252,6 +258,16 @@ body {
   animation: voice-ring 1.8s ease-out infinite;
 }
 
+/* waiting states (guest request) */
+@keyframes hud-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.hud-pulse {
+  animation: hud-pulse 2s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme='hud'] body::after {
     display: none;
@@ -259,7 +275,8 @@ body {
   .hud-spin,
   .hud-spin-r,
   .voice-bar,
-  .voice-ring {
+  .voice-ring,
+  .hud-pulse {
     animation: none;
   }
 }

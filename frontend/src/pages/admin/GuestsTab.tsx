@@ -7,6 +7,9 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { t } from '../../i18n/lv';
 import { ta } from '../../i18n/lv-admin';
 import { useAdminMutations, useGuests, type Guest } from './api';
+import { useTheme } from '../../theme/theme';
+import { useNow } from '../../apps/ha/Tiles';
+import { GuestCardHud } from './hud';
 import { formatLv, fromLocalInput, PRESETS, presetUntil, shareText, toLocalInput, type DurationPreset } from './guestForm';
 
 const input = 'h-12 w-full rounded-xl border border-line bg-surface-2 px-4 text-base text-text focus:border-accent focus:outline-none';
@@ -16,6 +19,7 @@ export function GuestsTab({ onError }: { onError: (m: string) => void }) {
   const m = useAdminMutations();
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<Guest | null>(null);
+  const hud = useTheme() === 'hud';
 
   const fail = (err: unknown) => onError(err instanceof ApiError ? (ta.admin.errors[err.code] ?? ta.admin.failed) : ta.admin.failed);
 
@@ -34,14 +38,21 @@ export function GuestsTab({ onError }: { onError: (m: string) => void }) {
 
   return (
     <div className="space-y-4">
-      <button type="button" onClick={() => setCreating(true)} className="tap flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-bg">
+      <button
+        type="button"
+        onClick={() => setCreating(true)}
+        className="tap flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-bg hud:rounded-full hud:border hud:border-accent/60 hud:bg-accent-soft hud:font-medium hud:text-text hud:shadow-[0_0_18px_rgb(57_208_255/0.2)]"
+      >
         <Icon name="plus" className="size-5" />
         {ta.admin.guests.add}
       </button>
       {q.isPending && <Skeleton className="h-40" />}
       {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} />}
       {q.data && q.data.guests.length === 0 && <p className="rounded-card border border-line bg-surface p-6 text-muted">{ta.admin.guests.none}</p>}
-      {q.data && q.data.guests.length > 0 && (
+      {hud && q.data && q.data.guests.length > 0 && <GuestListHud guests={q.data.guests} onRevoke={(g) => {
+            if (window.confirm(ta.admin.guests.confirmRevoke(g.name))) m.revokeGuest.mutateAsync(g.id).catch(fail);
+          }} />}
+      {!hud && q.data && q.data.guests.length > 0 && (
         <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
           {q.data.guests.map((g) => (
             <li key={g.id} className="flex items-center gap-3 px-4 py-3">
@@ -227,5 +238,31 @@ function ShareCard({ guest, onDone }: { guest: Guest; onDone: () => void }) {
         {ta.admin.guests.done}
       </button>
     </section>
+  );
+}
+
+/** HUD: live / planned guests as cards with a time-left ring, ended ones as one line. */
+function GuestListHud({ guests, onRevoke }: { guests: Guest[]; onRevoke: (g: Guest) => void }) {
+  const now = useNow().getTime();
+  const live = guests.filter((g) => g.status === 'active' || g.status === 'scheduled');
+  const ended = guests.filter((g) => g.status === 'expired' || g.status === 'revoked');
+  return (
+    <div className="flex flex-col gap-3">
+      {live.map((g) => (
+        <GuestCardHud key={g.id} guest={g} now={now} onRevoke={() => onRevoke(g)} />
+      ))}
+      {ended.length > 0 && (
+        <>
+          <p className="hud-label mt-2 text-[10px] text-muted">{ta.admin.guests.ended}</p>
+          <p className="flex flex-wrap gap-x-5 gap-y-1 px-1 text-sm text-muted">
+            {ended.map((g) => (
+              <span key={g.id}>
+                {g.name} · {formatLv(g.validUntil)}
+              </span>
+            ))}
+          </p>
+        </>
+      )}
+    </div>
   );
 }

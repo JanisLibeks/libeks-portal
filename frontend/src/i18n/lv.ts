@@ -61,6 +61,7 @@ export const t = {
   retry: 'Mēģināt vēlreiz',
   notFound: 'Lapa nav atrasta',
   toHome: 'Uz sākumu',
+  signalLost: 'Signāls zudis',
 
   account: {
     title: 'Konts',
@@ -277,6 +278,9 @@ export const t = {
     appVersion: (v: string) => `Lietotnes versija tālrunī: ${v}`,
     synced: (when: string) => `Sinhronizēts ${when}`,
     history: 'Vēsture',
+    readOnly: 'Tikai skatīšanās',
+    legendAnswered: 'Atbildēja',
+    legendSilent: 'Klusē',
     devices: {
       title: 'Tālruņi, kas drīkst sūtīt datus',
       none: 'Neviens tālrunis vēl nav pievienots.',

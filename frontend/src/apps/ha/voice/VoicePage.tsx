@@ -11,6 +11,8 @@ import { useActionRunner, type RunOutcome } from '../useActionRunner';
 import { localStore, saveLastVoice } from './lastCommand';
 import { doneText, groupLabel, intentText, parseBest, voiceExamples, type VoiceIntent, type VoiceTarget } from './parse';
 import { useSpeech } from './speech';
+import { useTheme } from '../../../theme/theme';
+import { HUD, rgba, Segments, Ticks } from '../../../components/hud/rings';
 
 type Status =
   | { kind: 'idle' }
@@ -233,13 +235,14 @@ export function VoicePage() {
     if (status.kind !== 'choices') return;
     void execute(status.text, status.intent, [tg], tg.entity.name, false, status.value, `${cap(intentText(status.intent, status.value))}: ${tg.entity.name}?`);
   };
+  const hudTheme = useTheme() === 'hud';
   const help = entities ? voiceExamples(entities) : null;
   const error = !quietError && speech.error ? t.voice.errors[speech.error] : null;
 
   return (
     <div className="flex min-h-[calc(100dvh-7rem)] flex-col gap-5">
       <header className="flex items-center gap-1">
-        <Link to="/apps/ha" aria-label={t.back} className="tap -ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2">
+        <Link to="/apps/ha" aria-label={t.back} className="tap -ml-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-surface-2 hud:ml-0 hud:mr-2 hud:rounded-full hud:border hud:border-line hud:text-accent">
           <Icon name="back" className="size-5" />
         </Link>
         <h1 className="flex-1 text-sm font-semibold tracking-wider text-muted uppercase hud:hud-label hud:text-[11px] hud:tracking-[0.3em] hud:text-accent">
@@ -340,7 +343,7 @@ export function VoicePage() {
       <div className="sticky bottom-0 -mx-4 mt-auto flex flex-col items-center gap-2.5 border-t border-line bg-bg/92 px-4 pt-4 pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-md sm:-mx-6">
         {speech.supported ? (
           <>
-            <div className="flex h-[22px] items-center gap-1" aria-hidden>
+            <div className={`h-[22px] items-center gap-1 ${hudTheme ? 'hidden' : 'flex'}`} aria-hidden>
               {BARS.map((i) => (
                 <span
                   key={i}
@@ -352,14 +355,15 @@ export function VoicePage() {
             <p className="min-h-5 text-center text-sm text-[#9fc4d6]" aria-live="polite">
               {error ?? (listening ? t.voice.listening : t.voice.tapToTalk)}
             </p>
-            <div className="relative size-[76px]">
-              {listening && <span className="voice-ring absolute inset-0 rounded-full border-2 border-accent" aria-hidden />}
+            <div className={hudTheme ? 'relative size-[210px]' : 'relative size-[76px]'}>
+              {hudTheme && <MicOrb listening={listening} />}
+              {listening && <span className={`voice-ring absolute rounded-full border-2 border-accent ${hudTheme ? 'inset-[29%]' : 'inset-0'}`} aria-hidden />}
               <button
                 type="button"
                 onClick={toggleMic}
                 aria-pressed={listening}
                 aria-label={listening ? t.voice.stop : t.voice.start}
-                className="tap absolute inset-0 grid place-items-center rounded-full border border-accent bg-[radial-gradient(circle,var(--color-accent-soft),transparent)] text-accent shadow-[0_0_24px_var(--color-accent-soft)] hud:bg-[radial-gradient(circle,rgb(57_208_255/0.35),rgb(57_208_255/0.08))] hud:text-[#eafaff] hud:shadow-[0_0_24px_rgb(57_208_255/0.55)]"
+                className="tap absolute inset-0 grid place-items-center rounded-full border border-accent hud:inset-[29%] bg-[radial-gradient(circle,var(--color-accent-soft),transparent)] text-accent shadow-[0_0_24px_var(--color-accent-soft)] hud:bg-[radial-gradient(circle,rgb(57_208_255/0.35),rgb(57_208_255/0.08))] hud:text-[#eafaff] hud:shadow-[0_0_24px_rgb(57_208_255/0.55)]"
               >
                 <Icon name="mic" className="size-[30px]" />
               </button>
@@ -439,5 +443,49 @@ function StatusPanel({ status, interim }: { status: Status; interim: string }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** HUD: rings and radial level bars around the microphone (the bars move while listening). */
+function MicOrb({ listening }: { listening: boolean }) {
+  const S = 210;
+  const c = S / 2;
+  return (
+    <svg viewBox={`0 0 ${S} ${S}`} className="absolute inset-0 size-full" aria-hidden>
+      <defs>
+        <radialGradient id="mic-core" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stopColor={HUD.cyan} stopOpacity={listening ? 0.5 : 0.28} />
+          <stop offset="0.6" stopColor={HUD.cyan} stopOpacity="0.06" />
+          <stop offset="1" stopColor={HUD.cyan} stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx={c} cy={c} r={c} fill="url(#mic-core)" />
+      <g className="hud-spin">
+        <Segments c={c} r={98} n={40} gap={3} width={3} color={(i) => (i % 5 === 0 ? HUD.violet : rgba(HUD.cyan, 0.5))} />
+      </g>
+      <g className="hud-spin-r">
+        <Ticks c={c} r={88} n={80} len={2} color={rgba(HUD.cyan, 0.35)} />
+      </g>
+      {Array.from({ length: 32 }, (_, i) => {
+        const a = (i * 360) / 32;
+        const h = 6 + ((i * 37) % 17);
+        return (
+          <g key={i} transform={`rotate(${a} ${c} ${c})`}>
+            <line
+              x1={c}
+              y1={c - 64}
+              x2={c}
+              y2={c - 64 - h}
+              stroke={HUD.cyan}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              opacity={listening ? 0.95 : 0.35}
+              className={listening ? 'voice-bar' : undefined}
+              style={listening ? { animationDelay: `${(i % 7) * 0.12}s`, transformBox: 'fill-box', transformOrigin: '50% 100%' } : undefined}
+            />
+          </g>
+        );
+      })}
+    </svg>
   );
 }

@@ -6,7 +6,10 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { Toast, useToast } from '../../components/Toast';
 import { t } from '../../i18n/lv';
 import { ta } from '../../i18n/lv-admin';
-import { usePendingApprovals, useAudit } from './api';
+import { usePendingApprovals, useAudit, useGuests, useUsers } from './api';
+import { useTheme } from '../../theme/theme';
+import { HudPageHead, hudPanel } from '../../components/hud/rings';
+import { AuditFeed } from './hud';
 import { ApprovalCard } from './ApprovalCard';
 import { GuestsTab } from './GuestsTab';
 import { UsersTab } from './UsersTab';
@@ -23,9 +26,43 @@ export function AdminPage() {
   const pending = usePendingApprovals();
   const pendingCount = pending.data?.approvals.length ?? 0;
 
+  const hud = useTheme() === 'hud';
+
   if (me.data && !me.data.isAdmin) {
     return <p className="rounded-card border border-line bg-surface p-6 text-muted">{t.errors.forbiddenText}</p>;
   }
+
+  const content = (
+    <>
+      {tab === 'users' && <UsersTab onError={toast.show} />}
+      {tab === 'guests' && <GuestsTab onError={toast.show} />}
+      {tab === 'approvals' && <ApprovalsTab onError={toast.show} />}
+      {tab === 'audit' && <AuditTab />}
+    </>
+  );
+
+  if (hud)
+    return (
+      <div className="flex flex-col gap-5 pb-6">
+        <HudPageHead title={ta.admin.title} />
+        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[220px_minmax(0,1fr)_380px] lg:items-start lg:gap-6">
+          <HudTabs tab={tab} pending={pendingCount} onPick={(id) => setParams({ tab: id }, { replace: true })} />
+          <section className="min-w-0" aria-label={ta.admin.tabs[tab]}>
+            {content}
+          </section>
+          <aside className="hidden flex-col gap-4 lg:flex">
+            {tab !== 'approvals' &&
+              (pendingCount > 0 ? (
+                pending.data!.approvals.map((a) => <ApprovalCard key={a.id} approval={a} onError={toast.show} />)
+              ) : (
+                <p className={`${hudPanel} px-4 py-3 text-sm text-muted`}>{ta.admin.approvals.none}</p>
+              ))}
+            {tab !== 'audit' && <AuditFeed />}
+          </aside>
+        </div>
+        <Toast message={toast.message} onDismiss={toast.dismiss} />
+      </div>
+    );
 
   return (
     <div className="space-y-5">
@@ -54,10 +91,7 @@ export function AdminPage() {
         ))}
       </div>
 
-      {tab === 'users' && <UsersTab onError={toast.show} />}
-      {tab === 'guests' && <GuestsTab onError={toast.show} />}
-      {tab === 'approvals' && <ApprovalsTab onError={toast.show} />}
-      {tab === 'audit' && <AuditTab />}
+      {content}
 
       <Toast message={toast.message} onDismiss={toast.dismiss} />
     </div>
@@ -106,5 +140,33 @@ function AuditTab() {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** HUD tabs: a row on phones, a vertical list with counts on wide screens. */
+function HudTabs({ tab, pending, onPick }: { tab: Tab; pending: number; onPick: (t: Tab) => void }) {
+  const users = useUsers().data?.users.length;
+  const guests = useGuests().data?.guests.filter((g) => g.status === 'active' || g.status === 'scheduled').length;
+  const count: Record<Tab, number | undefined> = { users, guests, approvals: pending, audit: undefined };
+  return (
+    <div role="tablist" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
+      {TABS.map((id) => {
+        const on = tab === id;
+        const n = count[id];
+        return (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={on}
+            onClick={() => onPick(id)}
+            className={`tap flex h-12 shrink-0 items-center gap-3 rounded-2xl border px-4 text-[15px] lg:w-full ${on ? 'border-accent/50 bg-accent-soft text-text shadow-[0_0_18px_rgb(57_208_255/0.12)]' : 'border-transparent text-muted'}`}
+          >
+            <span className="flex-1 text-left">{ta.admin.tabs[id]}</span>
+            {n !== undefined && n > 0 && <span className={`font-mono text-xs ${id === 'approvals' ? 'text-warn' : 'text-accent'}`}>{n}</span>}
+          </button>
+        );
+      })}
+    </div>
   );
 }
