@@ -53,6 +53,9 @@ it and restart the app.
 | `portal_shared_key` | long random secret (at least 32 characters). **The same value** must be set in the Libeks Portal app's budget key option, otherwise every request is refused (401) |
 | `publish_sensors` | ignored since 0.3.2: the app has no Home Assistant API access, so no `sensor.budget_*` (budget numbers stay out of HA) |
 | `sync_times` | automatic bank syncs, Europe/Riga time, default `06:30,11:30,16:30,21:30` |
+| `anthropic_api_key` | optional Claude API key for the weekly review text (see section 6); empty = the review is written from the app's own numbers |
+| `ai_monthly_limit_eur` | estimated Claude spend per calendar month, default `2` (EUR); above it the review uses the template |
+| `weekly_review_time` | when the weekly review is made, Europe/Riga: `<day> HH:MM` (`mon` … `sun`), default `sun 19:00`; `off` = only by hand |
 
 A random secret can be made e.g. in a PowerShell window:
 `-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | % {[char]$_})`.
@@ -83,6 +86,20 @@ Two-way sync of goals, wishes and plan proposals with the "rekini" Google Sheet 
 
 On the first sync, a goal or wish that exists on both sides takes the sheet's values (except Saved €). After that,
 whichever side changed wins; if both changed, Mērķi uses the newer Changed date (a tie keeps the app's values).
+
+## 6. Weekly review
+
+Every week at `weekly_review_time` (default Sunday 19:00) the app makes a short review: **Vairāk → Nedēļas pārskats**
+(a card on the overview until you open it). It works without any key — the text is then made from the app's own numbers.
+For a written text by Claude:
+
+1. console.anthropic.com → **API keys → Create key**; under **Billing** set a monthly spend limit too.
+2. Options: `anthropic_api_key` = the key, `ai_monthly_limit_eur` = what the app may spend per month (default 2 €). Restart.
+
+Only the review's facts are sent to Anthropic: plan line totals, goal names and amounts, wish names and dates — never
+transactions, shop texts, names of people or account numbers. A review costs about €0.04 (≈ €0.2 a month). Up to two plan
+changes Claude suggests appear in **Ieteikumi** as pending; nothing changes until you accept them. There is no phone
+notification (the app has no Home Assistant access).
 
 ## Sensors
 

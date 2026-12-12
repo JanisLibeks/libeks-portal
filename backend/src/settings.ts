@@ -38,7 +38,7 @@ export interface Settings {
   portalUrl: string;
   /** Libeks Budget app proxied under /budget/ (HA internal network); key '' = off. */
   budget: { url: string; sharedKey: string };
-  /** Libeks Car MCP: AUD of the Access app on the MCP hostname ('' = MCP off). */
+  /** MCP server (car + budget tools): AUD of the Access app on the MCP hostname ('' = MCP off). */
   mcpAud: string;
   /** Shēmas pages from a private GitHub repo ("owner/name" + read-only token); repo "" = upload only. */
   docsGithub: { repo: string; token: string };

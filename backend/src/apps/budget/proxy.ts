@@ -173,6 +173,84 @@ function send(target: URL, method: string, headers: Record<string, string>, body
   });
 }
 
+/** Headers the portal sets towards the budget app (shared key + who is asking); never taken from the client. */
+export function portalHeaders(sharedKey: string, who: { email: string; clientIp?: string | undefined; userAgent?: string | undefined }): Record<string, string> {
+  const headers: Record<string, string> = { 'x-budget-key': sharedKey, 'x-portal-user': who.email };
+  if (who.clientIp) headers['x-portal-client-ip'] = who.clientIp;
+  if (who.userAgent) headers['x-portal-user-agent'] = who.userAgent;
+  return headers;
+}
+
+/** Thrown by budgetApi when the budget app can't be reached or answers with something that isn't JSON. */
+export class BudgetUnavailable extends Error {
+  constructor(
+    readonly code: 'budget_unavailable' | 'budget_misconfigured' | 'budget_bad_response',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export const BUDGET_API_TIMEOUT_MS = 15_000;
+const BUDGET_API_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * One JSON call to the budget app's API (`/budget/api/…`), as the portal backend itself (the MCP tools).
+ * Same target checks and headers as the proxy. Returns the status and the parsed JSON body; 401 (shared key
+ * mismatch), network errors, timeouts and non-JSON answers throw BudgetUnavailable.
+ */
+export async function budgetApi(
+  deps: Pick<BudgetProxyDeps, 'url' | 'sharedKey' | 'connectTimeoutMs' | 'responseTimeoutMs'>,
+  who: { email: string; clientIp?: string | undefined; userAgent?: string | undefined },
+  method: 'GET' | 'POST',
+  apiPath: string,
+  opts: { query?: Record<string, string | number | undefined>; body?: unknown } = {},
+): Promise<{ status: number; body: unknown }> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined && v !== '') qs.set(k, String(v));
+  const search = qs.size > 0 ? `?${qs.toString()}` : '';
+  const target = budgetTarget(deps.url, `${BUDGET_PREFIX}/api/${apiPath.replace(/^\/+/, '')}${search}`);
+  if (!target) throw new BudgetUnavailable('budget_misconfigured', 'invalid budget API path');
+  const headers: Record<string, string> = { accept: 'application/json', ...portalHeaders(deps.sharedKey, who) };
+  let body: Buffer | undefined;
+  if (method === 'POST') {
+    body = Buffer.from(JSON.stringify(opts.body ?? {}), 'utf8');
+    headers['content-type'] = 'application/json';
+    headers['content-length'] = String(body.length);
+  }
+  let up: Upstream;
+  try {
+    up = await send(target, method, headers, body, deps.connectTimeoutMs ?? BUDGET_CONNECT_TIMEOUT_MS, deps.responseTimeoutMs ?? BUDGET_API_TIMEOUT_MS);
+  } catch (err) {
+    throw new BudgetUnavailable('budget_unavailable', `budget app unavailable (${(err as Error).message})`);
+  }
+  const { res } = up;
+  if (res.statusCode === 401) {
+    res.resume();
+    throw new BudgetUnavailable('budget_misconfigured', 'budget app rejected the portal key (check budget_shared_key)');
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const c of res) {
+      size += (c as Buffer).length;
+      if (size > BUDGET_API_MAX_BYTES) {
+        up.abort();
+        throw new BudgetUnavailable('budget_bad_response', 'budget app response too large');
+      }
+      chunks.push(c as Buffer);
+    }
+  } catch (err) {
+    if (err instanceof BudgetUnavailable) throw err;
+    throw new BudgetUnavailable('budget_unavailable', `budget app unavailable (${(err as Error).message})`);
+  }
+  try {
+    return { status: res.statusCode ?? 502, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) };
+  } catch {
+    throw new BudgetUnavailable('budget_bad_response', `budget app answered ${res.statusCode} without JSON`);
+  }
+}
+
 export function registerBudgetProxy(app: FastifyInstance, deps: BudgetProxyDeps): void {
   const connectMs = deps.connectTimeoutMs ?? BUDGET_CONNECT_TIMEOUT_MS;
   const responseMs = deps.responseTimeoutMs ?? BUDGET_RESPONSE_TIMEOUT_MS;
@@ -200,12 +278,7 @@ export function registerBudgetProxy(app: FastifyInstance, deps: BudgetProxyDeps)
         const v = header(req, name);
         if (v !== undefined) headers[name] = v;
       }
-      headers['x-budget-key'] = deps.sharedKey;
-      headers['x-portal-user'] = req.user!.email;
-      const ip = clientIp(req);
-      if (ip) headers['x-portal-client-ip'] = ip;
-      const ua = header(req, 'user-agent');
-      if (ua) headers['x-portal-user-agent'] = ua;
+      Object.assign(headers, portalHeaders(deps.sharedKey, { email: req.user!.email, clientIp: clientIp(req), userAgent: header(req, 'user-agent') }));
 
       const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (body) headers['content-length'] = String(body.length);

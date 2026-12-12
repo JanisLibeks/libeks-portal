@@ -193,11 +193,11 @@ test('MCP: off without access_mcp_aud', async () => {
   assert.equal(res.statusCode, 401); // not a public path: falls through to the normal portal auth
 });
 
-test('MCP: every tool is read-only and none can reach a car', () => {
+test('MCP: every tool is read-only and none can reach a car', async () => {
   const names = TOOLS.map((t) => t.name).join(' ');
   assert.doesNotMatch(names, /clear|delete|write|code|run|reset|set|send|flash/i);
   const { db } = setup();
-  const list = handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, db) as { result: { tools: { annotations: { readOnlyHint: boolean } }[] } };
+  const list = (await handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, db)) as { result: { tools: { annotations: { readOnlyHint: boolean } }[] } };
   assert.ok(list.result.tools.every((t) => t.annotations.readOnlyHint));
 });
 
@@ -206,24 +206,24 @@ test('MCP: initialize, notifications and tool calls', async () => {
   const token = await newDevice(app);
   await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [scan('s1', 1000, [{ code: '0x10', title: 'Water valve' }])] } });
 
-  const init = handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, db) as {
+  const init = (await handleMcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } }, db)) as {
     result: { protocolVersion: string; capabilities: unknown };
   };
   assert.equal(init.result.protocolVersion, '2025-03-26');
-  assert.equal(handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, db), null);
+  assert.equal(await handleMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, db), null);
 
   const note = await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com'), payload: { jsonrpc: '2.0', method: 'notifications/initialized' } });
   assert.equal(note.statusCode, 202);
 
-  const call = (name: string, args: Record<string, unknown>) =>
-    (handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
-  assert.equal((call('list_cars', {}).structuredContent['cars'] as unknown[]).length, 1);
-  assert.equal(call('get_last_scan', { car_id: 'e38' }).structuredContent['faultCount'], 1);
-  assert.equal(call('explain_fault', { car_id: 'e38', module_id: 'ihka', code: '0x10' }).structuredContent['title'], 'Water valve');
-  assert.equal(call('explain_fault', { car_id: 'e38', module_id: 'DME', code: '1' }).isError, true);
-  assert.equal((call('get_history', { car_id: 'e38' }).structuredContent['entries'] as unknown[]).length, 1);
+  const call = async (name: string, args: Record<string, unknown>) =>
+    ((await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db)) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
+  assert.equal(((await call('list_cars', {})).structuredContent['cars'] as unknown[]).length, 1);
+  assert.equal((await call('get_last_scan', { car_id: 'e38' })).structuredContent['faultCount'], 1);
+  assert.equal((await call('explain_fault', { car_id: 'e38', module_id: 'ihka', code: '0x10' })).structuredContent['title'], 'Water valve');
+  assert.equal((await call('explain_fault', { car_id: 'e38', module_id: 'DME', code: '1' })).isError, true);
+  assert.equal(((await call('get_history', { car_id: 'e38' })).structuredContent['entries'] as unknown[]).length, 1);
 
-  const unknown = handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clear_faults', arguments: {} } }, db) as { error: { code: number } };
+  const unknown = (await handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clear_faults', arguments: {} } }, db)) as { error: { code: number } };
   assert.equal(unknown.error.code, -32602);
   assert.equal((await app.inject({ method: 'GET', url: '/mcp', headers: await mcpHeaders('admin@example.com') })).statusCode, 405);
 });

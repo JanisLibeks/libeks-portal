@@ -25,7 +25,9 @@ import { registerDocsRoutes } from './apps/docs/routes.js';
 import { DocsSync, type DocsSyncConfig } from './apps/docs/sync.js';
 import { bearer, CAR_SYNC_PATH, registerCarRoutes, registerCarSyncRoute } from './apps/car/routes.js';
 import { deviceForToken } from './apps/car/store.js';
-import { MCP_PATH, registerMcpRoute } from './apps/car/mcp.js';
+import { CAR_INSTRUCTIONS, TOOLS as CAR_TOOLS } from './apps/car/mcp.js';
+import { BUDGET_INSTRUCTIONS, budgetTools } from './apps/budget/mcp.js';
+import { MCP_PATH, registerMcpRoute } from './mcp/server.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -139,7 +141,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return;
     }
 
-    // MCP (read-only car history): Access JWT of the MCP application; admins only.
+    // MCP (car history + budget coach tools): Access JWT of the MCP application; admins only.
     if (path === MCP_PATH && mcpEnabled) {
       let email: string;
       try {
@@ -345,7 +347,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (!deps.kiosk) {
     registerCarSyncRoute(app, { db: deps.db, now });
     registerCarRoutes(app, { db: deps.db, now });
-    if (mcpEnabled) registerMcpRoute(app, { db: deps.db });
+    if (mcpEnabled) {
+      // budget tools only while the budget proxy is configured (same switch as the /budget route)
+      const server = budgetEnabled
+        ? { tools: [...CAR_TOOLS, ...budgetTools(deps.budget!)], instructions: [CAR_INSTRUCTIONS, BUDGET_INSTRUCTIONS].join('\n\n') }
+        : { tools: CAR_TOOLS, instructions: CAR_INSTRUCTIONS };
+      registerMcpRoute(app, { db: deps.db, server });
+    }
     const docsSync = deps.docsGithub?.repo
       ? new DocsSync(deps.db, deps.docsGithub, app.log, now, deps.docsGithub.fetchImpl)
       : undefined;

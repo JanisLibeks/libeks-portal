@@ -2,7 +2,7 @@
 # The image is prebuilt by GitHub Actions in the libeks-budget repo; HA pulls image:version.
 # `version` MUST equal "version" in server/package.json of libeks-budget (bump both together).
 name: Libeks Budget
-version: "0.4.1"
+version: "0.7.0"
 slug: libeks_budget
 description: Private budget app behind the libeks.eu portal (Enable Banking)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -35,6 +35,9 @@ options:
   sync_times: "06:30,11:30,16:30,21:30"
   sheet_id: ""
   google_key_file: ""
+  anthropic_api_key: ""
+  ai_monthly_limit_eur: 2
+  weekly_review_time: "sun 19:00"
 schema:
   # Enable Banking application id (production application)
   eb_app_id: str?
@@ -54,3 +57,10 @@ schema:
   sheet_id: str?
   # Service account JSON key: absolute path (/share/…) or a file name inside this app's config folder
   google_key_file: str?
+  # Claude API key for the weekly review text (since 0.7.0). Empty = the review is made from the app's own
+  # numbers only (template text). Only the review facts (line totals, goal numbers) are sent, never transactions.
+  anthropic_api_key: password?
+  # Estimated Claude spend per calendar month in EUR (Opus 5.5 prices); above it the AI is skipped
+  ai_monthly_limit_eur: float(0,100)?
+  # Weekly review time, Europe/Riga: "<day> HH:MM" (mon … sun) or "off" (then only "Izveidot tagad" in the app)
+  weekly_review_time: str?

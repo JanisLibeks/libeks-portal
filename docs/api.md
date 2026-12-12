@@ -336,11 +336,40 @@ On only when the option `access_mcp_aud` is set. Meant for its own hostname rout
 protected by a Cloudflare Access application that acts as the OAuth server for MCP clients; the backend
 verifies the Access JWT (`Cf-Access-Jwt-Assertion`, audience = `access_mcp_aud`) and requires an admin.
 `GET`/`DELETE /mcp` → 405 (no server-initiated stream). Protocol versions 2025-06-18, 2025-03-26, 2024-11-05.
+Non-admins get 403 before any tool runs, so they never see or call the budget tools.
 
-Tools (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
+One server for several apps (`backend/src/mcp/server.ts`, a small tool registry): `serverInfo` =
+`{ name: "libeks", title: "Libeks (read-only + proposals)" }`. Each app contributes tools and a paragraph of
+`instructions`. A tool result with an `error` key is returned with `isError: true`.
+
+**Libeks Car** (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
 `get_live_recordings {car_id, recording_id?, limit?}`, `get_history {car_id, kind?, limit?, record_id?}`,
 `explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen).
 There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
+
+**Libeks Budget** (money coach; listed only while the budget proxy is configured, i.e. `budget_shared_key` set).
+Each tool calls the budget app's `/budget/api/coach/…` endpoints over `budget_url` with `X-Budget-Key` and the
+calling admin as `X-Portal-User` (same headers as the `/budget` proxy; the Access JWT is not forwarded), 15 s
+response timeout. Money in results is **euros** (numbers, 2 decimals; negative = over plan / money out); names
+are the user's own. Budget app errors (`{ error, message }`, e.g. `unknown_line`), a wrong shared key
+(`budget_misconfigured`), an unreachable app (`budget_unavailable`) or a non-JSON answer
+(`budget_bad_response`) come back as tool errors (`isError: true`).
+
+| Tool | Arguments | Budget endpoint |
+|---|---|---|
+| `budget_periods` | — | `GET coach/periods` — period keys (`YYYY-MM`, the month the salary period starts) with start/end, current |
+| `budget_status` | `period?` | `GET coach/status` — days to salary, overall status, left today/week/period, projected end, income, group totals |
+| `budget_plan_lines` | `period?` | `GET coach/plan-lines` — per line planned/actual/expected by now/projected/status/flags + top overruns |
+| `budget_transactions` | `period?`, `line?` (name or id, or `unsorted`), `limit?` (default 50, max 200), `search?` | `GET coach/transactions` — date, amount, bank text, counterparty, line, account nickname; no IBANs or bank references |
+| `budget_goals` | — | `GET coach/goals` — target, saved, deadline, status, forecast |
+| `budget_wishlist` | — | `GET coach/wishlist` — price/range, priority, status, when affordable ("pieejams") |
+| `budget_proposals` | `status?` (`pending` / `accepted` / `rejected`) | `GET coach/proposals` |
+| `propose_plan_change` | `title`, `reason?`, `scope` (`current` / `next` / `once`), `period?` (only for `once`), `changes: [{ line, to, from? }]` (euros) | `POST coach/proposals` |
+
+All budget tools are `readOnlyHint: true` except `propose_plan_change` (`readOnlyHint: false`,
+`destructiveHint: false`): it only creates a **pending** proposal (source `coach`, shown in the budget app as
+"treneris · no Claude"). Nothing in the plan changes until the user accepts it in the budget app; unknown
+line names are rejected with the list of valid ones.
 
 ## Shēmas app — private pages (admins only)
 

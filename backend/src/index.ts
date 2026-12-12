@@ -86,7 +86,7 @@ app.log.info(
     notifyOn: settings.notifyOn,
     notifyFrom: settings.notifyFrom,
     budget: settings.budget.sharedKey ? settings.budget.url : 'off (no budget_shared_key)',
-    carMcp: settings.mcpAud ? 'on' : 'off (no access_mcp_aud)',
+    mcp: settings.mcpAud ? (settings.budget.sharedKey ? 'on (car + budget tools)' : 'on (car tools)') : 'off (no access_mcp_aud)',
     docsSync: settings.docsGithub.repo && settings.docsGithub.token ? `GitHub ${settings.docsGithub.repo}` : 'off (upload only)',
     guestAccessSync: Boolean(settings.cloudflare.apiToken && settings.cloudflare.accountId && settings.cloudflare.guestGroupId),
   },
