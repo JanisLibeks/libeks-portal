@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HomeNetwork, inNetwork, parseNetwork, RemoteSwitch, traceIp, TRACE_URLS } from '../src/remote.js';
+import { HomeNetwork, homeIpv6Networks, inNetwork, parseNetwork, RemoteSwitch, traceIp, TRACE_URLS } from '../src/remote.js';
 import type { HaState } from '../src/ha/client.js';
 
 test('parseNetwork / inNetwork: IPv4 exact + CIDR, IPv6 /64 by default', () => {
@@ -76,4 +76,46 @@ test('RemoteSwitch caches, survives HA errors, missing entity = enabled', async 
   await sw.set(false);
   assert.equal(await sw.enabled(), false); // remembered at once
   assert.equal(await new RemoteSwitch(ha, '').enabled(), true);
+});
+
+test('homeIpv6Networks: global IPv6 of enabled adapters as /64; link-local, ULA and IPv4 ignored', () => {
+  const resp = {
+    adapters: [
+      {
+        enabled: true,
+        ipv4: [{ address: '192.168.0.134', network_prefix: 24 }],
+        ipv6: [
+          { address: '2001:db8:1:2:aaaa:bbbb:cccc:dddd', network_prefix: 64 },
+          { address: 'fe80::1', network_prefix: 64 },
+          { address: 'fd00::5', network_prefix: 64 },
+          { address: '2001:db8:9::1', network_prefix: 128 },
+        ],
+      },
+      { enabled: false, ipv6: [{ address: '2001:db8:7::1', network_prefix: 64 }] },
+    ],
+  };
+  assert.deepEqual(homeIpv6Networks(resp), ['2001:db8:1:2:aaaa:bbbb:cccc:dddd/64', '2001:db8:9::1/64']);
+  assert.deepEqual(homeIpv6Networks(null), []);
+  assert.deepEqual(homeIpv6Networks({ adapters: 'x' }), []);
+});
+
+test('HomeNetwork: a phone on the home Wi-Fi over IPv6 counts as home via HA adapters (container has no IPv6)', async () => {
+  const fetchImpl = (async (url: string) =>
+    url === TRACE_URLS[0] ? new Response('ip=203.0.113.7\n') : Promise.reject(new Error('no IPv6 in the container'))) as unknown as typeof fetch;
+  let lanUp = false;
+  const net = new HomeNetwork([], fetchImpl, undefined, async () => {
+    if (!lanUp) throw new Error('HA WebSocket not connected yet');
+    return ['2001:db8:1:2::abcd/64'];
+  });
+  await net.refresh();
+  assert.equal(net.isHome('203.0.113.7'), true);
+  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), false); // HA not reachable yet
+  lanUp = true;
+  await net.refresh();
+  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), true);
+  assert.equal(net.isHome('2001:db8:1:3::1'), false);
+  lanUp = false;
+  await net.refresh();
+  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), true); // last known kept while HA is down
+  assert.equal(net.isHome('203.0.113.7'), true);
 });

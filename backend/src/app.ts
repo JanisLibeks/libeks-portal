@@ -280,6 +280,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // admins: off from anywhere, on only from home
       canTurnOff: Boolean(user.isAdmin && !user.guest && remote.configured && enabled),
       canTurnOn: Boolean(user.isAdmin && !user.guest && remote.configured && !enabled && atHome),
+      // admins: the address the portal sees (to find out why a phone does not count as home)
+      ...(user.isAdmin && !user.guest && req.clientIp ? { ip: req.clientIp } : {}),
     };
   };
   const meWithRemote = async (req: FastifyRequest, user: User) =>

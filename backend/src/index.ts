@@ -6,7 +6,7 @@ import { AccessVerifier } from './auth/access.js';
 import { HaClient } from './ha/client.js';
 import { HaWsClient, wsUrlFor } from './ha/ws.js';
 import { buildApp } from './app.js';
-import { HomeNetwork } from './remote.js';
+import { HomeNetwork, homeIpv6Networks } from './remote.js';
 import { MIN_KIOSK_KEY } from './kiosk.js';
 import { CloudflareAccessSync, cloudflareConfigured } from './guests/cloudflare.js';
 
@@ -62,7 +62,9 @@ const deps = {
   logger: true,
 };
 // Home network = the public IP the Pi itself has (+ home_networks): there remote access can be switched on again.
-const homeNetwork = new HomeNetwork(settings.homeNetworks);
+const homeNetwork = new HomeNetwork(settings.homeNetworks, fetch, { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) }, async () =>
+  haWs?.command ? homeIpv6Networks(await haWs.command({ type: 'network' })) : [],
+);
 const app = buildApp({ ...deps, homeNetwork, guestSweep: true });
 
 // Wall display on the home network: same frontend + HA API on a second port, without Cloudflare Access.

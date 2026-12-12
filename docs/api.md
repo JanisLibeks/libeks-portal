@@ -57,11 +57,14 @@ working. The state is read from HA at most every 3 s (last known value kept whil
 
 Home network = the client's public IP (`X-Portal-Client-Ip` set by the Worker from `cf-connecting-ip`;
 `cf-connecting-ip` for `/mcp` and `/api/car/sync`) equals the Pi's own public IPv4 or shares its
-IPv6 /64. The Pi detects them itself every 10 min (`https://1.1.1.1/cdn-cgi/trace` and the IPv6 resolver);
+IPv6 /64. The Pi detects them itself every 10 min: the public IPv4 from `https://1.1.1.1/cdn-cgi/trace`, the IPv6
+networks from Home Assistant's network adapters (WebSocket `network`; HA Core sees the host, this app's container
+is IPv4-only, so phones on the home Wi-Fi that use IPv6 would otherwise not count as home);
 option `home_networks` adds IPs / CIDRs. Note: with carrier-grade NAT at home, other customers sharing the
 public IPv4 also count as "home" (they still need a portal login).
 
-- `GET /api/remote-access` → `{ "enabled", "atHome", "canTurnOff", "canTurnOn" }`.
+- `GET /api/remote-access` → `{ "enabled", "atHome", "canTurnOff", "canTurnOn", "ip"? }` (`ip`: admins only, the address the
+  portal sees for this device).
 - `POST /api/remote-access` `{ "enabled": boolean }` (admins only): off from anywhere, on only from the home
   network (403 `not_at_home`). Calls `homeassistant.turn_on/turn_off`, audits (`remote_on`/`remote_off`)
   and sends a security notice. Errors: 403 `forbidden`, 404 `no_switch`. Answer: the new state.

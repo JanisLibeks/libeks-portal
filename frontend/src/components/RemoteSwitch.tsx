@@ -52,6 +52,7 @@ export function RemoteSwitch({ remote, onMessage, className = '' }: { remote: Re
         <span className="block text-[13px] leading-tight text-[#ffb3bf]">
           {t.remote.off} · {remote.canTurnOn ? t.remote.atHome : t.remote.onlyFromHome}
         </span>
+        {!remote.canTurnOn && remote.ip && <span className="block truncate font-mono text-[10px] text-muted">{t.remote.seenIp(remote.ip)}</span>}
       </span>
       {remote.canTurnOn ? (
         <button

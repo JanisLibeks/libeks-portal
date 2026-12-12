@@ -249,7 +249,7 @@ test('remote access off → everything from outside is 503 (audited); /api/me st
     assert.equal((await app.inject({ url, headers: await hdrs('admin@example.com') })).statusCode, 503, url);
   }
   const me = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '198.51.100.1') })).json() as { remote: Record<string, boolean> };
-  assert.deepEqual(me.remote, { enabled: false, atHome: false, canTurnOff: false, canTurnOn: false });
+  assert.deepEqual(me.remote, { enabled: false, atHome: false, canTurnOff: false, canTurnOn: false, ip: '198.51.100.1' });
   assert.equal((await app.inject({ url: '/api/health' })).statusCode, 200);
 
   // from the home network everything keeps working
@@ -271,7 +271,7 @@ test('remote access switch: admins turn it off anywhere, on only from home', asy
     app.inject({ method: 'POST', url: '/api/remote-access', headers: { ...(await hdrs(email, ip)), 'content-type': 'application/json' }, payload: JSON.stringify({ enabled }) });
 
   const me = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '198.51.100.1') })).json() as { remote: Record<string, boolean> };
-  assert.deepEqual(me.remote, { enabled: true, atHome: false, canTurnOff: true, canTurnOn: false });
+  assert.deepEqual(me.remote, { enabled: true, atHome: false, canTurnOff: true, canTurnOn: false, ip: '198.51.100.1' });
   assert.equal((await post('user@example.com', false)).statusCode, 403); // not an admin
 
   const off = await post('admin@example.com', false, '198.51.100.1');
@@ -282,7 +282,7 @@ test('remote access switch: admins turn it off anywhere, on only from home', asy
   const away = await post('admin@example.com', true, '198.51.100.1');
   assert.deepEqual([away.statusCode, away.json()], [403, { error: 'not_at_home' }]);
   const atHome = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '203.0.113.7') })).json() as { remote: Record<string, boolean> };
-  assert.deepEqual(atHome.remote, { enabled: false, atHome: true, canTurnOff: false, canTurnOn: true });
+  assert.deepEqual(atHome.remote, { enabled: false, atHome: true, canTurnOff: false, canTurnOn: true, ip: '203.0.113.7' });
   const on = await post('admin@example.com', true, '203.0.113.7');
   assert.equal(on.statusCode, 200);
   assert.deepEqual(calls.findLast((c) => c.domain === 'homeassistant'), { domain: 'homeassistant', service: 'turn_on', data: { entity_id: 'input_boolean.portal_remote_access' } });

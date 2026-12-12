@@ -30,6 +30,7 @@ export const t = {
     turnedOff: 'Attālā piekļuve izslēgta',
     turnedOn: 'Attālā piekļuve ieslēgta',
     notAtHome: 'Ieslēgt var tikai no mājas Wi‑Fi',
+    seenIp: (ip: string) => `portāls redz: ${ip}`,
   },
 
   /** launcher "today" cards and orb readouts */

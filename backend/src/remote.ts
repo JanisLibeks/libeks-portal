@@ -108,6 +108,30 @@ export function traceIp(body: string): string | null {
   return isIP(ip) ? ip : null;
 }
 
+/**
+ * Home IPv6 networks from Home Assistant's network adapters (WebSocket command `network`). HA Core runs on
+ * the host network, so it sees the Pi's real global IPv6 addresses; this app's container is IPv4-only, so
+ * the Cloudflare IPv6 trace below never works from here. Global unicast only (2000::/3), as /64 (or the
+ * adapter's prefix when shorter).
+ */
+export function homeIpv6Networks(resp: unknown): string[] {
+  const adapters = (resp as { adapters?: { enabled?: boolean; ipv6?: { address?: string; network_prefix?: number }[] }[] } | null)?.adapters;
+  if (!Array.isArray(adapters)) return [];
+  const out = new Set<string>();
+  for (const a of adapters) {
+    if (a.enabled === false) continue;
+    for (const v6 of a.ipv6 ?? []) {
+      const addr = v6.address ?? '';
+      if (isIP(addr) !== 6) continue;
+      const first = parseInt(addr.split(':')[0] || '0', 16);
+      if (first < 0x2000 || first > 0x3fff) continue; // link-local, ULA, …
+      const prefix = typeof v6.network_prefix === 'number' && v6.network_prefix >= 32 && v6.network_prefix < 64 ? v6.network_prefix : 64;
+      out.add(`${addr}/${prefix}`);
+    }
+  }
+  return [...out];
+}
+
 /** Where the Pi itself appears on the internet (IPv4 and IPv6), asked from Cloudflare's resolver. */
 export const TRACE_URLS = ['https://1.1.1.1/cdn-cgi/trace', 'https://[2606:4700:4700::1111]/cdn-cgi/trace'];
 
@@ -123,7 +147,9 @@ export class HomeNetwork {
   constructor(
     fixed: string[] = [],
     private readonly fetchImpl: typeof fetch = fetch,
-    private readonly log?: { warn(obj: object, msg: string): void },
+    private readonly log?: { warn(obj: object, msg: string): void; info?(obj: object, msg: string): void },
+    /** more home networks, e.g. HA's IPv6 adapters (homeIpv6Networks) */
+    private readonly lanSource?: () => Promise<string[]>,
   ) {
     this.fixed = fixed.map(parseNetwork).filter((n): n is NonNullable<typeof n> => n !== null);
   }
@@ -150,13 +176,23 @@ export class HomeNetwork {
         }
       }),
     );
+    let lan: string[] | null = null;
+    try {
+      lan = this.lanSource ? await this.lanSource() : [];
+    } catch {
+      lan = null; // HA not reachable yet: keep what we had
+    }
     const ips = found.filter((x): x is string => x !== null);
-    if (ips.length > 0) this.detected = ips;
-    else this.log?.warn({}, 'home network: public IP not detected (keeping the last known)');
+    const next = [...(ips.length > 0 ? ips : this.detected.filter((x) => !x.includes('/'))), ...(lan ?? this.detected.filter((x) => x.includes('/')))];
+    if (ips.length === 0) this.log?.warn({}, 'home network: public IP not detected (keeping the last known)');
+    if (next.join() !== this.detected.join()) this.log?.info?.({ home: next }, 'home network');
+    this.detected = next;
   }
 
   start(intervalMs = 10 * 60_000): void {
     void this.refresh();
+    // once more shortly after start: the HA WebSocket (IPv6 adapters) is usually not connected yet
+    setTimeout(() => void this.refresh(), 30_000).unref();
     this.timer = setInterval(() => void this.refresh(), intervalMs);
     this.timer.unref();
   }

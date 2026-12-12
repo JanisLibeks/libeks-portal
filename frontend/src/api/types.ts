@@ -33,6 +33,8 @@ export interface RemoteAccess {
   canTurnOff: boolean;
   /** admins: on again only from the home network */
   canTurnOn: boolean;
+  /** admins: the address the portal sees for this device (why a phone may not count as home) */
+  ip?: string;
 }
 
 export type HaAction =
