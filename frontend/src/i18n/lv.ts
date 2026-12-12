@@ -1,4 +1,13 @@
 /** All UI strings (Latvian). */
+/** Shēmas GitHub sync errors (backend codes) in plain words. */
+const SYNC_ERRORS: Record<string, string> = {
+  github_bad_token: 'GitHub token nav derīgs vai beidzies — ieliec jaunu Libeks Portal opcijās',
+  github_forbidden_or_rate_limited: 'GitHub atteica (tokenam nav piekļuves vai par daudz pieprasījumu)',
+  github_repo_not_found: 'repozitorijs nav atrasts vai tokenam nav tam piekļuves',
+  github_no_pages: 'repozitorijā nav nevienas .html lapas — nekas netika dzēsts',
+  too_many: 'par daudz lapu (maks. 50)',
+};
+
 export const t = {
   brand: 'libeks',
   hudBrand: 'LIBEKS // PORTĀLS',
@@ -175,6 +184,33 @@ export const t = {
       online: 'Tiešsaistē',
       polling: 'Atjauno ik 10 s',
     },
+  },
+
+  docs: {
+    title: 'Shēmas',
+    intro: 'Privātas lapas, piemēram, mājas sistēmas arhitektūras shēmas. Tās glabājas tikai portāla datubāzē mājās un redzamas tikai administratoriem.',
+    empty: 'Vēl nav nevienas lapas. Augšupielādē HTML failus (piem., libeks-notes/diagrams/*.html).',
+    open: 'Atvērt',
+    start: 'Sākt šeit',
+    upload: 'Augšupielādēt HTML',
+    uploading: (done: number, total: number) => `Augšupielādē… ${done}/${total}`,
+    uploaded: (n: number) => (n === 1 ? 'Augšupielādēta 1 lapa' : `Augšupielādētas ${n} lapas`),
+    badName: (name: string) => `„${name}”: nosaukumā drīkst būt tikai mazie burti, cipari un „-”, un tam jābeidzas ar .html`,
+    failed: (name: string) => `„${name}” neizdevās augšupielādēt`,
+    tooLarge: (name: string) => `„${name}” ir par lielu (maks. 6 MB)`,
+    remove: 'Dzēst',
+    removeConfirm: (name: string) => `Dzēst „${name}”?`,
+    updated: (when: string) => `atjaunots ${when}`,
+    replaceHint: 'Faila ar tādu pašu nosaukumu augšupielāde aizstāj veco. Lapas no GitHub nākamajā sinhronizācijā atkal aizstāj ar repozitorija versiju.',
+    syncNow: 'Sinhronizēt',
+    syncing: 'Sinhronizē…',
+    syncOff: 'GitHub sinhronizācija nav iestatīta — lapas var tikai augšupielādēt.',
+    syncNever: 'No GitHub vēl nav sinhronizēts (notiek startā un katru stundu).',
+    syncOk: (when: string, a: number, u: number, r: number) =>
+      `No GitHub sinhronizēts ${when}` + (a + u + r ? ` · +${a} jaunas, ${u} mainītas, ${r} dzēstas` : ' · bez izmaiņām'),
+    syncFailed: (when: string, err: string) => `Sinhronizācija neizdevās ${when}: ${SYNC_ERRORS[err] ?? err}`,
+    fromGithub: 'GitHub',
+    uploadedByHand: 'augšupielādēta',
   },
 
   car: {

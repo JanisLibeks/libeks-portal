@@ -143,8 +143,18 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
   });
 }
 
+/**
+ * Private pages of the "Shēmas" app (admin-uploaded HTML with inline scripts), opened as full pages.
+ * Whatever the backend sends, they always get a CSP sandbox: an opaque origin, so their scripts can't
+ * use the portal's cookies, storage or API. Same policy as backend/src/apps/docs/routes.ts.
+ */
+export const DOCS_VIEW_PREFIX = '/api/apps/docs/view/';
+export const DOCS_VIEW_CSP =
+  "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals; " +
+  "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
 /** Turns the upstream response into the response for the browser. */
-export function toClientResponse(upstream: Response): Response {
+export function toClientResponse(upstream: Response, pathname = ''): Response {
   if (upstream.status >= 300 && upstream.status < 400) {
     return json(502, { error: 'upstream_auth_failed' });
   }
@@ -152,6 +162,11 @@ export function toClientResponse(upstream: Response): Response {
   for (const name of RETURNED_HEADERS) {
     const value = upstream.headers.get(name);
     if (value !== null) headers.set(name, value);
+  }
+  if (pathname.startsWith(DOCS_VIEW_PREFIX)) {
+    headers.set('content-security-policy', DOCS_VIEW_CSP);
+    headers.set('x-content-type-options', 'nosniff');
+    headers.set('referrer-policy', 'no-referrer');
   }
   return new Response(upstream.body, { status: upstream.status, headers });
 }
@@ -245,7 +260,7 @@ export async function proxy(request: Request, env: ProxyEnv, fetchImpl: typeof f
 
   try {
     const res = await fetchImpl(upstream, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
-    return toClientResponse(res);
+    return toClientResponse(res, new URL(request.url).pathname);
   } catch {
     return json(502, { error: 'ha_unavailable' });
   }

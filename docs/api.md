@@ -342,6 +342,34 @@ Tools (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_f
 `explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen).
 There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
 
+## Shēmas app — private pages (admins only)
+
+HTML pages an admin uploads (e.g. architecture diagrams made with Archify). They are stored only in the
+backend database (`docs` table in `portal.db`), never in this repository or the Worker. The `docs` app is
+admin-only like `car` (never listed for others, cannot be granted). Not available on the kiosk listener.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/apps/docs/files` | `{ files: [{ name, size, uploadedBy, updatedAt, source }], sync }`; `source` = `github` \| `upload`; `sync` = `null` (not set up) or `{ configured, running, lastAt, ok, error, added, updated, removed }` |
+| `POST /api/apps/docs/sync` | runs the GitHub sync now → `{ sync }`; 409 `sync_not_configured` |
+| `GET /api/apps/docs/view/:name` | the page as `text/html`, opened as a full page (relative links resolve to sibling pages) |
+| `POST /api/apps/docs/files` `{ name, html }` | `{ name, size }`; same name replaces. 400 `bad_name` / `no_html` / `too_many` (max 50), 413 `too_large` (max 6 MiB) |
+| `POST /api/apps/docs/files/:name/delete` | `{ ok: true }` or 404 |
+
+`name` must match `^[a-z0-9][a-z0-9-]{0,78}\.html$`. Upload, delete and manual sync are written to the audit log.
+
+**GitHub sync** (options `docs_github_repo` = `owner/name`, `docs_github_token` = fine-grained token for that
+one repository, Contents read-only): every `*.html` in the repository root becomes a page (`source: github`),
+15 s after start, every hour and on `POST …/sync`. Only changed files (git blob SHA) are downloaded. A page
+removed from the repo is removed here; uploaded pages are kept, except that the repo wins on a name clash.
+If GitHub fails or the repo root has no pages, nothing is deleted. Errors are codes only (`github_bad_token`,
+`github_repo_not_found`, `github_forbidden_or_rate_limited`, `github_no_pages`, `too_many`); the token is
+sent only to `api.github.com` and never logged.
+View responses carry `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox
+allow-downloads allow-modals; frame-ancestors 'none'; …` (no `allow-same-origin`): the page runs in an opaque
+origin and cannot read the portal's cookies or storage or call its API. The Worker proxy sets the same CSP on
+`/api/apps/docs/view/*` even if the backend did not.
+
 ## Wall display (local kiosk port 8100)
 Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port
 8100 (published on the HA host, home network only; never routed through the tunnel) serves the

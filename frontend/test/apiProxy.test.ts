@@ -186,6 +186,19 @@ describe('toClientResponse / proxy', () => {
     expect(res.headers.get('content-type')).toBe('application/json');
   });
 
+  it('always sandboxes Shēmas pages, even if the backend sent no CSP', async () => {
+    const html = vi.fn().mockResolvedValue(new Response('<script>1</script>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    const res = await proxy(req('/api/apps/docs/view/overview.html'), env, html);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    expect(csp.startsWith('sandbox ')).toBe(true);
+    expect(csp).not.toContain('allow-same-origin');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('content-type')).toContain('text/html');
+
+    const other = vi.fn().mockResolvedValue(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    expect((await proxy(req('/api/apps/docs/files'), env, other)).headers.get('content-security-policy')).toBeNull();
+  });
+
   it('returns 502 ha_unavailable when upstream is unreachable', async () => {
     const failingFetch = vi.fn().mockRejectedValue(new TypeError('connect failed'));
     const res = await proxy(req('/api/me'), env, failingFetch);

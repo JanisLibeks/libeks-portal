@@ -97,6 +97,16 @@ const MIGRATIONS: string[] = [
      received_at TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS car_records_car ON car_records(car_id, kind, created_at);`,
+  // Private pages (e.g. architecture diagrams) uploaded by an admin: stored only here, never in the repo.
+  `CREATE TABLE IF NOT EXISTS docs (
+     name        TEXT PRIMARY KEY,
+     html        TEXT NOT NULL,
+     size        INTEGER NOT NULL,
+     uploaded_by TEXT NOT NULL,
+     updated_at  TEXT NOT NULL,
+     source      TEXT NOT NULL DEFAULT 'upload',
+     sha         TEXT
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

@@ -21,6 +21,8 @@ import { NO_SYNC, type AccessSync } from './guests/cloudflare.js';
 import { registerGuestApprovalRoute } from './guests/routes.js';
 import { registerAdminRoutes } from './admin/routes.js';
 import { KIOSK_USER, kioskAllowed, registerKioskRoutes } from './kiosk.js';
+import { registerDocsRoutes } from './apps/docs/routes.js';
+import { DocsSync, type DocsSyncConfig } from './apps/docs/sync.js';
 import { bearer, CAR_SYNC_PATH, registerCarRoutes, registerCarSyncRoute } from './apps/car/routes.js';
 import { deviceForToken } from './apps/car/store.js';
 import { MCP_PATH, registerMcpRoute } from './apps/car/mcp.js';
@@ -87,6 +89,8 @@ export interface AppDeps {
    * the OAuth server for MCP clients there and forwards its JWT in Cf-Access-Jwt-Assertion.
    */
   mcpAud?: string;
+  /** Shēmas pages from a private GitHub repo (repo '' = upload only). fetchImpl is for tests. */
+  docsGithub?: DocsSyncConfig & { fetchImpl?: typeof fetch };
   version: string;
   logger?: boolean;
 }
@@ -337,11 +341,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!deps.kiosk) registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
 
-  // Libeks Car history (read-only views + phone upload + MCP). Never on the kiosk listener.
+  // Libeks Car history (read-only views + phone upload + MCP) and private pages (Shēmas). Never on the kiosk listener.
   if (!deps.kiosk) {
     registerCarSyncRoute(app, { db: deps.db, now });
     registerCarRoutes(app, { db: deps.db, now });
     if (mcpEnabled) registerMcpRoute(app, { db: deps.db });
+    const docsSync = deps.docsGithub?.repo
+      ? new DocsSync(deps.db, deps.docsGithub, app.log, now, deps.docsGithub.fetchImpl)
+      : undefined;
+    if (docsSync) {
+      app.addHook('onReady', async () => docsSync.start());
+      app.addHook('onClose', async () => docsSync.stop());
+    }
+    registerDocsRoutes(app, { db: deps.db, now, sync: docsSync });
   }
 
   // Separate app behind the portal; the kill switch doesn't apply (it only blocks HA actions).
