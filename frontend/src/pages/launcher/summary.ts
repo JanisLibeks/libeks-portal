@@ -11,7 +11,7 @@ import { daysUntil, dashboard, insideAverage, parseHaTime, WEATHER_TEXT } from '
  * device is away from home (every call would be 503 anyway).
  */
 
-/** Libeks Budget /api/status, only the fields the launcher shows. */
+/** Libeks Budget /api/status, only the fields the launcher shows. Money is in CENTS (the budget web API). */
 interface BudgetStatus {
   period: { days: number; elapsed: number };
   left: { today: number; week: number; todayInWeek?: number };
@@ -39,6 +39,7 @@ export interface LauncherSummary {
     /** next waste pick-up today / tomorrow */
     waste?: { name: string; today: boolean };
   };
+  /** leftToday in euros */
   budget?: { leftToday: number; periodPct: number };
   car?: { name: string; faults: number; lastScanAt: number | null };
   approvals: number;
@@ -98,7 +99,7 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
     const p = budget.data.period;
     const weekly = budget.data.flexMode === 'weekly';
     out.budget = {
-      leftToday: weekly ? (budget.data.left.todayInWeek ?? budget.data.left.week) : budget.data.left.today,
+      leftToday: (weekly ? (budget.data.left.todayInWeek ?? budget.data.left.week) : budget.data.left.today) / 100,
       periodPct: p.days > 0 ? Math.round((Math.min(p.elapsed, p.days) / p.days) * 100) : 0,
     };
   }
@@ -115,5 +116,9 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
   return out;
 }
 
-export const eur = (v: number) =>
-  new Intl.NumberFormat('lv-LV', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Math.abs(v));
+/** Whole euros like the budget app ("25 €"), but cents below 10 € so a small amount doesn't read as 0 or 1 €. */
+export const eur = (v: number) => {
+  const a = Math.abs(v);
+  const digits = a < 10 && a !== Math.round(a) ? 2 : 0;
+  return new Intl.NumberFormat('lv-LV', { style: 'currency', currency: 'EUR', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(a);
+};
