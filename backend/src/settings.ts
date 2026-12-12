@@ -25,6 +25,8 @@ export interface Settings {
   labels: { visible: string; confirm: string; secure: string };
   /** HA entity that switches remote control on/off ('' = no kill switch). */
   killSwitchEntity: string;
+  /** extra home networks (IPs / CIDRs) besides the auto-detected public IP */
+  homeNetworks: string[];
   /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
   notifyService: string;
   notifyOn: NotifyOn;
@@ -60,6 +62,7 @@ interface AddonOptions {
   label_confirm?: string;
   label_secure?: string;
   kill_switch_entity?: string;
+  home_networks?: string[];
   notify_service?: string;
   notify_on?: string;
   notify_from?: string;
@@ -125,6 +128,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       secure: pick(o.label_secure, env.LABEL_SECURE, 'portal-secure'),
     },
     killSwitchEntity: pick(o.kill_switch_entity, env.KILL_SWITCH_ENTITY, 'input_boolean.portal_remote_access'),
+    homeNetworks: cleanList(o.home_networks?.length ? o.home_networks : list(env.HOME_NETWORKS)),
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
     notifyFrom: parseNotifyFrom(o.notify_from ?? env.NOTIFY_FROM),

@@ -13,6 +13,8 @@ export function Layout() {
   const me = useMe();
   // The Māja page uses the whole width of a wall display; other pages stay centred
   const wide = useMatch('/apps/ha') !== null;
+  // The HUD launcher (JARVIS dial + two side columns) needs more room than the other pages
+  const home = useMatch('/') !== null;
   const theme = useTheme();
   const kiosk = me.data?.isKiosk === true;
   // The wall display starts in HUD unless the device has its own choice (?theme=…)
@@ -27,7 +29,7 @@ export function Layout() {
       {/* Compact sticky top bar; extends under the status bar when installed as an app.
           The wall display (kiosk) has nothing to navigate to, so it gets the whole screen. */}
       <header className={`pt-safe sticky top-0 z-10 border-b border-line/60 bg-bg/85 backdrop-blur-md ${me.data?.isKiosk ? 'hidden' : ''}`}>
-        <div className={`mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${wide ? 'wall:h-12 wall:max-w-none' : ''}`}>
+        <div className={`mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 ${home ? 'hud:max-w-7xl' : ''} ${wide ? 'wall:h-12 wall:max-w-none' : ''}`}>
           <Link to="/" className="tap -ml-2 flex h-11 items-center gap-2 rounded-xl px-2 text-lg font-semibold tracking-tight">
             <span className="grid size-8 place-items-center rounded-lg bg-accent-soft text-accent hud:border hud:border-accent/50 hud:bg-transparent hud:hud-glow-box">
               <Icon name="home" className="size-5" />
@@ -76,7 +78,7 @@ export function Layout() {
           </div>
         </div>
       </header>
-      <main className={`pb-safe mx-auto w-full max-w-5xl flex-1 px-4 pt-5 sm:px-6 ${wide ? 'wall:max-w-none wall:pt-4' : ''}`}>
+      <main className={`pb-safe mx-auto w-full flex-1 px-4 pt-5 sm:px-6 ${home ? 'max-w-5xl hud:max-w-7xl' : 'max-w-5xl'} ${wide ? 'wall:max-w-none wall:pt-4' : ''}`}>
         <Outlet />
       </main>
     </div>

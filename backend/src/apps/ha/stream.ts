@@ -12,6 +12,8 @@ export interface HaStreamDeps {
   maxPerUser?: number;
   /** heartbeat interval (default 25 s; Cloudflare closes idle connections after ~100 s) */
   heartbeatMs?: number;
+  /** ends the stream when this returns true for a state change (remote access switched off) */
+  endOn?: StreamEnd;
 }
 
 export const sseEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -20,6 +22,9 @@ export const sseEvent = (event: string, data: unknown) => `event: ${event}\ndata
  * GET /api/apps/ha/stream — Server-Sent Events with live state changes of allowed entities.
  * Must be registered inside the scope that already checks the `ha` app permission.
  */
+/** see HaStreamDeps.endOn */
+export type StreamEnd = (req: FastifyRequest, entityId: string, newState: HaState) => boolean;
+
 export function registerHaStream(app: FastifyInstance, deps: HaStreamDeps): void {
   const open = new Map<string, number>();
   const max = deps.maxPerUser ?? 5;
@@ -51,6 +56,7 @@ export function registerHaStream(app: FastifyInstance, deps: HaStreamDeps): void
 
     write(sseEvent('hello', { connected: deps.events.connected }));
     const offState = deps.events.onState(({ entityId, newState }) => {
+      if (newState && deps.endOn?.(req, entityId, newState)) return cleanup();
       if (!newState || !deps.isAllowed(entityId, req)) return;
       write(sseEvent('state', toView(newState)));
     });

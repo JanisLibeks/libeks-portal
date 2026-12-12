@@ -55,6 +55,9 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => 
     if (error.status === 403) {
       return <Message icon="lock" title={t.errors.forbiddenTitle} text={t.errors.forbiddenText} />;
     }
+    if (error.status === 503 && error.code === 'remote_disabled') {
+      return <Message icon="power" title={t.remote.offTitle} text={t.remote.offText} />;
+    }
     if (error.status === 502) {
       return (
         <Message

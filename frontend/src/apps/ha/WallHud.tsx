@@ -165,7 +165,7 @@ const CARD_BTN =
   'tap grid size-11 shrink-0 place-items-center rounded-full border border-accent/25 bg-surface-2 text-text active:border-accent active:bg-line disabled:opacity-40';
 
 /** Compact blind card for a 2-column grid: name + state, ▲ ■ ▼. Tapping the name opens the sheet. */
-function BlindCard({ row, p }: { row: CoverRow; p: Parts }) {
+function BlindCard({ row, p, stacked = false }: { row: CoverRow; p: Parts; stacked?: boolean }) {
   const { e, children } = row;
   const busy = p.isBusy(e.entityId);
   const has = (a: HaAction) => !unavailable(e) && e.controls.includes(a);
@@ -175,6 +175,22 @@ function BlindCard({ row, p }: { row: CoverRow; p: Parts }) {
       <Icon name={icon} className="size-[18px]" strokeWidth={2} />
     </button>
   );
+  if (stacked) {
+    // phone: two cards side by side are too narrow for name + three buttons in one row
+    return (
+      <div className="flex flex-col gap-2 rounded-[24px] border border-accent/20 bg-surface p-2.5">
+        <button type="button" onClick={() => p.openCover(row)} className="tap min-h-11 min-w-0 px-1.5 text-left">
+          <span className="block truncate text-[14px] leading-tight font-semibold">{e.name}</span>
+          <span className="block truncate text-[12px] text-muted">{busy ? '…' : sub}</span>
+        </button>
+        <div className="flex justify-between">
+          {btn('open', 'up', t.ha.open)}
+          {btn('stop', 'stop', t.ha.stop)}
+          {btn('close', 'down', t.ha.shut)}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-1 rounded-full border border-accent/15 bg-surface py-1 pr-1 pl-4">
       <button type="button" onClick={() => p.openCover(row)} className="tap min-w-0 flex-1 text-left">
@@ -188,14 +204,14 @@ function BlindCard({ row, p }: { row: CoverRow; p: Parts }) {
   );
 }
 
-function BlindsGrid({ p }: { p: Parts }) {
+export function BlindsGrid({ p, stacked = false }: { p: Parts; stacked?: boolean }) {
   if (p.d.covers.length === 0) return null;
   return (
     <section className="flex flex-col gap-2">
       <Label>{t.ha.blinds}</Label>
       <div className="grid grid-cols-2 gap-2">
         {p.d.covers.map((row) => (
-          <BlindCard key={row.e.entityId} row={row} p={p} />
+          <BlindCard key={row.e.entityId} row={row} p={p} stacked={stacked} />
         ))}
       </div>
     </section>

@@ -6,9 +6,15 @@ import { GuestBanner } from '../components/GuestBanner';
 import { ErrorState, Skeleton } from '../components/States';
 import { t } from '../i18n/lv';
 import { greetingName, isPortalRoute } from './profile';
+import { RemoteSwitch } from '../components/RemoteSwitch';
+import { Toast, useToast } from '../components/Toast';
+import { useTheme } from '../theme/theme';
+import { JarvisLauncher } from './launcher/JarvisLauncher';
 
 export function LauncherPage() {
   const me = useMe();
+  const theme = useTheme();
+  const toast = useToast();
 
   if (me.isPending) {
     return (
@@ -27,6 +33,30 @@ export function LauncherPage() {
   if (me.data.isKiosk) return <Navigate to="/apps/ha" replace />;
 
   const { apps, displayName } = me.data;
+
+  const namePrompt = displayName === null && !me.data.isGuest && (
+    <section className="mb-6 space-y-3 rounded-card border border-accent/40 bg-accent-soft p-4" aria-labelledby="name-prompt">
+      <div>
+        <h2 id="name-prompt" className="font-semibold">
+          {t.account.promptTitle}
+        </h2>
+        <p className="text-sm text-muted">{t.account.promptText}</p>
+      </div>
+      <NameForm />
+    </section>
+  );
+  const toastView = <Toast message={toast.message} link={toast.link} onDismiss={toast.dismiss} />;
+
+  // HUD: the JARVIS dial (apps as orbs, live readouts, remote access switch)
+  if (theme === 'hud' && apps.length > 0) {
+    return (
+      <>
+        {namePrompt}
+        <JarvisLauncher me={me.data} onMessage={toast.show} />
+        {toastView}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -81,6 +111,9 @@ export function LauncherPage() {
           })}
         </div>
       )}
+
+      {me.data.remote && <RemoteSwitch remote={me.data.remote} onMessage={toast.show} className="sm:max-w-sm" />}
+      {toastView}
     </div>
   );
 }

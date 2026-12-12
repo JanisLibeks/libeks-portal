@@ -91,6 +91,8 @@ export interface HaRouteDeps {
   policy: () => Promise<EntityPolicy>;
   /** Entity that switches remote control on/off; '' or undefined = none. */
   killSwitchEntity?: string;
+  /** request from the home network: the switch does not apply (like the wall display) */
+  isHome?: (req: FastifyRequest) => boolean;
   notifier?: Notifier;
   /** max actions per user per minute */
   actionLimitPerMinute?: number;
@@ -138,6 +140,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const killSwitch = deps.killSwitchEntity?.trim() || '';
   // With a fingerprint step-up, secure entities don't additionally need the confirmation dialog.
   const secureNeedsConfirm = !deps.stepUp;
+  const atHome = (req: FastifyRequest) => deps.isHome?.(req) ?? false;
   const meta = deps.meta ?? NO_META_SOURCE;
   const decorate = (e: PublicEntity) => withMeta(e, meta.get(e.entityId));
 
@@ -183,12 +186,12 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     }
     let enabled = true;
     // The kill switch blocks REMOTE control; the wall display at home keeps working.
-    if (killSwitch && !req.user!.kiosk) {
+    if (killSwitch && !req.user!.kiosk && !atHome(req)) {
       const ks = states.find((s) => s.entity_id === killSwitch);
       if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
       enabled = remoteEnabled(ks);
     }
-    if (!req.user!.kiosk) lastEnabled = enabled;
+    if (!req.user!.kiosk && !atHome(req)) lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
     const visible = states.filter((s) => visibleTo(req.user!, policy, s.entity_id));
     await meta.load(visible.map((s) => s.entity_id));
@@ -207,14 +210,17 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
     registerHaStream(app, {
       events: deps.events,
+      // Remote access switched off: outside streams end (reconnecting then gets 503 remote_disabled).
+      endOn: (req, id, s) => Boolean(killSwitch) && id === killSwitch && s.state === 'off' && !req.user!.kiosk && !atHome(req),
       isAllowed: (id, req) => visibleTo(req.user!, currentPolicy, id),
       view: (req) => {
         const control = canControl(req);
         const guest = guestView(req);
+        const home = atHome(req);
         return (s) => {
           // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
-          const enabled = req.user!.kiosk ? true : lastEnabled;
+          const enabled = req.user!.kiosk || home ? true : lastEnabled;
           return decorate(toPublicEntity(s, { canControl: control && enabled, policy: currentPolicy, secureNeedsConfirm, guest }));
         };
       },
@@ -279,7 +285,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         throw err;
       }
 
-      if (killSwitch && !user.kiosk) {
+      if (killSwitch && !user.kiosk && !atHome(req)) {
         const ks = await deps.ha.getState(killSwitch);
         if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
         if (!remoteEnabled(ks)) return fail(503, 'remote_disabled');

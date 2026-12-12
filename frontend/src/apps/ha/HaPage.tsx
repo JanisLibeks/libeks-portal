@@ -15,7 +15,8 @@ import { PendingApprovals } from './approvals';
 import { useActionRunner } from './useActionRunner';
 import { useTheme } from '../../theme/theme';
 import { localStore, readLastVoice } from './voice/lastCommand';
-import { HudRing, WallHud } from './WallHud';
+import { BlindsGrid, WallHud } from './WallHud';
+import { PhoneOrb } from './PhoneOrb';
 import { dashboard, degrees, insideAverage, WEATHER_TEXT, type CoverRow, type Dashboard } from './dashboard';
 import {
   BatteryChip,
@@ -300,6 +301,8 @@ function Others({ p }: { p: Parts }) {
 function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.ReactNode; liveDot: React.ReactNode; voice: boolean }) {
   const { d, now } = p;
   const hud = useTheme() === 'hud';
+  /** HUD phone: orb with the lights on both sides, then gates, blinds, heating; voice + phones last */
+  const orb = hud && voice;
   return (
     <div className="flex flex-col gap-6 pb-4 hud:gap-5">
       <header className="flex flex-col gap-3">
@@ -329,11 +332,12 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
             {d.weather && <WeatherNow e={d.weather} />}
           </div>
         )}
-        {(d.batteries.length > 0 || d.waste.length > 0) && (
+        {((!orb && d.batteries.length > 0) || d.waste.length > 0) && (
           <div className="flex flex-wrap gap-2">
-            {d.batteries.map((e) => (
-              <BatteryChip key={e.entityId} e={e} />
-            ))}
+            {!orb &&
+              d.batteries.map((e) => (
+                <BatteryChip key={e.entityId} e={e} />
+              ))}
             {d.waste.map((e) => (
               <WasteChip key={e.entityId} e={e} now={now} />
             ))}
@@ -341,9 +345,9 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
         )}
       </header>
 
-      {hud && voice && (
-        <div className="mb-3">
-          <HudRing d={d}>
+      {orb ? (
+        <>
+          <PhoneOrb p={p}>
             <Link
               to="/balss?auto=1"
               aria-label={t.ha.voiceOpen}
@@ -352,11 +356,34 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
               <Icon name="mic" className="hud-glow size-12" />
               <span className="hud-label text-[11px] text-[#9fc4d6]">{t.ha.hud.speak}</span>
             </Link>
-          </HudRing>
-        </div>
-      )}
-      {voice && <LastVoicePanel now={now} />}
-      {notices}
+          </PhoneOrb>
+          {notices}
+          <Gates p={p} cols="grid-cols-1" />
+          <BlindsGrid p={p} stacked />
+          {d.climate.length > 0 && (
+            <Section title={t.ha.heat.title}>
+              <HeatCard zones={d.climate} onOpen={p.openHeat} />
+            </Section>
+          )}
+          {d.waste.length > 0 && (
+            <Section title={t.ha.waste}>
+              <WasteList items={d.waste} now={now} />
+            </Section>
+          )}
+          <Others p={p} />
+          <LastVoicePanel now={now} />
+          {d.batteries.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {d.batteries.map((e) => (
+                <BatteryChip key={e.entityId} e={e} />
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {voice && <LastVoicePanel now={now} />}
+          {notices}
 
       <Lights p={p} cols="grid-cols-2 sm:grid-cols-3" />
       <Blinds p={p} />
@@ -372,6 +399,8 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
         </Section>
       )}
       <Others p={p} />
+        </>
+      )}
     </div>
   );
 }

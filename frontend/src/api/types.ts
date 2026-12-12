@@ -20,6 +20,19 @@ export interface Me {
   /** guests only: ISO end of access */
   validUntil?: string;
   apps: AppManifest[];
+  /** remote access switch (absent on the wall display) */
+  remote?: RemoteAccess;
+}
+
+/** Remote access switch: off = nothing works from outside the home network. */
+export interface RemoteAccess {
+  enabled: boolean;
+  /** this device is on the home network (there everything keeps working) */
+  atHome: boolean;
+  /** admins: off from anywhere */
+  canTurnOff: boolean;
+  /** admins: on again only from the home network */
+  canTurnOn: boolean;
 }
 
 export type HaAction =

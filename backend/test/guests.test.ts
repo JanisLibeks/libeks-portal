@@ -66,6 +66,7 @@ function setup(opts: { guard?: ApprovalGuard; killSwitchOff?: boolean; webauthn?
     haEntities: ['switch.light_a', 'switch.light_b', 'switch.pagalma_varti', 'cover.garaza'],
     haSecureEntities: ['switch.pagalma_varti'],
     killSwitchEntity: 'input_boolean.portal_remote_access',
+    remoteSwitchTtlMs: 0,
     notifier,
     accessSync,
     approvalGuard: opts.guard,
@@ -74,7 +75,7 @@ function setup(opts: { guard?: ApprovalGuard; killSwitchOff?: boolean; webauthn?
     now: () => now,
     version: 't',
   });
-  return { app, db, calls, sent, done, cf, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  return { app, db, states, calls, sent, done, cf, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
 }
 
 async function req(app: ReturnType<typeof setup>['app'], email: string, method: 'GET' | 'POST', url: string, body?: unknown) {
@@ -269,8 +270,9 @@ test('approval is refused when the guest expired meanwhile or the kill switch is
   assert.equal(a.body.approval.status, 'failed');
   assert.equal(s.calls.length, 0);
 
-  const k = setup({ killSwitchOff: true });
+  const k = setup();
   await invite(k.app);
+  k.states.find((x) => x.entity_id === 'input_boolean.portal_remote_access')!.state = 'off';
   // kill switch off → the guest's own request is already refused
   const r = await req(k.app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.pagalma_varti', action: 'turn_on', confirm: true });
   assert.equal(r.status, 503);

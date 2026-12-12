@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { optimisticEntity, replaceEntity } from '../apps/ha/controls';
 import { apiGet, apiPost } from './client';
-import { isPending, type HaActionRequest, type HaActionResult, type HaEntitiesResponse, type Me } from './types';
+import { isPending, type HaActionRequest, type HaActionResult, type HaEntitiesResponse, type Me, type RemoteAccess } from './types';
 
 const ME_KEY = ['me'] as const;
 
@@ -22,11 +22,24 @@ export function useUpdateMe() {
   });
 }
 
+/** Remote access switch (admins: off anywhere, on only from home). Everything else is re-read afterwards. */
+export function useSetRemoteAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => apiPost<RemoteAccess>('/api/remote-access', { enabled }),
+    onSuccess: (remote) => {
+      qc.setQueryData<Me>(ME_KEY, (old) => (old ? { ...old, remote } : old));
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
+    },
+  });
+}
+
 const ENTITIES_KEY = ['ha', 'entities'] as const;
 
 /** `live`: the SSE stream keeps the cache fresh, so polling only acts as a slow safety net. */
-export const useHaEntities = (live = false) =>
+export const useHaEntities = (live = false, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: ENTITIES_KEY,
     queryFn: ({ signal }) => apiGet<HaEntitiesResponse>('/api/apps/ha/entities', signal),
     refetchInterval: live ? 60_000 : 10_000,

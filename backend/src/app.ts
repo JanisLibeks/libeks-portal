@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AccessVerifier, Identity } from './auth/access.js';
-import { cleanDisplayName, getUser, getUserAppIds, setDisplayName, type User } from './db.js';
+import { audit, cleanDisplayName, getUser, getUserAppIds, setDisplayName, type User } from './db.js';
 import { HaUnavailableError, type HaApi } from './ha/client.js';
 import { appsForUser, enabledApps } from './apps/registry.js';
 import { registerBudgetProxy } from './apps/budget/proxy.js';
@@ -28,12 +28,15 @@ import { deviceForToken } from './apps/car/store.js';
 import { CAR_INSTRUCTIONS, TOOLS as CAR_TOOLS } from './apps/car/mcp.js';
 import { BUDGET_INSTRUCTIONS, budgetTools } from './apps/budget/mcp.js';
 import { MCP_PATH, registerMcpRoute } from './mcp/server.js';
+import { NOBODY_HOME, OPEN_WHEN_OFF, RemoteSwitch } from './remote.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
     user: User | null;
     /** Libeks Car phone that authenticated a sync upload (device id). */
     carDevice: number | null;
+    /** the client's public IP as Cloudflare saw it (Worker header or cf-connecting-ip), if known */
+    clientIp: string | undefined;
   }
 }
 
@@ -93,6 +96,10 @@ export interface AppDeps {
   mcpAud?: string;
   /** Shēmas pages from a private GitHub repo (repo '' = upload only). fetchImpl is for tests. */
   docsGithub?: DocsSyncConfig & { fetchImpl?: typeof fetch };
+  /** "is this client on the home network?" (remote.ts HomeNetwork; default: never) */
+  homeNetwork?: { isHome(ip: string | undefined): boolean };
+  /** how long the remote switch state is cached (default 3 s; tests 0) */
+  remoteSwitchTtlMs?: number;
   version: string;
   logger?: boolean;
 }
@@ -119,6 +126,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.decorateRequest('user', null);
   app.decorateRequest('carDevice', null);
+  app.decorateRequest('clientIp', undefined);
+  const home = deps.homeNetwork ?? NOBODY_HOME;
+  const remote = new RemoteSwitch(deps.ha, deps.kiosk ? '' : (deps.killSwitchEntity ?? ''), deps.remoteSwitchTtlMs);
   const mcpEnabled = Boolean(deps.mcpAud) && !deps.kiosk;
 
   // Authentication: every request except PUBLIC_PATHS must carry valid Cloudflare Access JWTs.
@@ -128,6 +138,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     // Libeks Car phone upload: Access service token (api hostname) + the device's own token.
     if (path === CAR_SYNC_PATH && !deps.kiosk) {
+      req.clientIp = header(req, 'cf-connecting-ip');
       try {
         if (deps.verifier) await deps.verifier.verifyService(header(req, 'cf-access-jwt-assertion'));
         else if (!deps.devIdentityEmail) throw new Error('Cloudflare Access is not configured');
@@ -143,6 +154,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     // MCP (car history + budget coach tools): Access JWT of the MCP application; admins only.
     if (path === MCP_PATH && mcpEnabled) {
+      req.clientIp = header(req, 'cf-connecting-ip');
       let email: string;
       try {
         if (deps.verifier) email = (await deps.verifier.verifyUserFor(header(req, 'cf-access-jwt-assertion'), deps.mcpAud!)).email;
@@ -193,7 +205,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       user = guest.user;
     }
     req.user = user;
+    // Set by the Worker from cf-connecting-ip (clients cannot send it: the proxy drops other headers).
+    req.clientIp = header(req, 'x-portal-client-ip');
   });
+
+  // Remote access switch off: nothing from outside the home network (see remote.ts).
+  if (!deps.kiosk) {
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0] ?? '';
+      if (OPEN_WHEN_OFF.has(path) || !remote.configured) return;
+      if (await remote.enabled()) return;
+      if (home.isHome(req.clientIp)) return;
+      if (req.method !== 'GET' && req.user) {
+        audit(deps.db, { email: req.user.email, app: 'portal', action: `${req.method} ${path}`.slice(0, 200), result: 'remote_disabled', ip: req.clientIp });
+      }
+      return reply.code(503).send({ error: 'remote_disabled' });
+    });
+  }
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof HaUnavailableError) {
@@ -241,7 +269,50 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email), apps),
         };
 
-  app.get('/api/me', async (req) => meView(req.user!));
+  /** Remote access state for this request (not for the wall display, which is at home anyway). */
+  const remoteView = async (req: FastifyRequest) => {
+    const user = req.user!;
+    const enabled = await remote.enabled();
+    const atHome = home.isHome(req.clientIp);
+    return {
+      enabled,
+      atHome,
+      // admins: off from anywhere, on only from home
+      canTurnOff: Boolean(user.isAdmin && !user.guest && remote.configured && enabled),
+      canTurnOn: Boolean(user.isAdmin && !user.guest && remote.configured && !enabled && atHome),
+    };
+  };
+  const meWithRemote = async (req: FastifyRequest, user: User) =>
+    user.kiosk ? meView(user) : { ...meView(user), remote: await remoteView(req) };
+
+  app.get('/api/me', async (req) => meWithRemote(req, req.user!));
+
+  if (!deps.kiosk) {
+    app.get('/api/remote-access', async (req) => remoteView(req));
+    app.post<{ Body: { enabled: boolean } }>(
+      '/api/remote-access',
+      {
+        schema: {
+          body: { type: 'object', required: ['enabled'], additionalProperties: false, properties: { enabled: { type: 'boolean' } } },
+        },
+      },
+      async (req, reply) => {
+        const user = req.user!;
+        const fail = (status: number, code: string) => {
+          audit(deps.db, { email: user.email, app: 'portal', action: req.body.enabled ? 'remote_on' : 'remote_off', result: code, ip: req.clientIp });
+          return reply.code(status).send({ error: code });
+        };
+        if (!user.isAdmin || user.guest) return fail(403, 'forbidden');
+        if (!remote.configured) return fail(404, 'no_switch');
+        if (req.body.enabled && !home.isHome(req.clientIp)) return fail(403, 'not_at_home');
+        await remote.set(req.body.enabled);
+        audit(deps.db, { email: user.email, app: 'portal', action: req.body.enabled ? 'remote_on' : 'remote_off', result: 'ok', ip: req.clientIp });
+        const who = user.displayName ?? user.email.split('@')[0];
+        notifier.notice?.(req.body.enabled ? `Attālā piekļuve ieslēgta (${who}, no mājas tīkla)` : `Attālā piekļuve IZSLĒGTA (${who})`);
+        return remoteView(req);
+      },
+    );
+  }
 
   // POST is what the portal uses (the Worker proxy only forwards GET/POST); PUT kept for API clients.
   app.route<{ Body: { displayName: string } }>({
@@ -260,7 +331,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const name = cleanDisplayName(req.body.displayName);
       if (!name) return reply.code(400).send({ error: 'invalid_name' });
       setDisplayName(deps.db, req.user!.email, name);
-      return meView(getUser(deps.db, req.user!.email)!);
+      return meWithRemote(req, getUser(deps.db, req.user!.email)!);
     },
   });
 
@@ -334,6 +405,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       db: deps.db,
       policy,
       killSwitchEntity: deps.killSwitchEntity,
+      isHome: (req) => home.isHome(req.clientIp),
       notifier,
       events: deps.haEvents,
       stepUp: webauthn,

@@ -155,6 +155,8 @@ interface Opts {
   labels?: Record<string, string[]>;
   killSwitch?: string;
   notifyService?: string;
+  /** client IPs that count as the home network */
+  homeIps?: string[];
 }
 
 function setup(opts: Opts = {}) {
@@ -185,16 +187,19 @@ function setup(opts: Opts = {}) {
     haEntities: [],
     labels: { visible: 'portal', confirm: 'portal-confirm', secure: 'portal-secure' },
     killSwitchEntity: opts.killSwitch,
+    remoteSwitchTtlMs: 0,
+    homeNetwork: { isHome: (ip) => ip !== undefined && (opts.homeIps ?? []).includes(ip) },
     notifyService: opts.notifyService ?? 'notify.phone',
     version: 't',
   });
-  return { app, db, calls };
+  return { app, db, calls, states };
 }
 
-async function hdrs(email: string) {
+async function hdrs(email: string, ip?: string) {
   return {
     'cf-access-jwt-assertion': await sign(privateKey, { aud: API_AUD }),
     'x-portal-user-jwt': await sign(privateKey, { aud: PORTAL_AUD, email }),
+    ...(ip ? { 'x-portal-client-ip': ip } : {}),
   };
 }
 
@@ -227,24 +232,62 @@ test('entities come from labels; secure label → requiresStepUp + requiresConfi
   assert.equal((await act(app, 'user@example.com', { entityId: 'light.hidden', action: 'toggle' })).statusCode, 403);
 });
 
-test('kill switch off → 503 remote_disabled (audited), entities read-only', async () => {
+test('remote access off → everything from outside is 503 (audited); /api/me still answers', async () => {
   const { app, db, calls } = setup({
     states: [st('light.a'), st('input_boolean.portal_remote_access', 'off')],
     labels: { portal: ['light.a'] },
     killSwitch: 'input_boolean.portal_remote_access',
+    homeIps: ['203.0.113.7'],
   });
   const res = await act(app, 'user@example.com', { entityId: 'light.a', action: 'toggle' });
   assert.equal(res.statusCode, 503);
   assert.deepEqual(res.json(), { error: 'remote_disabled' });
   assert.equal(calls.length, 0);
-  const row = db.prepare('SELECT result FROM audit_log').get() as { result: string };
-  assert.equal(row.result, 'remote_disabled');
-  const ent = (await app.inject({ url: '/api/apps/ha/entities', headers: await hdrs('admin@example.com') })).json() as {
-    remoteEnabled: boolean;
-    entities: { controls: string[] }[];
-  };
-  assert.equal(ent.remoteEnabled, false);
-  assert.deepEqual(ent.entities[0]!.controls, []);
+  const row = db.prepare('SELECT app, result FROM audit_log').get() as { app: string; result: string };
+  assert.deepEqual({ ...row }, { app: 'portal', result: 'remote_disabled' });
+  for (const url of ['/api/apps/ha/entities', '/api/admin/users']) {
+    assert.equal((await app.inject({ url, headers: await hdrs('admin@example.com') })).statusCode, 503, url);
+  }
+  const me = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '198.51.100.1') })).json() as { remote: Record<string, boolean> };
+  assert.deepEqual(me.remote, { enabled: false, atHome: false, canTurnOff: false, canTurnOn: false });
+  assert.equal((await app.inject({ url: '/api/health' })).statusCode, 200);
+
+  // from the home network everything keeps working
+  const home = await hdrs('user@example.com', '203.0.113.7');
+  const ent = (await app.inject({ url: '/api/apps/ha/entities', headers: home })).json() as { remoteEnabled: boolean; entities: { controls: string[] }[] };
+  assert.equal(ent.remoteEnabled, true);
+  assert.ok(ent.entities[0]!.controls.length > 0);
+  const ok = await app.inject({ method: 'POST', url: '/api/apps/ha/actions', headers: { ...home, 'content-type': 'application/json' }, payload: JSON.stringify({ entityId: 'light.a', action: 'toggle' }) });
+  assert.equal(ok.statusCode, 200);
+});
+
+test('remote access switch: admins turn it off anywhere, on only from home', async () => {
+  const { app, db, calls, states } = setup({
+    states: [st('light.a'), st('input_boolean.portal_remote_access', 'on')],
+    killSwitch: 'input_boolean.portal_remote_access',
+    homeIps: ['203.0.113.7'],
+  });
+  const post = async (email: string, enabled: boolean, ip?: string) =>
+    app.inject({ method: 'POST', url: '/api/remote-access', headers: { ...(await hdrs(email, ip)), 'content-type': 'application/json' }, payload: JSON.stringify({ enabled }) });
+
+  const me = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '198.51.100.1') })).json() as { remote: Record<string, boolean> };
+  assert.deepEqual(me.remote, { enabled: true, atHome: false, canTurnOff: true, canTurnOn: false });
+  assert.equal((await post('user@example.com', false)).statusCode, 403); // not an admin
+
+  const off = await post('admin@example.com', false, '198.51.100.1');
+  assert.equal(off.statusCode, 200);
+  assert.deepEqual(calls.findLast((c) => c.domain === 'homeassistant'), { domain: 'homeassistant', service: 'turn_off', data: { entity_id: 'input_boolean.portal_remote_access' } });
+  states.find((x) => x.entity_id === 'input_boolean.portal_remote_access')!.state = 'off';
+
+  const away = await post('admin@example.com', true, '198.51.100.1');
+  assert.deepEqual([away.statusCode, away.json()], [403, { error: 'not_at_home' }]);
+  const atHome = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '203.0.113.7') })).json() as { remote: Record<string, boolean> };
+  assert.deepEqual(atHome.remote, { enabled: false, atHome: true, canTurnOff: false, canTurnOn: true });
+  const on = await post('admin@example.com', true, '203.0.113.7');
+  assert.equal(on.statusCode, 200);
+  assert.deepEqual(calls.findLast((c) => c.domain === 'homeassistant'), { domain: 'homeassistant', service: 'turn_on', data: { entity_id: 'input_boolean.portal_remote_access' } });
+  const results = (db.prepare("SELECT action, result FROM audit_log WHERE app = 'portal' ORDER BY id").all() as { action: string; result: string }[]).map((r) => `${r.action}:${r.result}`);
+  assert.deepEqual(results, ['remote_off:forbidden', 'remote_off:ok', 'remote_on:not_at_home', 'remote_on:ok']);
 });
 
 test('kill switch on or missing → actions allowed', async () => {

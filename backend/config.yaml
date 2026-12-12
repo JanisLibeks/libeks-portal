@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.10.1"
+version: "0.11.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control + budget proxy)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -31,6 +31,7 @@ options:
   label_confirm: portal-confirm
   label_secure: portal-secure
   kill_switch_entity: input_boolean.portal_remote_access
+  home_networks: []
   notify_service: ""
   notify_on: secure
   notify_from: guests
@@ -62,6 +63,10 @@ schema:
   label_confirm: str?
   label_secure: str?
   kill_switch_entity: str?
+  # Remote access switch off = nothing from outside. On again only from the home network: the public IP the
+  # Pi detects itself (Cloudflare trace, every 10 min) plus these IPs / CIDRs (e.g. a second ISP).
+  home_networks:
+    - str
   notify_service: str?
   # Action notifications: which actions (all | secure = gates only | none) and whose (guests | others = all but admins | everyone).
   # Security notices (new phone, guest approval requests) are always sent.

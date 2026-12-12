@@ -44,6 +44,28 @@ path (`/budget/`) is a separate app and is opened with a full page navigation.
 Guests (see "Guests" below) get
 `{ "email", "displayName": "<name the admin gave>", "isAdmin": false, "isGuest": true, "validUntil": "<ISO>", "apps": [ha] }`.
 
+Everyone except the wall display also gets `"remote": { "enabled", "atHome", "canTurnOff", "canTurnOn" }`
+(see "Remote access switch" below).
+
+### Remote access switch
+`kill_switch_entity` (default `input_boolean.portal_remote_access`; missing in HA = on) **off** means
+nothing works from outside the home network: every request except `GET /api/health`, `GET/POST /api/me`
+and `/api/remote-access` answers `503 { "error": "remote_disabled" }` — HA, budget (`/budget/*`),
+car history and sync, Shēmas, admin and MCP alike (non-GET attempts are audited). Open HA live streams
+from outside end when the switch turns off. The wall display port and requests from the home network keep
+working. The state is read from HA at most every 3 s (last known value kept while HA is unreachable).
+
+Home network = the client's public IP (`X-Portal-Client-Ip` set by the Worker from `cf-connecting-ip`;
+`cf-connecting-ip` for `/mcp` and `/api/car/sync`) equals the Pi's own public IPv4 or shares its
+IPv6 /64. The Pi detects them itself every 10 min (`https://1.1.1.1/cdn-cgi/trace` and the IPv6 resolver);
+option `home_networks` adds IPs / CIDRs. Note: with carrier-grade NAT at home, other customers sharing the
+public IPv4 also count as "home" (they still need a portal login).
+
+- `GET /api/remote-access` → `{ "enabled", "atHome", "canTurnOff", "canTurnOn" }`.
+- `POST /api/remote-access` `{ "enabled": boolean }` (admins only): off from anywhere, on only from the home
+  network (403 `not_at_home`). Calls `homeassistant.turn_on/turn_off`, audits (`remote_on`/`remote_off`)
+  and sends a security notice. Errors: 403 `forbidden`, 404 `no_switch`. Answer: the new state.
+
 ### `POST /api/me` (also accepts `PUT`)
 Request (JSON): `{ "displayName": "Jānis" }` — trimmed, whitespace collapsed, 1–40 characters,
 no control characters. Response: same as `GET /api/me`. Errors: 400 `invalid_name`
@@ -79,9 +101,9 @@ Only entities the portal exposes (see "Which entities" below).
   (`config/entity_registry/get_entries`) together with the area; on errors the last known ones are kept.
 - `secure`: gate / garage / door (also `true` for guests, who get approvals instead of `requiresStepUp`);
   the UI shows these in their own section.
-- `remoteEnabled`: `false` when the kill switch (`kill_switch_entity`, default
-  `input_boolean.portal_remote_access`) is `off`. All `controls` are then empty and actions
-  return 503. A missing kill-switch entity counts as on.
+- `remoteEnabled`: `false` when the remote access switch is off (see "Remote access switch"); from outside
+  the request is then already 503, so in practice this is `true` (home network or switch on). A missing
+  switch entity counts as on.
 - `controls`: actions this user may perform on this entity (empty = read-only: user has role
   `viewer`, remote control is off, or the domain has no supported actions).
 - `requiresConfirm`: the UI must ask "are you sure?" and send `"confirm": true`.
