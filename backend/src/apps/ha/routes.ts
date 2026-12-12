@@ -1,3 +1,4 @@
+import { switchAllows } from '../../remote.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { audit, getAppRole, type User } from '../../db.js';
@@ -79,9 +80,9 @@ export function missingEntities(whitelist: Iterable<string>, states: HaState[]):
   return [...whitelist].filter((id) => !existing.has(id));
 }
 
-/** Remote control is on unless the kill-switch entity exists and is 'off'. */
+/** Remote control is on when the kill-switch entity is 'on' or doesn't exist (unavailable/unknown = off). */
 export function remoteEnabled(killSwitch: HaState | null | undefined): boolean {
-  return killSwitch?.state !== 'off';
+  return switchAllows(killSwitch);
 }
 
 export interface HaRouteDeps {
@@ -211,7 +212,7 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     registerHaStream(app, {
       events: deps.events,
       // Remote access switched off: outside streams end (reconnecting then gets 503 remote_disabled).
-      endOn: (req, id, s) => Boolean(killSwitch) && id === killSwitch && s.state === 'off' && !req.user!.kiosk && !atHome(req),
+      endOn: (req, id, s) => Boolean(killSwitch) && id === killSwitch && !switchAllows(s) && !req.user!.kiosk && !atHome(req),
       isAllowed: (id, req) => visibleTo(req.user!, currentPolicy, id),
       view: (req) => {
         const control = canControl(req);

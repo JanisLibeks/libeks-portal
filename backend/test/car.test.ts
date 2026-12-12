@@ -105,6 +105,22 @@ test('sync needs the Access service JWT and a valid device token', async () => {
   assert.deepEqual(ok.json(), { accepted: ['s1'], rejected: [] });
 });
 
+test('percent-encoded sync path still needs a device token (portal user JWT is not enough)', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  const payload = { records: [scan('evil', 1000, [])] };
+  for (const url of ['/api/car/%73ync', '/api/c%61r/sync', '/api/car/sync?x=1', '/%61pi/car/sync']) {
+    for (const email of ['user@example.com', 'admin@example.com']) {
+      const res = await app.inject({ method: 'POST', url, headers: await userHeaders(email), payload });
+      assert.equal(res.statusCode, 401, `${url} as ${email}`);
+    }
+    const ok = await app.inject({ method: 'POST', url, headers: await syncHeaders(token), payload: { records: [scan(`ok-${url}`, 1000, [])] } });
+    assert.equal(ok.statusCode, 200, `${url} with device token`);
+  }
+  const ids = (db.prepare('SELECT id FROM car_records').all() as { id: string }[]).map((r) => r.id);
+  assert.equal(ids.includes('evil'), false);
+});
+
 test('revoked device can no longer sync', async () => {
   const { app } = setup();
   const token = await newDevice(app);

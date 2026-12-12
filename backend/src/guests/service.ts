@@ -1,3 +1,4 @@
+import { switchAllows } from '../remote.js';
 import type { FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { audit, type User } from '../db.js';
@@ -168,7 +169,7 @@ export class GuestService {
     const ks = this.deps.killSwitchEntity?.trim();
     if (ks) {
       const state = await this.deps.ha.getState(ks);
-      if (state?.state === 'off') return fail('remote_disabled');
+      if (!switchAllows(state)) return fail('remote_disabled');
     }
 
     let call;

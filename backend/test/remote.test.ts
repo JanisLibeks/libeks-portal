@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HomeNetwork, homeIpv6Networks, inNetwork, parseNetwork, RemoteSwitch, traceIp, TRACE_URLS } from '../src/remote.js';
+import { HomeNetwork, homeIpv6Networks, inNetwork, parseNetwork, RemoteSwitch, switchAllows, traceIp, TRACE_URLS } from '../src/remote.js';
 import type { HaState } from '../src/ha/client.js';
 
 test('parseNetwork / inNetwork: IPv4 exact + CIDR, IPv6 /64 by default', () => {
@@ -78,12 +78,36 @@ test('RemoteSwitch caches, survives HA errors, missing entity = enabled', async 
   assert.equal(await new RemoteSwitch(ha, '').enabled(), true);
 });
 
+test('RemoteSwitch fails closed: unavailable/unknown state or HA down since start = off', async () => {
+  let state: HaState | null = { entity_id: 'input_boolean.x', state: 'unavailable', attributes: {}, last_changed: '' };
+  let fail = true;
+  const ha = {
+    getState: async () => {
+      if (fail) throw new Error('down');
+      return state;
+    },
+    callService: async () => [],
+  };
+  const sw = new RemoteSwitch(ha, 'input_boolean.x', 0);
+  assert.equal(await sw.enabled(), false); // HA never answered
+  fail = false;
+  assert.equal(await sw.enabled(), false); // unavailable
+  state = { ...state!, state: 'unknown' };
+  assert.equal(await sw.enabled(), false);
+  state = { ...state, state: 'on' };
+  assert.equal(await sw.enabled(), true);
+  fail = true;
+  assert.equal(await sw.enabled(), true); // last known kept
+  assert.equal(switchAllows(null), true); // no such entity = no switch
+  assert.equal(switchAllows({ state: 'off' }), false);
+});
+
 test('homeIpv6Networks: global IPv6 of enabled adapters as /64; link-local, ULA and IPv4 ignored', () => {
   const resp = {
     adapters: [
       {
         enabled: true,
-        ipv4: [{ address: '192.168.0.134', network_prefix: 24 }],
+        ipv4: [{ address: '192.0.2.10', network_prefix: 24 }],
         ipv6: [
           { address: '2001:db8:1:2:aaaa:bbbb:cccc:dddd', network_prefix: 64 },
           { address: 'fe80::1', network_prefix: 64 },

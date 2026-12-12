@@ -13,6 +13,11 @@ import type { HaApi } from './ha/client.js';
 /** Paths that stay open while remote access is off (the portal must still be able to say so). */
 export const OPEN_WHEN_OFF = new Set(['/api/health', '/api/me', '/api/remote-access']);
 
+/** Switch state → remote access allowed? Missing entity = no switch (allowed); otherwise only 'on'. */
+export function switchAllows(s: { state: string } | null | undefined): boolean {
+  return s === null || s === undefined || s.state === 'on';
+}
+
 export interface RemoteState {
   /** the switch is on (or there is no switch) */
   enabled: boolean;
@@ -37,19 +42,22 @@ export class RemoteSwitch {
     return this.entity !== '';
   }
 
-  /** true = remote access allowed. No switch configured or never read (HA down since start) = allowed. */
+  /**
+   * true = remote access allowed. No switch configured, or the entity doesn't exist in HA = allowed.
+   * Fails closed otherwise: only 'on' allows; 'off', 'unavailable', 'unknown' and "HA never answered
+   * since start" block (budget, car and MCP don't need HA, so a down HA must not open them).
+   */
   async enabled(): Promise<boolean> {
     if (!this.configured) return true;
     if (this.known !== null && this.clock() - this.at < this.ttlMs) return this.known;
     this.pending ??= this.ha
       .getState(this.entity)
       .then((s) => {
-        // a missing entity means "no switch" (as before): allowed
-        this.known = s?.state !== 'off';
+        this.known = switchAllows(s);
         this.at = this.clock();
         return this.known;
       })
-      .catch(() => this.known ?? true)
+      .catch(() => this.known ?? false)
       .finally(() => {
         this.pending = null;
       });

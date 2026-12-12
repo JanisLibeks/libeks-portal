@@ -29,6 +29,8 @@ export function bearer(req: FastifyRequest): string | undefined {
  */
 export function registerCarSyncRoute(app: FastifyInstance, deps: CarRouteDeps): void {
   app.post<{ Body: { records?: unknown } }>(CAR_SYNC_PATH, { bodyLimit: CAR_SYNC_BODY_LIMIT }, async (req, reply) => {
+    // Only a phone that passed the device-token check may upload (defence in depth for the auth hook).
+    if (req.carDevice === null) return reply.code(401).send({ error: 'bad_device_token' });
     const records = req.body?.records;
     if (!Array.isArray(records) || records.length === 0) return reply.code(400).send({ error: 'no_records' });
     if (records.length > MAX_RECORDS_PER_SYNC) return reply.code(400).send({ error: 'too_many_records', max: MAX_RECORDS_PER_SYNC });

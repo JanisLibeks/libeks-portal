@@ -113,7 +113,8 @@ export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync;
     const ctx: McpContext = {
       db: deps.db,
       user: req.user,
-      clientIp: header(req.headers['x-portal-client-ip'])?.trim() || header(req.headers['x-forwarded-for'])?.split(',')[0]?.trim() || undefined,
+      // set by the auth hook from cf-connecting-ip (Cloudflare); client-sent IP headers are not trusted
+      clientIp: req.clientIp,
       userAgent: header(req.headers['user-agent']),
     };
     const res = await handleMcpMessage(req.body, deps.server, ctx);

@@ -113,6 +113,12 @@ function aliasSource(events: HaEventSource | undefined) {
 
 const PUBLIC_PATHS = new Set(['/api/health']);
 
+/**
+ * The route Fastify matched (e.g. '/api/car/sync', '/budget/*'); '' when nothing matched (404).
+ * Decide which authentication applies with this, not with req.url.
+ */
+export const matchedPath = (req: FastifyRequest): string => req.routeOptions.url ?? '';
+
 const header = (req: FastifyRequest, name: string): string | undefined => {
   const v = req.headers[name];
   return Array.isArray(v) ? v[0] : v;
@@ -132,8 +138,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const mcpEnabled = Boolean(deps.mcpAud) && !deps.kiosk;
 
   // Authentication: every request except PUBLIC_PATHS must carry valid Cloudflare Access JWTs.
+  // Special cases are picked by the MATCHED route, never the raw URL: Fastify routes on the decoded
+  // path, so a raw-URL check is fooled by percent-encoding (/api/car/%73ync).
   app.addHook('onRequest', async (req, reply) => {
-    const path = req.url.split('?')[0] ?? '';
+    const path = matchedPath(req);
     if (PUBLIC_PATHS.has(path)) return;
 
     // Libeks Car phone upload: Access service token (api hostname) + the device's own token.
@@ -212,7 +220,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Remote access switch off: nothing from outside the home network (see remote.ts).
   if (!deps.kiosk) {
     app.addHook('onRequest', async (req, reply) => {
-      const path = req.url.split('?')[0] ?? '';
+      const path = matchedPath(req);
       if (OPEN_WHEN_OFF.has(path) || !remote.configured) return;
       if (await remote.enabled()) return;
       if (home.isHome(req.clientIp)) return;

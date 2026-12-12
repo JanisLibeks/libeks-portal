@@ -48,12 +48,12 @@ Everyone except the wall display also gets `"remote": { "enabled", "atHome", "ca
 (see "Remote access switch" below).
 
 ### Remote access switch
-`kill_switch_entity` (default `input_boolean.portal_remote_access`; missing in HA = on) **off** means
+`kill_switch_entity` (default `input_boolean.portal_remote_access`; missing in HA = on) anything but **on** (off, `unavailable`, `unknown`, or HA not answering since the portal started) means
 nothing works from outside the home network: every request except `GET /api/health`, `GET/POST /api/me`
 and `/api/remote-access` answers `503 { "error": "remote_disabled" }` — HA, budget (`/budget/*`),
 car history and sync, Shēmas, admin and MCP alike (non-GET attempts are audited). Open HA live streams
 from outside end when the switch turns off. The wall display port and requests from the home network keep
-working. The state is read from HA at most every 3 s (last known value kept while HA is unreachable).
+working. The state is read from HA at most every 3 s (last known value kept while HA is unreachable). Which requests are public, car sync or MCP, and this list of open paths, are decided by the **route Fastify matched**, not the raw URL, so percent-encoded paths get no special treatment.
 
 Home network = the client's public IP (`X-Portal-Client-Ip` set by the Worker from `cf-connecting-ip`;
 `cf-connecting-ip` for `/mcp` and `/api/car/sync`) equals the Pi's own public IPv4 or shares its
@@ -300,7 +300,7 @@ Browser ─► Worker (/budget, /budget/*) ─► api.libeks.eu ─► backend /
   `budget_shared_key` (password; **must equal the budget app's `portal_shared_key`**). Empty key = feature off:
   no route, no launcher tile.
 - **Authentication** as for `/api` (both Access JWTs). **Authorization**: admins, or users granted app
-  `budget`; guests and the wall display never (403). The kill switch does not apply (it only blocks HA actions).
+  `budget`; guests and the wall display never (403). The remote access switch applies as for every API route.
   The kiosk listener (port 8100) has no budget route.
 - **Methods**: GET and POST (POST: same-Origin + `application/json` enforced by the Worker). Body ≤ 1 MB (413).
 - **Upstream request**: only `accept`, `accept-language`, `content-type`, `if-none-match`, `if-modified-since`
