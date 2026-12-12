@@ -21,6 +21,7 @@ const BUDGET_TOOLS = [
   'budget_goals',
   'budget_wishlist',
   'budget_proposals',
+  'budget_weekly_review',
   'propose_plan_change',
 ];
 
@@ -134,6 +135,7 @@ test('MCP budget read tools: right upstream path + query, shared key and admin i
     'GET /budget/api/coach/goals': [200, { goals: [{ name: 'Buferis', target: 1000, saved: 320 }] }],
     'GET /budget/api/coach/wishlist': [200, { wishes: [{ name: 'Durvis', availableFrom: '2028-06' }] }],
     'GET /budget/api/coach/proposals': [200, { proposals: [] }],
+    'GET /budget/api/coach/weekly-reviews': [200, { units: 'euros', reviews: [{ id: 1, week: '2026-W50', source: 'template', headline: 'Labi' }] }],
   };
 
   assert.equal((await call(app, 'budget_periods')).structuredContent['current'], '2026-11');
@@ -147,6 +149,8 @@ test('MCP budget read tools: right upstream path + query, shared key and admin i
   assert.equal(((await call(app, 'budget_goals')).structuredContent['goals'] as unknown[]).length, 1);
   assert.equal(((await call(app, 'budget_wishlist')).structuredContent['wishes'] as { availableFrom: string }[])[0]!.availableFrom, '2028-06');
   await call(app, 'budget_proposals', { status: 'pending' });
+  assert.equal(((await call(app, 'budget_weekly_review')).structuredContent['reviews'] as { week: string }[])[0]!.week, '2026-W50');
+  await call(app, 'budget_weekly_review', { limit: 99 });
 
   const urls = seen.map((x) => `${x.method} ${x.url}`);
   assert.deepEqual(urls, [
@@ -158,6 +162,8 @@ test('MCP budget read tools: right upstream path + query, shared key and admin i
     'GET /budget/api/coach/goals',
     'GET /budget/api/coach/wishlist',
     'GET /budget/api/coach/proposals?status=pending',
+    'GET /budget/api/coach/weekly-reviews?limit=1',
+    'GET /budget/api/coach/weekly-reviews?limit=10',
   ].map((u) => u.replace(/%20/g, '+')));
   for (const x of seen) {
     assert.equal(x.headers['x-budget-key'], KEY);

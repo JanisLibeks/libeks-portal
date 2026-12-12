@@ -123,6 +123,25 @@ export function budgetTools(deps: BudgetMcpDeps): McpTool[] {
       run: (a, ctx) => call(ctx, 'GET', 'coach/proposals', { query: { status: str(a['status']) } }),
     },
     {
+      name: 'budget_weekly_review',
+      title: 'Weekly review',
+      description:
+        'The app\'s Sunday weekly review(s), newest first (default: the latest only; `limit` up to 10 to see the trend). Each: ISO week, ' +
+        'period, source ("ai" = written by Claude, "template" = from the facts only), headline and bullets (Latvian), per-goal verdict ' +
+        '(on_track / at_risk / unrealistic / no_deadline / reached) with a note, the monthly amount needed and the deadline, the ' +
+        'pending proposals it created, and its facts (overall status, left, top overruns / underruns, average monthly surplus, wish ' +
+        'date changes, unsorted transactions). Empty list = no review yet.',
+      inputSchema: {
+        type: 'object',
+        properties: { limit: { type: 'number', minimum: 1, maximum: 10, description: 'How many reviews (default 1, max 10).' } },
+        additionalProperties: false,
+      },
+      run: (a, ctx) => {
+        const raw = typeof a['limit'] === 'number' && Number.isFinite(a['limit']) ? Math.trunc(a['limit']) : 1;
+        return call(ctx, 'GET', 'coach/weekly-reviews', { query: { limit: Math.min(10, Math.max(1, raw)) } });
+      },
+    },
+    {
       name: 'propose_plan_change',
       title: 'Propose a plan change',
       description:

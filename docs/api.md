@@ -364,6 +364,7 @@ are the user's own. Budget app errors (`{ error, message }`, e.g. `unknown_line`
 | `budget_goals` | — | `GET coach/goals` — target, saved, deadline, status, forecast |
 | `budget_wishlist` | — | `GET coach/wishlist` — price/range, priority, status, when affordable ("pieejams") |
 | `budget_proposals` | `status?` (`pending` / `accepted` / `rejected`) | `GET coach/proposals` |
+| `budget_weekly_review` | `limit?` (1–10, default 1 = latest) | `GET coach/weekly-reviews` — the app's Sunday reviews, newest first: headline, bullets, goal verdicts, created proposals, facts |
 | `propose_plan_change` | `title`, `reason?`, `scope` (`current` / `next` / `once`), `period?` (only for `once`), `changes: [{ line, to, from? }]` (euros) | `POST coach/proposals` |
 
 All budget tools are `readOnlyHint: true` except `propose_plan_change` (`readOnlyHint: false`,
