@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { recordsOf, type PhoneRecord } from './store.js';
+import { APP_LOG, recordsOf, type PhoneRecord } from './store.js';
 
 /**
  * Read-only views over synced Libeks Car records, shared by the Auto tile API and the MCP tools.
@@ -126,11 +126,11 @@ export function mileageView(rec: PhoneRecord): MileageView {
 /** Every car that has synced (non-demo) records, with its last scan and mileage check. */
 export function listCars(db: DatabaseSync): CarView[] {
   const rows = db
-    .prepare('SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE demo = 0 GROUP BY car_id ORDER BY car_id')
+    .prepare(`SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE demo = 0 AND kind != '${APP_LOG}' GROUP BY car_id ORDER BY car_id`)
     .all() as { car_id: string; n: number; last: number | null }[];
   return rows.map((r) => {
     const latest = db
-      .prepare('SELECT body FROM car_records WHERE car_id = ? AND demo = 0 ORDER BY created_at DESC LIMIT 1')
+      .prepare(`SELECT body FROM car_records WHERE car_id = ? AND demo = 0 AND kind != '${APP_LOG}' ORDER BY created_at DESC LIMIT 1`)
       .get(r.car_id) as { body: string } | undefined;
     const app = latest ? (JSON.parse(latest.body) as PhoneRecord).app : undefined;
     const scan = recordsOf(db, r.car_id, 'scan', 1)[0];

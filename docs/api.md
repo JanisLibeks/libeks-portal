@@ -329,7 +329,10 @@ Browser ─► Worker (/budget, /budget/*) ─► api.libeks.eu ─► backend /
 The Libeks Car phone app uploads its history records (scans, fault reads, live recordings, mileage
 checks, coding backups, notes). The portal only stores and shows them; **nothing here can talk to a car**.
 Records stay in the app's SQLite database on the Pi (`/data`). Example (demo) records are stored but
-hidden from every view.
+hidden from every view. Kind `app-log` is the phone app's own diagnostic log of one app session (engine.log
+and the trace blocks of failed jobs, see `backend/src/apps/car/appLogs.ts`): it is not car history, so the
+car list, record counts and history lists skip it unless `kind=app-log` is asked for. carId `app` = no car
+selected in that session.
 
 ### `POST /api/car/sync` — phone upload
 Not a portal-user request. Authentication:
@@ -369,7 +372,10 @@ One server for several apps (`backend/src/mcp/server.ts`, a small tool registry)
 
 **Libeks Car** (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
 `get_live_recordings {car_id, recording_id?, limit?}`, `get_history {car_id, kind?, limit?, record_id?}`,
-`explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen).
+`explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen),
+`list_app_sessions {car_id?, with_errors?, limit?}` (the phone app's own sessions: version, car, protocol, jobs
+run/failed, distinct errors), `get_app_log {session_id, part?: engine|trace, grep?, context?, offset?, limit?}`
+(engine.log lines, or the EdiabasLib trace blocks of failed jobs; grep = text or /regex/).
 There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
 
 **Libeks Budget** (money coach; listed only while the budget proxy is configured, i.e. `budget_shared_key` set).

@@ -197,7 +197,7 @@ test('MCP: needs the MCP Access JWT of an admin', async () => {
   assert.equal(ok.statusCode, 200);
   assert.deepEqual(
     ok.json().result.tools.map((t: { name: string }) => t.name),
-    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault'],
+    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_app_sessions', 'get_app_log'],
   );
 });
 
@@ -242,4 +242,65 @@ test('MCP: initialize, notifications and tool calls', async () => {
   const unknown = (await handleMcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'clear_faults', arguments: {} } }, db)) as { error: { code: number } };
   assert.equal(unknown.error.code, -32602);
   assert.equal((await app.inject({ method: 'GET', url: '/mcp', headers: await mcpHeaders('admin@example.com') })).statusCode, 405);
+});
+
+const appLogRecord = (id: string, at: number, carId: string, failed: number) => ({
+  schema: 1,
+  id,
+  kind: 'app-log',
+  carId,
+  createdAt: at,
+  title: `App session ${id}`,
+  summary: `${failed} failed`,
+  app: { version: '0.22.0', demo: false },
+  data: {
+    session: id.replace('log-', ''),
+    startedAt: at,
+    running: false,
+    appVersion: '0.22.0',
+    carId,
+    protocol: 'D-CAN',
+    jobs: { started: 3, ok: 3 - failed, failed },
+    errors: failed ? [{ count: failed, text: 'C_C_LESEN on D_KBM: ERROR_BIN_BUFFER' }] : [],
+    engineLog: ['10:00:00.000 I [1] App start.', '10:00:01.000 I [5] Job #1 start: C_C_LESEN on D_KBM', '10:00:01.200 I [5] Job #1 failed in 200 ms: C_C_LESEN on D_KBM: ERROR_BIN_BUFFER', '10:00:02.000 I [5] Job #2 ok in 50 ms'].join('\n'),
+    trace: "executeJob('d_kbm.grp'): 'C_C_LESEN'\nerror: ERROR_BIN_BUFFER",
+    traceBytes: 25_000_000,
+    traceBlocks: 1,
+  },
+});
+
+test('app logs: kept out of car lists, served by list_app_sessions / get_app_log', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/car/sync',
+    headers: await syncHeaders(token),
+    payload: { records: [scan('s1', 1000, []), appLogRecord('log-a', 2000, 'e91', 1), appLogRecord('log-b', 3000, 'app', 0)] },
+  });
+  assert.deepEqual(res.json().rejected, []);
+  const call = async (name: string, args: Record<string, unknown>) =>
+    ((await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db)) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
+
+  // no phantom car "app", logs not in the history list or the record count
+  const cars = (await call('list_cars', {})).structuredContent['cars'] as { carId: string; records: number }[];
+  assert.deepEqual(cars.map((c) => [c.carId, c.records]), [['e38', 1]]);
+  assert.equal(((await call('get_history', { car_id: 'e91' })).structuredContent['entries'] as unknown[]).length, 0);
+  assert.equal(((await call('get_history', { car_id: 'e91', kind: 'app-log' })).structuredContent['entries'] as unknown[]).length, 1);
+
+  const all = (await call('list_app_sessions', {})).structuredContent['sessions'] as { id: string; carId: string | null; jobs: { failed: number } }[];
+  assert.deepEqual(all.map((s) => [s.id, s.carId]), [['log-b', null], ['log-a', 'e91']]);
+  assert.deepEqual(((await call('list_app_sessions', { with_errors: true })).structuredContent['sessions'] as { id: string }[]).map((s) => s.id), ['log-a']);
+  assert.deepEqual(((await call('list_app_sessions', { car_id: 'e91' })).structuredContent['sessions'] as { id: string }[]).map((s) => s.id), ['log-a']);
+
+  const failed = (await call('get_app_log', { session_id: 'log-a', grep: 'failed', context: 1 })).structuredContent as { lines: string[]; matchedLines: number };
+  assert.equal(failed.matchedLines, 3);
+  assert.match(failed.lines[1]!, /^3: .*ERROR_BIN_BUFFER/);
+  const paged = (await call('get_app_log', { session_id: 'log-a', limit: 2 })).structuredContent as { lines: string[]; nextOffset: number | null; totalLines: number };
+  assert.deepEqual([paged.lines.length, paged.nextOffset, paged.totalLines], [2, 2, 4]);
+  const trace = (await call('get_app_log', { session_id: 'log-a', part: 'trace', grep: '/error: \\w+/' })).structuredContent as { lines: string[]; note: string };
+  assert.deepEqual(trace.lines, ['2: error: ERROR_BIN_BUFFER']);
+  assert.match(trace.note, /failed/);
+  assert.equal((await call('get_app_log', { session_id: 'log-a', grep: '/(/' })).structuredContent['error'], 'bad_grep');
+  assert.equal((await call('get_app_log', { session_id: 's1' })).isError, true); // a scan is not an app log
 });
