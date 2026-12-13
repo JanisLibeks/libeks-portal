@@ -12,7 +12,7 @@ import { makeKeys, sign } from './helpers.js';
 
 const KEY = 'budget-shared-secret-0123456789';
 const MCP_AUD = 'mcp-aud';
-const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault'];
+const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_app_sessions', 'get_app_log'];
 const BUDGET_TOOLS = [
   'budget_periods',
   'budget_status',

@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { getRecord, listRecords, RECORD_KINDS, recordsOf, type RecordKind } from './store.js';
 import { handleMcpMessage, type McpTool } from '../../mcp/server.js';
 import { explainFault, faultHistory, listCars, liveRecordings, scanView } from './summary.js';
+import { appLog, appSessions } from './appLogs.js';
 
 /**
  * MCP tools for the synced Libeks Car history (served by the portal MCP server, mcp/server.ts).
@@ -16,7 +17,8 @@ export { MCP_PATH } from '../../mcp/server.js';
 
 export const CAR_INSTRUCTIONS =
   'Libeks Car: read-only access to diagnostics the phone app synced (BMW E38 / E91). Nothing here can change a car. ' +
-  'Start with list_cars. Fault texts are as stored by the app; label your own interpretation as such.';
+  'Start with list_cars. Fault texts are as stored by the app; label your own interpretation as such. ' +
+  'For problems with the app itself (failed jobs, connection, cable): list_app_sessions, then get_app_log.';
 
 const carArg = { car_id: { type: 'string', description: 'Car id from list_cars, e.g. "e38" or "e91".' } };
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -115,6 +117,52 @@ export const TOOLS: McpTool[] = [
     run: (a, { db }) => explainFault(db, s(a['car_id']), s(a['module_id']), s(a['code'])) ?? { error: 'not_found', message: 'This fault is not in the synced scans.' },
   },
 ];
+
+TOOLS.push(
+  {
+    name: 'list_app_sessions',
+    title: 'App sessions (diagnostic logs)',
+    description:
+      'Recent sessions of the Libeks Car phone app, newest first: app version, car, protocol, cable, how many jobs ran / failed, and the distinct error messages. Use it to see how the app itself behaved on a test (connection, cable, failing jobs); then get_app_log for details.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        car_id: { type: 'string', description: 'Only sessions that used this car (e.g. "e38").' },
+        with_errors: { type: 'boolean', description: 'Only sessions with failed jobs or errors (default false).' },
+        limit: { type: 'number', minimum: 1, maximum: 50 },
+      },
+      additionalProperties: false,
+    },
+    run: (a, { db }) => ({ sessions: appSessions(db, { carId: s(a['car_id']) || undefined, withErrors: a['with_errors'] === true, limit: n(a['limit'], 10) }) }),
+  },
+  {
+    name: 'get_app_log',
+    title: 'App session log',
+    description:
+      'Lines of one app session (id from list_app_sessions). part "engine" (default) = engine.log: every job with its module, duration and result or error, USB / cable / interface events. part "trace" = the EdiabasLib trace (ifh.trc) blocks of the jobs that failed: telegrams and every ECU-file instruction before the error. grep (text or /regex/) with context lines; page with offset/limit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        session_id: { type: 'string' },
+        part: { type: 'string', enum: ['engine', 'trace'] },
+        grep: { type: 'string' },
+        context: { type: 'number', minimum: 0, maximum: 50 },
+        offset: { type: 'number', minimum: 0 },
+        limit: { type: 'number', minimum: 1, maximum: 2000 },
+      },
+      required: ['session_id'],
+      additionalProperties: false,
+    },
+    run: (a, { db }) =>
+      appLog(db, s(a['session_id']), {
+        part: a['part'] === 'trace' ? 'trace' : 'engine',
+        grep: s(a['grep']) || undefined,
+        context: n(a['context'], 0),
+        offset: n(a['offset'], 0),
+        limit: n(a['limit'], 300),
+      }) ?? { error: 'not_found', message: 'No such app session synced.' },
+  },
+);
 
 /** Car tools only (tests); the portal serves the whole registry, see mcp/server.ts. */
 export function handleMcp(msg: unknown, db: DatabaseSync): Promise<object | null> {
