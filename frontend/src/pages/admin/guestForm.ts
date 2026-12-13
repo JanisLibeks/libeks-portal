@@ -1,3 +1,4 @@
+import { greet } from '../../i18n/vocative';
 /** Pure helpers for the guest form (tested). */
 
 export type DurationPreset = 'h1' | 'tonight' | 'd1' | 'd3' | 'custom';
@@ -49,7 +50,7 @@ export const PORTAL_URL = 'https://libeks.eu';
 
 /** The message the admin sends to the guest (WhatsApp etc.). */
 export function shareText(name: string, email: string, validUntil: string | Date, timeZone?: string): string {
-  return `Sveiks, ${name}! Atver ${PORTAL_URL} un ielogojies ar Google (${email}). Piekļuve līdz ${formatLv(validUntil, timeZone)}.`;
+  return `${greet(name)} Atver ${PORTAL_URL} un ielogojies ar Google (${email}). Piekļuve līdz ${formatLv(validUntil, timeZone)}.`;
 }
 
 /** Seconds left until an ISO time (never negative). */

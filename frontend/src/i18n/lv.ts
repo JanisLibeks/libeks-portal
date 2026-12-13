@@ -1,4 +1,6 @@
 /** All UI strings (Latvian). */
+import { greet } from './vocative';
+
 /** Shēmas GitHub sync errors (backend codes) in plain words. */
 const SYNC_ERRORS: Record<string, string> = {
   github_bad_token: 'GitHub token nav derīgs vai beidzies — ieliec jaunu Libeks Portal opcijās',
@@ -12,7 +14,7 @@ export const t = {
   brand: 'libeks',
   hudBrand: 'LIBEKS // PORTĀLS',
   logout: 'Iziet',
-  greeting: (name: string) => `Sveiks, ${name}!`,
+  greeting: (name: string) => greet(name),
   launcherSubtitle: 'Izvēlies lietotni',
   noApps: 'Tev vēl nav piešķirta neviena lietotne. Sazinies ar administratoru.',
 

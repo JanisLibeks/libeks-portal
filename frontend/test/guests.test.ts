@@ -32,7 +32,7 @@ describe('datetime-local round trip', () => {
 describe('share text', () => {
   it('contains name, portal link, email and the end time', () => {
     const text = shareText('Pēteris', 'peteris@example.com', '2026-12-01T21:00:00Z', 'Europe/Riga');
-    expect(text).toContain('Sveiks, Pēteris!');
+    expect(text).toContain('Sveiks, Pēteri!');
     expect(text).toContain('https://libeks.eu');
     expect(text).toContain('(peteris@example.com)');
     expect(text).toContain(formatLv('2026-12-01T21:00:00Z', 'Europe/Riga'));
