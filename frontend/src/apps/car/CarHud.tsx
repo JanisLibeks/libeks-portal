@@ -179,7 +179,11 @@ export function CarHud() {
     <div className="flex flex-col gap-5 pb-6">
       {head}
       {!car ? (
-        <p className={`${hudPanel} p-5 text-sm text-muted`}>{c.empty}</p>
+        <>
+          <p className={`${hudPanel} p-5 text-sm text-muted`}>{c.empty}</p>
+          {/* The phone needs a device token before the first sync, so the list must show without a car too. */}
+          <DevicesSection />
+        </>
       ) : (
         <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[260px_minmax(0,1fr)_360px] lg:items-start lg:gap-6">
           <div className="flex flex-col gap-3">
