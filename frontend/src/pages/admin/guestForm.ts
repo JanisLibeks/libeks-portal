@@ -77,3 +77,24 @@ export function shareText(name: string, email: string, validUntil: string | Date
 
 /** Seconds left until an ISO time (never negative). */
 export const secondsLeft = (iso: string, now: number = Date.now()) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));
+
+export interface PastGuest {
+  email: string;
+  name: string;
+  /** devices of their latest grant (pre-ticked when picked) */
+  entities: string[];
+}
+
+/** Earlier guests, one per email (latest grant wins), newest first — for quick picks in the form. */
+export function pastGuests(guests: { email: string; name: string; entities: string[]; createdAt: string }[], max = 8): PastGuest[] {
+  const seen = new Map<string, PastGuest & { at: string }>();
+  for (const g of guests) {
+    const key = g.email.trim().toLowerCase();
+    const prev = seen.get(key);
+    if (!prev || g.createdAt > prev.at) seen.set(key, { email: g.email, name: g.name, entities: g.entities, at: g.createdAt });
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, max)
+    .map(({ email, name, entities }) => ({ email, name, entities }));
+}

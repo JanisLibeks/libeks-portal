@@ -55,6 +55,7 @@ export const ta = {
       name: 'Vārds',
       devices: 'Ierīces',
       allInGroup: 'Visas grupā',
+      previous: 'Iepriekšējie viesi — pieskaries, lai aizpildītu',
       duration: 'Ilgums',
       presets: { h1: '1 stunda', tonight: 'Līdz šovakaram 23:00', d1: '1 diena', d3: '3 dienas', custom: 'Cits…' } as Record<string, string>,
       until: 'Līdz',

@@ -10,7 +10,7 @@ import { useAdminMutations, useGuests, type Guest } from './api';
 import { useTheme } from '../../theme/theme';
 import { useNow } from '../../apps/ha/Tiles';
 import { GuestCardHud } from './hud';
-import { formatLv, fromLocalInput, guestGroups, PRESETS, presetUntil, shareText, toggleAll, toLocalInput, type DurationPreset, type GuestGroup } from './guestForm';
+import { formatLv, fromLocalInput, guestGroups, pastGuests, PRESETS, presetUntil, shareText, toggleAll, toLocalInput, type DurationPreset, type GuestGroup, type PastGuest } from './guestForm';
 
 const groupLabel = (g: GuestGroup) => (g === 'gates' ? t.ha.gates : t.ha.groups[g]);
 
@@ -42,6 +42,7 @@ export function GuestsTab({ onError }: { onError: (m: string) => void }) {
           setCreated(g);
         }}
         onError={fail}
+        past={pastGuests(q.data?.guests ?? [])}
       />
     );
 
@@ -92,7 +93,17 @@ export function GuestsTab({ onError }: { onError: (m: string) => void }) {
   );
 }
 
-function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onCreated: (g: Guest) => void; onError: (e: unknown) => void }) {
+function GuestForm({
+  onCancel,
+  onCreated,
+  onError,
+  past,
+}: {
+  onCancel: () => void;
+  onCreated: (g: Guest) => void;
+  onError: (e: unknown) => void;
+  past: PastGuest[];
+}) {
   const ents = useHaEntities();
   const { addGuest } = useAdminMutations();
   const [email, setEmail] = useState('');
@@ -104,6 +115,19 @@ function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onC
 
   const groups = useMemo(() => guestGroups(ents.data?.entities ?? []), [ents.data]);
   const until = preset === 'custom' ? fromLocalInput(custom) : presetUntil(preset, new Date());
+
+  /** Earlier guest: fill name + email and tick the devices of their last grant that still exist. */
+  const pick = (p: PastGuest) => {
+    const existing = new Set((ents.data?.entities ?? []).map((e) => e.entityId));
+    setEmail(p.email);
+    setName(p.name);
+    setSelected(new Set(p.entities.filter((id) => existing.has(id))));
+  };
+  const pickByEmail = (value: string) => {
+    setEmail(value);
+    const p = past.find((x) => x.email.toLowerCase() === value.trim().toLowerCase());
+    if (p && !name.trim()) setName(p.name);
+  };
 
   const toggle = (id: string) =>
     setSelected((prev) => {
@@ -133,13 +157,50 @@ function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onC
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-5">
       <h2 className="text-lg font-semibold">{ta.admin.guests.add}</h2>
+      {past.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-sm">{ta.admin.guests.previous}</p>
+          <div className="flex flex-wrap gap-2">
+            {past.map((p) => {
+              const on = p.email.toLowerCase() === email.trim().toLowerCase();
+              return (
+                <button
+                  key={p.email}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => pick(p)}
+                  className={`tap flex min-h-11 max-w-full flex-col items-start justify-center rounded-xl border px-3 py-1 text-left ${on ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}`}
+                >
+                  <span className="text-sm font-medium">{p.name}</span>
+                  <span className="max-w-full truncate text-xs text-muted">{p.email}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <label className="block space-y-1 text-sm">
         <span>{ta.admin.guests.name}</span>
         <input required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} className={input} />
       </label>
       <label className="block space-y-1 text-sm">
         <span>{ta.admin.guests.email}</span>
-        <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" className={input} />
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => pickByEmail(e.target.value)}
+          autoComplete="off"
+          list="past-guest-emails"
+          className={input}
+        />
+        <datalist id="past-guest-emails">
+          {past.map((p) => (
+            <option key={p.email} value={p.email}>
+              {p.name}
+            </option>
+          ))}
+        </datalist>
       </label>
 
       <fieldset className="space-y-2">

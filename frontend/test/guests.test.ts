@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGuest } from '../src/pages/admin/api';
-import { formatLv, fromLocalInput, guestGroups, presetUntil, secondsLeft, shareText, toggleAll, toLocalInput } from '../src/pages/admin/guestForm';
+import { formatLv, fromLocalInput, guestGroups, pastGuests, presetUntil, secondsLeft, shareText, toggleAll, toLocalInput } from '../src/pages/admin/guestForm';
 import type { HaEntity } from '../src/api/types';
 import { approvalActionText } from '../src/pages/admin/actionText';
 import { approvalMessage } from '../src/apps/ha/approvals';
@@ -143,5 +143,24 @@ describe('guest form device groups', () => {
     const one = toggleAll(new Set(['x', 'a']), ['a', 'b']);
     expect([...one].sort()).toEqual(['a', 'b', 'x']);
     expect([...toggleAll(one, ['a', 'b'])]).toEqual(['x']);
+  });
+});
+
+describe('past guests for quick picks', () => {
+  const g = (email: string, name: string, createdAt: string, entities: string[] = []) => ({ email, name, createdAt, entities });
+  it('one entry per email (case-insensitive), latest grant wins, newest first', () => {
+    const list = pastGuests([
+      g('a@x.lv', 'Anna', '2026-12-01T10:00:00Z', ['switch.a']),
+      g('b@x.lv', 'Bērziņš', '2026-12-05T10:00:00Z'),
+      g('A@x.lv', 'Anna K', '2026-12-10T10:00:00Z', ['switch.b']),
+    ]);
+    expect(list).toEqual([
+      { email: 'A@x.lv', name: 'Anna K', entities: ['switch.b'] },
+      { email: 'b@x.lv', name: 'Bērziņš', entities: [] },
+    ]);
+  });
+  it('caps the list', () => {
+    const many = Array.from({ length: 12 }, (_, i) => g(`g${i}@x.lv`, `G${i}`, `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00Z`));
+    expect(pastGuests(many, 3).map((p) => p.name)).toEqual(['G11', 'G10', 'G9']);
   });
 });
