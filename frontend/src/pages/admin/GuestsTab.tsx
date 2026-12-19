@@ -2,7 +2,6 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import { isFingerprintCancel } from '../../auth/fingerprint';
 import { useHaEntities } from '../../api/queries';
-import { groupEntities } from '../../apps/ha/format';
 import { Icon } from '../../components/Icon';
 import { ErrorState, Skeleton } from '../../components/States';
 import { t } from '../../i18n/lv';
@@ -11,7 +10,9 @@ import { useAdminMutations, useGuests, type Guest } from './api';
 import { useTheme } from '../../theme/theme';
 import { useNow } from '../../apps/ha/Tiles';
 import { GuestCardHud } from './hud';
-import { formatLv, fromLocalInput, PRESETS, presetUntil, shareText, toLocalInput, type DurationPreset } from './guestForm';
+import { formatLv, fromLocalInput, guestGroups, PRESETS, presetUntil, shareText, toggleAll, toLocalInput, type DurationPreset, type GuestGroup } from './guestForm';
+
+const groupLabel = (g: GuestGroup) => (g === 'gates' ? t.ha.gates : t.ha.groups[g]);
 
 const input = 'h-12 w-full rounded-xl border border-line bg-surface-2 px-4 text-base text-text focus:border-accent focus:outline-none';
 
@@ -101,7 +102,7 @@ function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onC
   const [custom, setCustom] = useState(() => toLocalInput(presetUntil('d1', new Date())));
   const [needsApproval, setNeedsApproval] = useState(true);
 
-  const groups = useMemo(() => groupEntities(ents.data?.entities ?? []), [ents.data]);
+  const groups = useMemo(() => guestGroups(ents.data?.entities ?? []), [ents.data]);
   const until = preset === 'custom' ? fromLocalInput(custom) : presetUntil(preset, new Date());
 
   const toggle = (id: string) =>
@@ -144,9 +145,27 @@ function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onC
       <fieldset className="space-y-2">
         <legend className="mb-1 text-sm">{ta.admin.guests.devices}</legend>
         {ents.isPending && <Skeleton className="h-24" />}
-        {groups.map(([group, list]) => (
+        {groups.map(([group, list]) => {
+          const ids = list.map((e) => e.entityId);
+          const count = ids.filter((id) => selected.has(id)).length;
+          return (
           <div key={group} className="space-y-1.5">
-            <p className="text-xs font-semibold tracking-wider text-muted uppercase">{t.ha.groups[group]}</p>
+            <label className="tap flex min-h-11 items-center gap-2 text-xs font-semibold tracking-wider text-muted uppercase">
+              <input
+                type="checkbox"
+                className="size-5 accent-[var(--color-accent)]"
+                checked={count === ids.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = count > 0 && count < ids.length;
+                }}
+                onChange={() => setSelected((prev) => toggleAll(prev, ids))}
+                aria-label={`${ta.admin.guests.allInGroup}: ${groupLabel(group)}`}
+              />
+              <span className="flex-1">{groupLabel(group)}</span>
+              <span className="font-normal normal-case tracking-normal">
+                {count}/{ids.length}
+              </span>
+            </label>
             <div className="grid grid-cols-2 gap-2">
               {list.map((e) => (
                 <label
@@ -159,7 +178,8 @@ function GuestForm({ onCancel, onCreated, onError }: { onCancel: () => void; onC
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
       </fieldset>
 
       <fieldset className="space-y-2">

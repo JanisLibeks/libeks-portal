@@ -54,6 +54,7 @@ export const ta = {
       email: 'Google e-pasts',
       name: 'Vārds',
       devices: 'Ierīces',
+      allInGroup: 'Visas grupā',
       duration: 'Ilgums',
       presets: { h1: '1 stunda', tonight: 'Līdz šovakaram 23:00', d1: '1 diena', d3: '3 dienas', custom: 'Cits…' } as Record<string, string>,
       until: 'Līdz',

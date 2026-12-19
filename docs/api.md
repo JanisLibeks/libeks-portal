@@ -96,7 +96,7 @@ Only entities the portal exposes (see "Which entities" below).
   ]
 }
 ```
-- `name`: HA's friendly name without the device-name prefix ("Output 1 Virtuve" → "Virtuve").
+- `name`: HA's friendly name without the device-name prefix ("Output 1 Virtuve" → "Virtuve"), unless the short name would clash with another exposed entity (two gates whose entities are both "Home" keep "Pagalma vārti Home" / "Garāžas vārti Home").
 - `area`: the entity's HA area (or its device's area); omitted when none. Area and device are
   resolved through `POST /api/template` (`area_name`, `device_attr`) and cached for 5 minutes.
 - `aliases`: the entity's HA aliases (Settings → Entities → Voice assistants → Aliases), used by the

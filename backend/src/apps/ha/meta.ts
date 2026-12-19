@@ -82,6 +82,25 @@ export function shortName(name: string, device: string): string {
   return name;
 }
 
+/**
+ * IDs whose short name would clash with another entity's name (e.g. two gate devices whose
+ * entities are both called "Home"): these keep their full "<device> <entity>" name.
+ */
+export function ambiguousShortNames(entries: { id: string; name: string; device: string }[]): Set<string> {
+  const byName = new Map<string, { id: string; shortened: boolean }[]>();
+  for (const e of entries) {
+    const short = shortName(e.name, e.device);
+    const key = short.trim().toLocaleLowerCase('lv');
+    byName.set(key, [...(byName.get(key) ?? []), { id: e.id, shortened: short !== e.name }]);
+  }
+  const out = new Set<string>();
+  for (const list of byName.values()) {
+    if (list.length < 2) continue;
+    for (const e of list) if (e.shortened) out.add(e.id);
+  }
+  return out;
+}
+
 export interface MetaSource {
   /** Makes sure these entities are resolved (cached; never throws). */
   load(ids: string[]): Promise<void>;

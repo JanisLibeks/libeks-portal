@@ -1,5 +1,27 @@
 import { greet } from '../../i18n/vocative';
+import type { HaEntity } from '../../api/types';
+import { groupEntities, type Group } from '../../apps/ha/format';
 /** Pure helpers for the guest form (tested). */
+
+export type GuestGroup = 'gates' | Group;
+
+/** Device groups for the guest form: gates/doors (secure) first, then the usual domain groups. */
+export function guestGroups(entities: HaEntity[]): [GuestGroup, HaEntity[]][] {
+  const gates = entities.filter((e) => e.secure).sort((a, b) => a.name.localeCompare(b.name, 'lv'));
+  const rest = groupEntities(entities.filter((e) => !e.secure));
+  return gates.length > 0 ? [['gates', gates], ...rest] : rest;
+}
+
+/** Whole-category tick: all ticked → untick all; otherwise tick all. */
+export function toggleAll(selected: ReadonlySet<string>, ids: string[]): Set<string> {
+  const next = new Set(selected);
+  const all = ids.every((id) => next.has(id));
+  for (const id of ids) {
+    if (all) next.delete(id);
+    else next.add(id);
+  }
+  return next;
+}
 
 export type DurationPreset = 'h1' | 'tonight' | 'd1' | 'd3' | 'custom';
 

@@ -9,7 +9,7 @@ import { SILENT, type Notifier } from './notify.js';
 import type { HaEventSource } from '../../ha/ws.js';
 import { registerHaStream } from './stream.js';
 import type { StepUpGate } from '../../auth/webauthn.js';
-import { NO_META_SOURCE, shortName, type EntityMeta, type MetaSource } from './meta.js';
+import { ambiguousShortNames, NO_META_SOURCE, shortName, type EntityMeta, type MetaSource } from './meta.js';
 
 /** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
@@ -64,11 +64,11 @@ export function toPublicEntity(
 
 export type PublicEntity = ReturnType<typeof toPublicEntity>;
 
-/** Adds the HA room and drops the device-name prefix from the name. */
-export function withMeta(e: PublicEntity, meta: EntityMeta): PublicEntity & { area?: string; aliases?: string[] } {
+/** Adds the HA room and drops the device-name prefix from the name (unless `keepFullName`). */
+export function withMeta(e: PublicEntity, meta: EntityMeta, keepFullName = false): PublicEntity & { area?: string; aliases?: string[] } {
   return {
     ...e,
-    name: shortName(e.name, meta.device),
+    name: keepFullName ? e.name : shortName(e.name, meta.device),
     ...(meta.area ? { area: meta.area } : {}),
     ...(meta.aliases?.length ? { aliases: meta.aliases } : {}),
   };
@@ -143,7 +143,9 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const secureNeedsConfirm = !deps.stepUp;
   const atHome = (req: FastifyRequest) => deps.isHome?.(req) ?? false;
   const meta = deps.meta ?? NO_META_SOURCE;
-  const decorate = (e: PublicEntity) => withMeta(e, meta.get(e.entityId));
+  // Entities whose short name would clash with another one keep their full name (updated with every list).
+  let fullName = new Set<string>();
+  const decorate = (e: PublicEntity) => withMeta(e, meta.get(e.entityId), fullName.has(e.entityId));
 
   const warnOnce = (req: FastifyRequest, key: string, obj: object, msg: string) => {
     if (warned.has(key)) return;
@@ -195,7 +197,12 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     if (!req.user!.kiosk && !atHome(req)) lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
     const visible = states.filter((s) => visibleTo(req.user!, policy, s.entity_id));
-    await meta.load(visible.map((s) => s.entity_id));
+    // Names are made unique over everything the portal exposes, so guests see the same names as owners.
+    const exposed = states.filter((s) => policy.allowed.has(s.entity_id));
+    await meta.load(exposed.map((s) => s.entity_id));
+    fullName = ambiguousShortNames(
+      exposed.map((s) => ({ id: s.entity_id, name: toPublicEntity(s).name, device: meta.get(s.entity_id).device })),
+    );
     return {
       remoteEnabled: enabled,
       entities: visible.map((s) => decorate(toPublicEntity(s, view))),

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGuest } from '../src/pages/admin/api';
-import { formatLv, fromLocalInput, presetUntil, secondsLeft, shareText, toLocalInput } from '../src/pages/admin/guestForm';
+import { formatLv, fromLocalInput, guestGroups, presetUntil, secondsLeft, shareText, toggleAll, toLocalInput } from '../src/pages/admin/guestForm';
+import type { HaEntity } from '../src/api/types';
 import { approvalActionText } from '../src/pages/admin/actionText';
 import { approvalMessage } from '../src/apps/ha/approvals';
 import { isPending } from '../src/api/types';
@@ -111,5 +112,36 @@ describe('createGuest: fingerprint for guests with gates', () => {
     const sign = vi.fn();
     await expect(createGuest(guest, sign)).rejects.toMatchObject({ code: 'stepup_enrollment_required' });
     expect(sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('guest form device groups', () => {
+  const ent = (entityId: string, name: string, secure = false): HaEntity => ({
+    entityId,
+    domain: entityId.split('.')[0]!,
+    name,
+    state: 'off',
+    attributes: {},
+    lastChanged: '',
+    controls: [],
+    requiresConfirm: false,
+    requiresStepUp: secure,
+    secure,
+  });
+  it('puts gates (secure switches) in their own first group, not under lights', () => {
+    const groups = guestGroups([
+      ent('light.a', 'Virtuve'),
+      ent('switch.pagalma_varti', 'Pagalma vārti Home', true),
+      ent('switch.garazas_varti', 'Garāžas vārti Home', true),
+      ent('cover.x', 'Uz ielu'),
+    ]);
+    expect(groups.map(([g]) => g)).toEqual(['gates', 'light', 'cover']);
+    expect(groups[0]![1].map((e) => e.name)).toEqual(['Garāžas vārti Home', 'Pagalma vārti Home']);
+    expect(groups[1]![1].map((e) => e.entityId)).toEqual(['light.a']);
+  });
+  it('whole-category tick selects all, then clears all; other selections stay', () => {
+    const one = toggleAll(new Set(['x', 'a']), ['a', 'b']);
+    expect([...one].sort()).toEqual(['a', 'b', 'x']);
+    expect([...toggleAll(one, ['a', 'b'])]).toEqual(['x']);
   });
 });

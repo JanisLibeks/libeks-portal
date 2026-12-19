@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MetaResolver, metaTemplate, parseAliases, parseMeta, registryAliases, shortName } from '../src/apps/ha/meta.js';
+import { ambiguousShortNames, MetaResolver, metaTemplate, parseAliases, parseMeta, registryAliases, shortName } from '../src/apps/ha/meta.js';
 
 test('shortName drops the device-name prefix', () => {
   assert.equal(shortName('Output 1 Virtuve', 'Output 1'), 'Virtuve');
@@ -95,4 +95,22 @@ test('registryAliases asks the entity registry once for all safe IDs', async () 
   const m = await src(['light.a', "x.y') evil"]);
   assert.deepEqual(sent, [{ type: 'config/entity_registry/get_entries', entity_ids: ['light.a'] }]);
   assert.deepEqual(m.get('light.a'), ['Griesti']);
+});
+
+test('ambiguousShortNames keeps full names when short names would clash', () => {
+  const set = ambiguousShortNames([
+    { id: 'switch.pagalma_varti', name: 'Pagalma vārti Home', device: 'Pagalma vārti' },
+    { id: 'switch.garazas_varti', name: 'Garāžas vārti Home', device: 'Garāžas vārti' },
+    { id: 'switch.a', name: 'Output 1 Virtuve', device: 'Output 1' },
+    { id: 'light.b', name: 'Fasādes gaisma', device: 'Fasādes gaisma' },
+  ]);
+  assert.deepEqual([...set].sort(), ['switch.garazas_varti', 'switch.pagalma_varti']);
+});
+
+test('ambiguousShortNames: an unshortened name that clashes stays as is, the shortened one gets its full name', () => {
+  const set = ambiguousShortNames([
+    { id: 'switch.a', name: 'Output 1 Virtuve', device: 'Output 1' },
+    { id: 'light.virtuve', name: 'Virtuve', device: '' },
+  ]);
+  assert.deepEqual([...set], ['switch.a']);
 });
