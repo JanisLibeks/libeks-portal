@@ -107,7 +107,7 @@ function Viewer({
   const [show3dLevel, setShow3dLevel] = useState<string | null>(null);
   const [dims, setDims] = useState(true);
   const [labels, setLabels] = useState(true);
-  const [roofOff, setRoofOff] = useState(false);
+  const [roofOff, setRoofOff] = useState(() => new URLSearchParams(window.location.search).get('roof') === 'off');
   const [sel, setSel] = useState<Selection | null>(null);
   const [fitKey, setFitKey] = useState(0);
 

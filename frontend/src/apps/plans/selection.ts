@@ -1,6 +1,6 @@
 import { t } from '../../i18n/lv';
 import { areaM2, m2, roofPitch, wallFrame } from './geometry';
-import type { Buildup, House } from './schema';
+import type { Buildup, House, Sash } from './schema';
 
 /** What the user tapped, in 2D or 3D. */
 export type SelKind = 'room' | 'wall' | 'opening' | 'fixture' | 'stair' | 'roof' | 'deck' | 'paving' | 'fence';
@@ -13,6 +13,8 @@ export interface Details {
   rows: [string, string][];
   buildups: Buildup[];
   notes: string[];
+  /** Sash layout of a window / door (drawn as a small diagram) */
+  sashes?: { width: number; height: number; transom?: number; sashes: Sash[] };
   /** Drawing id for "Skatīt rasējumā" */
   drawing?: string;
 }
@@ -68,9 +70,15 @@ export function describe(house: House, sel: Selection): Details | null {
         rows.push([p.size, `${s.width} × ${s.height} mm`]);
         if (s.kind !== 'door' && s.kind !== 'garage-door') rows.push([p.sill, mmTxt(o.sill)]);
         if (s.hinge) rows.push([p.hinge, s.hinge === 'left' ? p.left : p.right]);
+        if (s.sashes?.length) rows.push([p.sashCount, String(s.sashes.length)]);
+        s.sashes?.forEach((sh, i) => rows.push([`${p.sash} ${i + 1}`, `${sh.width} mm · ${p.opens[sh.opens]}${sh.hinge ? ' · ' + (sh.hinge === 'left' ? p.left : p.right) : ''}`]));
+        if (s.transom) rows.push([p.transom, mmTxt(s.transom)]);
+        if (s.glazing) rows.push([p.glazing, s.glazing === 'obscured' ? p.obscured : p.clear]);
+        if (s.frame) rows.push([p.frame, s.frame]);
         if (s.count) rows.push([p.count, String(s.count)]);
       }
-      return { title: s?.name ?? o.spec, subtitle: `${l.name} · ${p.kinds[s?.kind ?? 'window']}`, rows, buildups: [], notes: s?.note ? [s.note] : [] };
+      const sashes = s?.sashes?.length ? { width: s.width, height: s.height, transom: s.transom, sashes: s.sashes } : undefined;
+      return { title: s?.name ?? o.spec, subtitle: `${l.name} · ${p.kinds[s?.kind ?? 'window']}`, rows, buildups: [], notes: s?.note ? [s.note] : [], sashes };
     }
     if (sel.kind === 'fixture') {
       const f = l.fixtures?.find((x) => x.id === sel.id);

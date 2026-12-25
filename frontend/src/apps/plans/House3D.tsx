@@ -31,13 +31,14 @@ const MAT = {
   trunk: new THREE.MeshStandardMaterial({ color: 0x5a4032, roughness: 1 }),
   fixture: new THREE.MeshStandardMaterial({ color: 0xb9c2ff, roughness: 0.6 }),
   stair: new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.7 }),
+  frosted: new THREE.MeshStandardMaterial({ color: 0xdfe8ee, roughness: 0.6, transparent: true, opacity: 0.85 }),
   plinth: new THREE.MeshStandardMaterial({ color: 0x5b5d60, roughness: 0.95 }),
   wood: new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.4, metalness: 0.6 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8a8a88, roughness: 0.95 }),
   firebox: new THREE.MeshStandardMaterial({ color: 0x1a1210, emissive: 0xff6a1a, emissiveIntensity: 0.35, roughness: 0.2 }),
 };
-const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox, post: MAT.wood, column: MAT.steel };
+const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox, post: MAT.wood, step: MAT.wood, column: MAT.frame };
 const HILITE = new THREE.Color(0x39d0ff);
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
@@ -67,6 +68,20 @@ function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: nu
 }
 
 /** A whole wall as one shape: bottom at base, top along `line`, openings cut as holes; extruded across the thickness. */
+/** The part of a wall's top line above z = cut, from the first to the last crossing (the gable). */
+function lineAbove(line: [number, number][], cut: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < line.length; i++) {
+    const [u, z] = line[i]!;
+    const prev = line[i - 1];
+    if (prev && (prev[1] - cut) * (z - cut) < 0) out.push([prev[0] + ((cut - prev[1]) / (z - prev[1])) * (u - prev[0]), cut]);
+    if (z >= cut) out.push([u, z]);
+  }
+  while (out.length > 1 && out[0]![1] <= cut && out[1]![1] <= cut) out.shift();
+  while (out.length > 1 && out[out.length - 1]![1] <= cut && out[out.length - 2]![1] <= cut) out.pop();
+  return out;
+}
+
 function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0: number; u1: number; z0: number; z1: number; tri?: 'u0' | 'u1' }[], mat: THREE.Material) {
   const f = wallFrame(w);
   const first = line[0]![0];
@@ -109,12 +124,21 @@ function glassWall(w: Wall, z0: number, z1: number, spans: { u0: number; u1: num
   posts.sort((a, b) => a - b);
   for (const u of posts) g.add(wallBox(w, u - ft / 2, u + ft / 2, -t, t, z0, z1, MAT.frame));
   const tr = Math.min(z0 + 2100, z1 - ft);
-  for (const z of [z0, tr, z1 - ft]) g.add(wallBox(w, 0, length, -t, t, z, z + ft, MAT.frame));
+  const solid = w.glazedFrom ? z0 + w.glazedFrom : z0;
+  for (const z of [z0, tr, z1 - ft, ...(w.glazedFrom ? [solid - ft] : [])]) g.add(wallBox(w, 0, length, -t, t, z, z + ft, MAT.frame));
+  if (w.glazedFrom) {
+    for (let i = 1; i < posts.length; i++) {
+      const a = posts[i - 1]!;
+      const b = posts[i]!;
+      if (spans.some((s) => a >= s.u0 - 1 && b <= s.u1 + 1)) continue;
+      g.add(wallBox(w, a, b, -t / 2, t / 2, z0, solid - ft, MAT.frame));
+    }
+  }
   for (let i = 1; i < posts.length; i++) {
     const a = posts[i - 1]!;
     const b = posts[i]!;
     if (b - a < ft * 2 || spans.some((s) => a >= s.u0 - 1 && b <= s.u1 + 1)) continue;
-    g.add(wallBox(w, a + ft / 2, b - ft / 2, -12, 12, z0 + ft, z1 - ft, MAT.glass));
+    g.add(wallBox(w, a + ft / 2, b - ft / 2, -12, 12, (spans.length || !w.glazedFrom ? z0 : solid) + ft, z1 - ft, MAT.glass));
   }
   return g;
 }
@@ -173,8 +197,17 @@ export function buildHouse(house: House): Build {
         const lim = Math.min(topAt(line, s.u0), topAt(line, s.u1)) - base - 40;
         return { ...s, z1: Math.min(s.z1, lim) };
       }).filter((s) => s.z1 > s.z0 + 100);
-      if (w.glazed) wg.add(glassWall(w, base, base + (w.height ?? l.height), spans));
-      else wg.add(wallShape(w, base, line, spans.map((s) => ({ u0: s.u0, u1: s.u1, z0: base + s.z0, z1: base + s.z1, tri: triSide(s) })), mat));
+      const cut = base + (w.height ?? l.height);
+      const holes = spans.map((s) => ({ u0: s.u0, u1: s.u1, z0: base + s.z0, z1: base + s.z1, tri: triSide(s) }));
+      if (w.glazed) wg.add(glassWall(w, base, cut, spans));
+      else if (!line.some(([, z]) => z > cut + 20)) wg.add(wallShape(w, base, line, holes, mat));
+      else {
+        // below the level's own wall height, and the gable part above it (hidden together with the roof)
+        wg.add(wallShape(w, base, line.map(([u, z]) => [u, Math.min(z, cut)] as [number, number]), holes.filter((o) => o.z1 <= cut + 1), mat));
+        const up = wallShape(w, cut, lineAbove(line, cut), holes.filter((o) => o.z1 > cut + 1).map((o) => ({ ...o, z0: Math.max(o.z0, cut + 3) })), mat);
+        up.userData.gable = true;
+        wg.add(up);
+      }
       const ground = house.site?.ground;
       if (l === sorted[0] && w.exterior && !w.glazed && ground !== undefined && ground < base && base <= l.z + 50) {
         wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -w.thickness / 2 - 10, w.thickness / 2 + 10, ground - 50, base, MAT.plinth));
@@ -189,6 +222,7 @@ export function buildHouse(house: House): Build {
           // triangle window: white frame triangle with glass in front
           og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -w.thickness / 6, w.thickness / 6, MAT.frame, 0));
           og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -15, 15, MAT.glass, 70));
+          if (z1 > base + (w.height ?? l.height) + 1) og.userData.gable = true;
           g.add(tag(og, { kind: 'opening', id: s.opening.id }));
           continue;
         }
@@ -198,12 +232,35 @@ export function buildHouse(house: House): Build {
         og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, MAT.frame));
         og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - ft, z1, MAT.frame));
         if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, MAT.frame));
-        const fill = s.spec.glazed ? MAT.glass : s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
+        const fill = s.spec.glazing === 'obscured' ? MAT.frosted : s.spec.glazed ? MAT.glass : s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
         og.add(wallBox(w, s.u0 + ft, s.u1 - ft, -15, 15, z0 + (s.z0 > 0 ? ft : 0), z1 - ft, fill));
+        // mullions between sashes (spec.sashes = positions 0..1 across the width)
+        let acc = 0;
+        const sashes = s.spec.sashes ?? [];
+        for (const sh of sashes.slice(0, -1)) {
+          acc += sh.width;
+          const u = s.u0 + acc * ((s.u1 - s.u0) / (s.spec.width || 1));
+          og.add(wallBox(w, u - ft / 2, u + ft / 2, v[0], v[1], z0, z1, MAT.frame));
+        }
+        if (s.spec.transom && z1 - s.spec.transom > z0 + ft) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - s.spec.transom - ft / 2, z1 - s.spec.transom + ft / 2, MAT.frame));
+        if (base + s.z1 > cut + 1) og.userData.gable = true;
         g.add(tag(og, { kind: 'opening', id: s.opening.id }));
       }
     }
-    for (const f of l.fixtures ?? []) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind === 'railing')) {
+      const rg = new THREE.Group();
+      const z = f.z ?? l.z;
+      const top = z + (f.height ?? 1070);
+      for (let i = 1; i < f.polygon.length; i++) {
+        const seg = { a: f.polygon[i - 1]!, b: f.polygon[i]! };
+        const len = wallFrame(seg).length;
+        rg.add(wallBox(seg, -25, len + 25, -55, 55, top - 50, top, MAT.frame));
+        for (let k = 0; k < 4; k++) rg.add(wallBox(seg, 0, len, -15, 15, z + 200 + k * 200, z + 230 + k * 200, MAT.frame));
+        for (let u = 0; u <= len; u += 1200) rg.add(wallBox(seg, u - 25, u + 25, -25, 25, z, top, MAT.frame));
+      }
+      g.add(tag(rg, { kind: 'fixture', id: f.id }));
+    }
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
     for (const s of l.stairs ?? []) g.add(tag(stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
     levels.set(l.id, g);
     group.add(g);
@@ -264,7 +321,13 @@ export function buildHouse(house: House): Build {
     for (const d of s.decks ?? []) {
       const dg = new THREE.Group();
       dg.add(slab(d.polygon, d.z - 50, d.z, MAT.deck));
-      for (const rail of d.railing ?? []) for (let i = 1; i < rail.length; i++) dg.add(wallBox({ a: rail[i - 1]!, b: rail[i]! }, 0, wallFrame({ a: rail[i - 1]!, b: rail[i]! }).length, -25, 25, d.z, d.z + 1000, MAT.deck));
+      for (const rail of d.railing ?? []) for (let i = 1; i < rail.length; i++) {
+        const seg = { a: rail[i - 1]!, b: rail[i]! };
+        const len = wallFrame(seg).length;
+        for (let k = 0; k < 5; k++) dg.add(wallBox(seg, 0, len, -15, 15, d.z + 120 + k * 190, d.z + 240 + k * 190, MAT.deck));
+        const n = Math.max(1, Math.round(len / 1500));
+        for (let k = 0; k <= n; k++) dg.add(wallBox(seg, (len * k) / n - 45, (len * k) / n + 45, -45, 45, d.z, d.z + 1100, MAT.deck));
+      }
       group.add(tag(dg, { kind: 'deck', id: d.id }));
     }
     for (const f of s.fences ?? []) {
@@ -456,7 +519,11 @@ export default function House3D({
     const order = [...house.levels].sort((a, b) => a.z - b.z).map((l) => l.id);
     const maxIdx = showLevel ? order.indexOf(showLevel) : order.length - 1;
     for (const [id, g] of s.build.levels) g.visible = order.indexOf(id) <= maxIdx;
-    s.build.roofs.visible = !roofOff && (showLevel === null || maxIdx === order.length - 1);
+    const roofOn = !roofOff && (showLevel === null || maxIdx === order.length - 1);
+    s.build.roofs.visible = roofOn;
+    s.build.group.traverse((o) => {
+      if (o.userData.gable) o.visible = roofOn;
+    });
     s.render();
   }, [roofOff, showLevel, house]);
 

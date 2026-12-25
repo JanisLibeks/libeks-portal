@@ -38,6 +38,9 @@ export interface Buildup {
   asBuilt?: string;                    // note if reality differs
 }
 
+/** One sash / leaf of a window or door. Opening: fixed, turn (side-hung), tilt (bottom-hung), tilt-turn, pivot (roof window), door leaf. */
+export interface Sash { width: Mm; opens: 'fixed' | 'turn' | 'tilt' | 'tilt-turn' | 'pivot' | 'door'; hinge?: 'left' | 'right' }
+
 export interface OpeningSpec {
   id: string;
   kind: 'window' | 'door' | 'garage-door' | 'roof-window';
@@ -45,6 +48,10 @@ export interface OpeningSpec {
   name: string;                        // "Logs koka rāmī, stikla pakete"
   count?: number;
   hinge?: 'left' | 'right';
+  sashes?: Sash[];                     // left → right as seen from outside; widths sum to the width
+  transom?: Mm;                        // fixed top light of this height (e.g. L-9: 505)
+  glazing?: 'clear' | 'obscured';
+  frame?: string;                      // as built, e.g. "PVC, balts" (drawing: "koka rāmis")
   shape?: 'rect' | 'triangle';         // triangle: right angle at the bottom, high side toward the higher end of the wall top (gable windows)
   glazed?: boolean;                    // glass door / door-window (rendered as glass with a frame)
   note?: string;
@@ -70,6 +77,7 @@ export interface Wall {
   exterior: boolean;
   toRoof?: boolean;                    // exterior walls rise to the roof above them unless false (one-storey bays, porches)
   glazed?: boolean;                    // glass wall in frames (e.g. an enclosed porch)
+  glazedFrom?: Mm;                     // glazed wall: solid panel below this height (above the wall base)
   height?: Mm;                         // override (knee walls, garage …)
   heightB?: Mm;                        // height at b if sloping (gable walls handled by roofs)
   baseZ?: Mm;                          // override base level

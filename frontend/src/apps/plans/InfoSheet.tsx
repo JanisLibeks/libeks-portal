@@ -20,6 +20,7 @@ export function InfoSheet({ house, sel, onClose, onShowDrawing }: { house: House
               </div>
             ))}
           </dl>
+          {d.sashes && <SashDiagram {...d.sashes} />}
           {d.buildups.map((b) => (
             <LayerStack key={b.id} buildup={b} />
           ))}
@@ -89,5 +90,39 @@ export function LayerStack({ buildup }: { buildup: Buildup }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Window / door sash layout as seen from outside: dashed lines meet at the hinge side (turn), at the top (tilt), diamond = pivot. */
+function SashDiagram({ width, height, transom, sashes }: { width: number; height: number; transom?: number; sashes: import('./schema').Sash[] }) {
+  const k = 140 / Math.max(width, height);
+  const W = width * k;
+  const H = height * k;
+  const T = (transom ?? 0) * k;
+  let x = 0;
+  return (
+    <svg viewBox={`-4 -4 ${W + 8} ${H + 8}`} className="mx-auto block h-40" role="img" aria-label="sash layout">
+      <rect x={0} y={0} width={W} height={H} fill="none" stroke="currentColor" strokeWidth={2} />
+      {T > 0 && <line x1={0} y1={T} x2={W} y2={T} stroke="currentColor" strokeWidth={1.5} />}
+      {sashes.map((s, i) => {
+        const x0 = x;
+        const w = s.width * k;
+        x += w;
+        const y0 = T;
+        const h = H - T;
+        const dash = { stroke: 'currentColor', strokeWidth: 1, strokeDasharray: '4 3', fill: 'none' } as const;
+        const side = s.opens === 'turn' || s.opens === 'tilt-turn' || s.opens === 'door';
+        const hingeX = s.hinge === 'right' ? x0 + w : x0;
+        const freeX = s.hinge === 'right' ? x0 : x0 + w;
+        return (
+          <g key={i}>
+            {i > 0 && <line x1={x0} y1={0} x2={x0} y2={H} stroke="currentColor" strokeWidth={1.5} />}
+            {side && <polyline points={`${freeX},${y0} ${hingeX},${y0 + h / 2} ${freeX},${y0 + h}`} {...dash} />}
+            {(s.opens === 'tilt' || s.opens === 'tilt-turn') && <polyline points={`${x0},${y0 + h} ${x0 + w / 2},${y0} ${x0 + w},${y0 + h}`} {...dash} />}
+            {s.opens === 'pivot' && <polygon points={`${x0 + w / 2},${y0} ${x0 + w},${y0 + h / 2} ${x0 + w / 2},${y0 + h} ${x0},${y0 + h / 2}`} {...dash} />}
+          </g>
+        );
+      })}
+    </svg>
   );
 }
