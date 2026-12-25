@@ -17,14 +17,15 @@ export const APPS: AppManifest[] = [
   { id: 'budget', name: 'Budžets', description: 'Mājas budžets', icon: 'wallet', path: '/budget/' },
   { id: 'car', name: 'Auto', description: 'Libeks Car diagnostika', icon: 'car', path: '/apps/car' },
   { id: 'docs', name: 'Shēmas', description: 'Mājas sistēmas arhitektūra', icon: 'diagram', path: '/apps/docs' },
+  { id: 'plans', name: 'Plāns', description: 'Māja kā uzbūvēta: plāni, 3D, dizains', icon: 'plan', path: '/apps/plans' },
 ];
 
 /** Apps only admins see (never granted to other users). */
 export const ADMIN_ONLY_APPS = new Set(['car', 'docs']);
 
-/** Apps that are switched on in this installation (budget only when its proxy is configured). */
-export function enabledApps(opts: { budget: boolean }): AppManifest[] {
-  return APPS.filter((a) => a.id !== 'budget' || opts.budget);
+/** Apps that are switched on in this installation (budget only when its proxy is configured, plans only with its repo). */
+export function enabledApps(opts: { budget: boolean; plans?: boolean }): AppManifest[] {
+  return APPS.filter((a) => (a.id !== 'budget' || opts.budget) && (a.id !== 'plans' || opts.plans === true));
 }
 
 export function appsForUser(isAdmin: boolean, permitted: string[], apps: AppManifest[] = APPS): AppManifest[] {

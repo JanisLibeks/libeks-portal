@@ -27,7 +27,10 @@ import { bearer, CAR_SYNC_PATH, registerCarRoutes, registerCarSyncRoute } from '
 import { deviceForToken } from './apps/car/store.js';
 import { CAR_INSTRUCTIONS, TOOLS as CAR_TOOLS } from './apps/car/mcp.js';
 import { BUDGET_INSTRUCTIONS, budgetTools } from './apps/budget/mcp.js';
-import { MCP_PATH, registerMcpRoute } from './mcp/server.js';
+import { MCP_PATH, registerMcpRoute, type McpTool } from './mcp/server.js';
+import { PlansSync, type PlansSyncConfig } from './apps/plans/sync.js';
+import { registerPlansRoutes } from './apps/plans/routes.js';
+import { PLANS_INSTRUCTIONS, PLANS_TOOLS } from './apps/plans/mcp.js';
 import { NOBODY_HOME, OPEN_WHEN_OFF, RemoteSwitch } from './remote.js';
 
 declare module 'fastify' {
@@ -96,6 +99,8 @@ export interface AppDeps {
   mcpAud?: string;
   /** Shēmas pages from a private GitHub repo (repo '' = upload only). fetchImpl is for tests. */
   docsGithub?: DocsSyncConfig & { fetchImpl?: typeof fetch };
+  /** Plāns: house data + drawings from a private GitHub repo (app off while repo is empty) */
+  plansGithub?: PlansSyncConfig & { fetchImpl?: typeof fetch };
   /** "is this client on the home network?" (remote.ts HomeNetwork; default: never) */
   homeNetwork?: { isHome(ip: string | undefined): boolean };
   /** how long the remote switch state is cached (default 3 s; tests 0) */
@@ -128,7 +133,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false, bodyLimit: 16 * 1024 });
   const now = deps.now ?? (() => new Date());
   const budgetEnabled = Boolean(deps.budget?.sharedKey && deps.budget.url) && !deps.kiosk;
-  const apps = enabledApps({ budget: budgetEnabled });
+  const plansEnabled = Boolean(deps.plansGithub?.repo) && !deps.kiosk;
+  const apps = enabledApps({ budget: budgetEnabled, plans: plansEnabled });
 
   app.decorateRequest('user', null);
   app.decorateRequest('carDevice', null);
@@ -431,9 +437,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     registerCarRoutes(app, { db: deps.db, now });
     if (mcpEnabled) {
       // budget tools only while the budget proxy is configured (same switch as the /budget route)
-      const server = budgetEnabled
-        ? { tools: [...CAR_TOOLS, ...budgetTools(deps.budget!)], instructions: [CAR_INSTRUCTIONS, BUDGET_INSTRUCTIONS].join('\n\n') }
-        : { tools: CAR_TOOLS, instructions: CAR_INSTRUCTIONS };
+      // plans tools only while the Plāns repo is configured
+      const tools: McpTool[] = [...CAR_TOOLS];
+      const instructions = [CAR_INSTRUCTIONS];
+      if (budgetEnabled) {
+        tools.push(...budgetTools(deps.budget!));
+        instructions.push(BUDGET_INSTRUCTIONS);
+      }
+      if (plansEnabled) {
+        tools.push(...PLANS_TOOLS);
+        instructions.push(PLANS_INSTRUCTIONS);
+      }
+      const server = { tools, instructions: instructions.join('\n\n') };
       registerMcpRoute(app, { db: deps.db, server });
     }
     const docsSync = deps.docsGithub?.repo
@@ -444,6 +459,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       app.addHook('onClose', async () => docsSync.stop());
     }
     registerDocsRoutes(app, { db: deps.db, now, sync: docsSync });
+    if (plansEnabled) {
+      const plansSync = new PlansSync(deps.db, deps.plansGithub!, app.log, now, deps.plansGithub!.fetchImpl);
+      app.addHook('onReady', async () => plansSync.start());
+      app.addHook('onClose', async () => plansSync.stop());
+      registerPlansRoutes(app, { db: deps.db, now, sync: plansSync });
+    }
   }
 
   // Separate app behind the portal; the kill switch doesn't apply (it only blocks HA actions).

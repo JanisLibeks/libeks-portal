@@ -107,6 +107,37 @@ const MIGRATIONS: string[] = [
      source      TEXT NOT NULL DEFAULT 'upload',
      sha         TEXT
    );`,
+  // Plāns: merged house from the private repo, its drawing list (images cached on disk) and design variants.
+  `CREATE TABLE IF NOT EXISTS plans_house (
+     id         INTEGER PRIMARY KEY CHECK (id = 1),
+     json       TEXT NOT NULL,
+     files_key  TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS plans_drawings (
+     id     TEXT PRIMARY KEY,
+     ord    INTEGER NOT NULL,
+     title  TEXT NOT NULL,
+     sheet  TEXT NOT NULL,
+     file   TEXT NOT NULL,
+     kind   TEXT NOT NULL,
+     rotate INTEGER NOT NULL,
+     sha    TEXT NOT NULL,
+     size   INTEGER NOT NULL,
+     mime   TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS plans_variants (
+     id         TEXT PRIMARY KEY,
+     name       TEXT NOT NULL,
+     status     TEXT NOT NULL,
+     author     TEXT NOT NULL,
+     created    TEXT NOT NULL,
+     overrides  TEXT NOT NULL,
+     note       TEXT,
+     created_by TEXT NOT NULL,
+     decided_by TEXT,
+     decided_at TEXT
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

@@ -58,6 +58,7 @@ const deps = {
   budget: settings.budget,
   mcpAud: settings.mcpAud,
   docsGithub: settings.docsGithub,
+  plansGithub: settings.plansGithub,
   version: pkg.version,
   logger: true,
 };
@@ -93,6 +94,7 @@ app.log.info(
     budget: settings.budget.sharedKey ? settings.budget.url : 'off (no budget_shared_key)',
     mcp: settings.mcpAud ? (settings.budget.sharedKey ? 'on (car + budget tools)' : 'on (car tools)') : 'off (no access_mcp_aud)',
     docsSync: settings.docsGithub.repo && settings.docsGithub.token ? `GitHub ${settings.docsGithub.repo}` : 'off (upload only)',
+    plans: settings.plansGithub.repo && settings.plansGithub.token ? `GitHub ${settings.plansGithub.repo}` : 'off (no plans_github_repo)',
     guestAccessSync: Boolean(settings.cloudflare.apiToken && settings.cloudflare.accountId && settings.cloudflare.guestGroupId),
   },
   'Home Assistant settings',

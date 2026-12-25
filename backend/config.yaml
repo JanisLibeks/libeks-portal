@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.12.1"
+version: "0.13.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control + budget proxy)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -47,6 +47,8 @@ options:
   access_mcp_aud: ""
   docs_github_repo: ""
   docs_github_token: ""
+  plans_github_repo: ""
+  plans_github_token: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -93,3 +95,8 @@ schema:
   # empty = upload only). Token: fine-grained, only that repo, Contents read-only.
   docs_github_repo: str?
   docs_github_token: password?
+  # Plāns (house plans, 3D, design variants): house/*.json + the drawings listed in house/drawings.json
+  # from this private GitHub repo ("owner/name"; empty = app off). Token: fine-grained, only that repo,
+  # Contents read-only. Drawing images are cached in /data/plans.
+  plans_github_repo: str?
+  plans_github_token: password?
