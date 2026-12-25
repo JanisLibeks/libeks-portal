@@ -40,6 +40,7 @@ export interface OpeningSpec {
   name: string;
   count?: number;
   hinge?: 'left' | 'right';
+  glazed?: boolean;                    // glass door / door-window (rendered as glass with a frame)
   note?: string;
 }
 
@@ -62,6 +63,7 @@ export interface Wall {
   thickness: Mm;
   buildup: string;
   exterior: boolean;
+  glazed?: boolean;                    // glass wall in frames (e.g. an enclosed porch)
   height?: Mm;
   heightB?: Mm;
   baseZ?: Mm;

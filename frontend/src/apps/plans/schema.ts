@@ -45,6 +45,7 @@ export interface OpeningSpec {
   name: string;                        // "Logs koka rāmī, stikla pakete"
   count?: number;
   hinge?: 'left' | 'right';
+  glazed?: boolean;                    // glass door / door-window (rendered as glass with a frame)
   note?: string;
 }
 
@@ -66,6 +67,7 @@ export interface Wall {
   thickness: Mm;
   buildup: string;                     // Buildup id
   exterior: boolean;
+  glazed?: boolean;                    // glass wall in frames (e.g. an enclosed porch)
   height?: Mm;                         // override (knee walls, garage …)
   heightB?: Mm;                        // height at b if sloping (gable walls handled by roofs)
   baseZ?: Mm;                          // override base level

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, gableProfile, houseBounds, openingSpans, roofHeightAt, roofPlanes, wallFrame, wallPieces } from './geometry';
+import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine } from './geometry';
 import type { House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
@@ -31,7 +31,10 @@ const MAT = {
   trunk: new THREE.MeshStandardMaterial({ color: 0x5a4032, roughness: 1 }),
   fixture: new THREE.MeshStandardMaterial({ color: 0xb9c2ff, roughness: 0.6 }),
   stair: new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.7 }),
+  stone: new THREE.MeshStandardMaterial({ color: 0x8a8a88, roughness: 0.95 }),
+  firebox: new THREE.MeshStandardMaterial({ color: 0x1a1210, emissive: 0xff6a1a, emissiveIntensity: 0.35, roughness: 0.2 }),
 };
+const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox };
 const HILITE = new THREE.Color(0x39d0ff);
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
@@ -60,10 +63,26 @@ function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: nu
   return m;
 }
 
-/** Wall-shaped profile (u, z) extruded across the wall thickness. */
-function wallProfile(w: Wall, prof: [number, number][], mat: THREE.Material) {
+/** A whole wall as one shape: bottom at base, top along `line`, openings cut as holes; extruded across the thickness. */
+function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0: number; u1: number; z0: number; z1: number }[], mat: THREE.Material) {
   const f = wallFrame(w);
-  const shape = new THREE.Shape(prof.map(([u, z]) => new THREE.Vector2(u * M, z * M)));
+  const first = line[0]![0];
+  const last = line[line.length - 1]![0];
+  const shape = new THREE.Shape([
+    new THREE.Vector2(first * M, base * M),
+    new THREE.Vector2(last * M, base * M),
+    ...[...line].reverse().map(([u, z]) => new THREE.Vector2(u * M, Math.max(z, base + 10) * M)),
+  ]);
+  // holes must stay strictly inside the outline (doors start 2 mm above the base)
+  let prevU1 = -Infinity;
+  for (const h of [...holes].sort((a, b) => a.u0 - b.u0)) {
+    const u0 = Math.max(h.u0, first + 2, prevU1 + 2);
+    const u1 = Math.min(h.u1, last - 2);
+    const z0 = Math.max(h.z0, base + 2);
+    if (u1 <= u0 + 10 || h.z1 <= z0 + 10) continue;
+    shape.holes.push(new THREE.Path([new THREE.Vector2(u0 * M, z0 * M), new THREE.Vector2(u0 * M, h.z1 * M), new THREE.Vector2(u1 * M, h.z1 * M), new THREE.Vector2(u1 * M, z0 * M)]));
+    prevU1 = u1;
+  }
   const geo = new THREE.ExtrudeGeometry(shape, { depth: w.thickness * M, bevelEnabled: false });
   geo.translate(0, 0, (-w.thickness / 2) * M);
   const m = new THREE.Mesh(geo, mat);
@@ -71,6 +90,29 @@ function wallProfile(w: Wall, prof: [number, number][], mat: THREE.Material) {
   m.rotation.y = -Math.atan2(f.dir[1], f.dir[0]);
   m.castShadow = m.receiveShadow = true;
   return m;
+}
+
+/** A glazed wall: frame posts about every 900 mm, sill, transom at 2100 above base, head, glass between (openings left free). */
+function glassWall(w: Wall, z0: number, z1: number, spans: { u0: number; u1: number }[]) {
+  const g = new THREE.Group();
+  const { length } = wallFrame(w);
+  const t = w.thickness / 2;
+  const ft = 60;
+  const posts = [0, length];
+  const n = Math.max(1, Math.round(length / 900));
+  for (let i = 1; i < n; i++) posts.push((length * i) / n);
+  for (const s of spans) posts.push(s.u0, s.u1);
+  posts.sort((a, b) => a - b);
+  for (const u of posts) g.add(wallBox(w, u - ft / 2, u + ft / 2, -t, t, z0, z1, MAT.frame));
+  const tr = Math.min(z0 + 2100, z1 - ft);
+  for (const z of [z0, tr, z1 - ft]) g.add(wallBox(w, 0, length, -t, t, z, z + ft, MAT.frame));
+  for (let i = 1; i < posts.length; i++) {
+    const a = posts[i - 1]!;
+    const b = posts[i]!;
+    if (b - a < ft * 2 || spans.some((s) => a >= s.u0 - 1 && b <= s.u1 + 1)) continue;
+    g.add(wallBox(w, a + ft / 2, b - ft / 2, -12, 12, z0 + ft, z1 - ft, MAT.glass));
+  }
+  return g;
 }
 
 const tag = (o: THREE.Object3D, sel: Selection) => {
@@ -89,7 +131,6 @@ export function buildHouse(house: House): Build {
   const group = new THREE.Group();
   const levels = new Map<string, THREE.Group>();
   const sorted = [...house.levels].sort((a, b) => a.z - b.z);
-  const top = sorted[sorted.length - 1];
 
   for (const l of sorted) {
     const g = new THREE.Group();
@@ -98,21 +139,24 @@ export function buildHouse(house: House): Build {
       const z = r.z ?? l.z;
       g.add(tag(slab(r.polygon, z - 60, z, r.outdoor ? MAT.floorOut : MAT.floor), { kind: 'room', id: r.id }));
     }
+    // Walls under a higher floor keep their own height; all others meet the roof above them.
+    const higher = sorted.filter((h) => h.z > l.z).map((h) => bounds(h.walls.flatMap((w) => [w.a, w.b])));
+    const isCovered = (p: Pt) => higher.some((b) => p[0] > b.minX - 150 && p[0] < b.maxX + 150 && p[1] > b.minY - 150 && p[1] < b.maxY + 150);
     for (const w of l.walls) {
       const base = w.baseZ ?? l.z;
       const mat = w.exterior ? MAT.wallExt : MAT.wallInt;
       const wg = new THREE.Group();
-      for (const p of wallPieces(w, l, house.specs)) wg.add(wallBox(w, p.u0, p.u1, -w.thickness / 2, w.thickness / 2, base + p.z0, base + p.z1, mat));
-      // Gable fill up to the roof on the top level's exterior walls
-      if (w.exterior && l === top) {
-        const wallTop = base + (w.height ?? l.height);
-        for (const roof of house.roofs) {
-          const prof = gableProfile(w, wallTop, roof);
-          if (prof.length) wg.add(wallProfile(w, prof, mat));
-        }
-      }
+      const { length } = wallFrame(w);
+      const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)));
+      const spans = openingSpans(w, l.openings, house.specs).map((s) => {
+        // an opening never reaches above the wall's (roof-trimmed) top
+        const lim = Math.min(topAt(line, s.u0), topAt(line, s.u1)) - base - 40;
+        return { ...s, z1: Math.min(s.z1, lim) };
+      }).filter((s) => s.z1 > s.z0 + 100);
+      if (w.glazed) wg.add(glassWall(w, base, base + (w.height ?? l.height), spans));
+      else wg.add(wallShape(w, base, line, spans.map((s) => ({ u0: s.u0, u1: s.u1, z0: base + s.z0, z1: base + s.z1 })), mat));
       g.add(tag(wg, { kind: 'wall', id: w.id }));
-      for (const s of openingSpans(w, l.openings, house.specs)) {
+      for (const s of spans) {
         const og = new THREE.Group();
         const z0 = base + s.z0;
         const z1 = base + s.z1;
@@ -122,12 +166,12 @@ export function buildHouse(house: House): Build {
         og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, MAT.frame));
         og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - ft, z1, MAT.frame));
         if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, MAT.frame));
-        const fill = s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
+        const fill = s.spec.glazed ? MAT.glass : s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
         og.add(wallBox(w, s.u0 + ft, s.u1 - ft, -15, 15, z0 + (s.z0 > 0 ? ft : 0), z1 - ft, fill));
         g.add(tag(og, { kind: 'opening', id: s.opening.id }));
       }
     }
-    for (const f of l.fixtures ?? []) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), MAT.fixture), { kind: 'fixture', id: f.id }));
+    for (const f of l.fixtures ?? []) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
     for (const s of l.stairs ?? []) g.add(tag(stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
     levels.set(l.id, g);
     group.add(g);

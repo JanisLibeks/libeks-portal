@@ -276,3 +276,52 @@ export function sortedAxes(axes: Record<string, number>): [string, number][] {
 /** "12 345" mm → "12,35 m" style; plans show millimetres like the drawings. */
 export const mm = (v: number) => Math.round(v).toString();
 export const m2 = (v: number) => v.toLocaleString('lv-LV', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+// ---------------------------------------------------------------- walls under roofs
+
+/** Lowest roof surface above a plan point, or null when no roof covers it. */
+export function roofAbove(roofs: Roof[], p: Pt): number | null {
+  let z: number | null = null;
+  for (const r of roofs) {
+    if (!insidePolygon(p, r.footprint)) continue;
+    const h = roofHeightAt(r, p);
+    if (z === null || h < z) z = h;
+  }
+  return z;
+}
+
+/**
+ * Top edge of a wall in (u, z absolute), sampled along the wall incl. the corner extension.
+ * - Under a higher floor (covered): flat at the wall's own top.
+ * - Exterior wall with a roof above: follows the roof (fills gables, never pokes through).
+ * - Interior wall with a roof above: its own top, but never above the roof.
+ */
+export function wallTopLine(wall: Wall, wallTop: number, roofs: Roof[], covered: boolean, step = 200): [number, number][] {
+  const { length } = wallFrame(wall);
+  const e = wall.thickness / 2;
+  const us = new Set<number>([-e, length + e]);
+  for (let u = 0; u < length; u += step) us.add(u);
+  for (const r of roofs) {
+    if (!r.ridge) continue;
+    const sa = sideOfLine(wall.a, r.ridge[0], r.ridge[1]);
+    const sb = sideOfLine(wall.b, r.ridge[0], r.ridge[1]);
+    if ((sa > 0 && sb < 0) || (sa < 0 && sb > 0)) us.add((length * sa) / (sa - sb));
+  }
+  const glassy = wall.thickness < 150; // glazed porch walls etc. keep their own height
+  return [...us].sort((a, b) => a - b).map((u) => {
+    if (covered) return [u, wallTop];
+    const r = roofAbove(roofs, wallPoint(wall, Math.min(Math.max(u, 0), length)));
+    if (r === null) return [u, wallTop];
+    return [u, wall.exterior && !glassy ? r : Math.min(wallTop, r)];
+  });
+}
+
+/** Height of a top line at u (linear between samples). */
+export function topAt(line: [number, number][], u: number): number {
+  for (let i = 1; i < line.length; i++) {
+    const [u0, z0] = line[i - 1]!;
+    const [u1, z1] = line[i]!;
+    if (u <= u1) return u1 === u0 ? z1 : z0 + ((z1 - z0) * (u - u0)) / (u1 - u0);
+  }
+  return line[line.length - 1]![1];
+}
