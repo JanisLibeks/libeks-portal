@@ -93,11 +93,13 @@ export function Plan2D({
               {level.stairs?.map((s) => (
                 <g key={s.id} data-sel={`stair:${s.id}`}>
                   <polygon points={pts(s.polygon)} fill="rgb(255 179 71 / 0.12)" stroke={C.warn} strokeWidth={px(1)} {...selStroke('stair', s.id)} />
-                  <StairLines poly={s.polygon} steps={s.steps} w={px(0.7)} />
+                  {s.treads?.length
+                    ? s.treads.map((tr, i) => <polygon key={i} points={pts(tr)} fill="none" stroke={C.warn} strokeWidth={px(0.7)} />)
+                    : <StairLines poly={s.polygon} steps={s.steps} w={px(0.7)} />}
                 </g>
               ))}
               {level.fixtures?.map((f) => (
-                <polygon key={f.id} data-sel={`fixture:${f.id}`} points={pts(f.polygon)} fill="rgb(139 157 255 / 0.18)" stroke="#8b9dff" strokeWidth={px(1)} {...selStroke('fixture', f.id)} />
+                <polygon key={f.id} data-sel={`fixture:${f.id}`} points={pts(f.polygon)} fill={f.color ?? 'rgb(139 157 255)'} fillOpacity={f.category === 'built-in' || !f.category ? 0.35 : 0.5} stroke={f.category && f.category !== 'built-in' ? '#c9b48f' : '#8b9dff'} strokeWidth={px(1)} {...selStroke('fixture', f.id)} />
               ))}
             </>
           )}

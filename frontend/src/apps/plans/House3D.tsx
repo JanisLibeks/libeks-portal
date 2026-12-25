@@ -1,18 +1,21 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine } from './geometry';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { floorMaterial, slopeUV, textured } from './textures';
+import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine, insidePolygon } from './geometry';
 import type { House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
 /**
  * 3D model (loaded lazily — three.js is only downloaded when the 3D view is opened).
  * Units in the scene are metres: plan x → x, plan y → z, height → y.
- * Simple flat materials for now; realistic materials and lighting come later.
+ * Procedural textures (textures.ts) for facade, roof, ground and floors; image-based light from RoomEnvironment.
  */
 
 const M = 1 / 1000;
 const MAT = {
+  flatRoof: new THREE.MeshStandardMaterial({ color: 0x8e9296, roughness: 0.45, metalness: 0.5 }),
   wallExt: new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.9 }),
   wallInt: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.95 }),
   floor: new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.8 }),
@@ -40,6 +43,31 @@ const MAT = {
 };
 const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox, post: MAT.wood, step: MAT.wood, column: MAT.frame };
 const HILITE = new THREE.Color(0x39d0ff);
+const colorMats = new Map<string, THREE.MeshStandardMaterial>();
+function colorMat(hex: string, kind: string) {
+  const key = hex + kind;
+  let m = colorMats.get(key);
+  if (!m) {
+    const shiny = ['tv', 'monitor', 'pc', 'fridge', 'hood', 'kitchen'].includes(kind);
+    const glass = kind === 'cabinet' && hex.toLowerCase() === '#c9d6dc';
+    m = new THREE.MeshStandardMaterial({ color: hex, roughness: shiny ? 0.25 : glass ? 0.3 : 0.75, metalness: kind === 'hood' || hex === '#9aa0a6' ? 0.6 : 0 });
+    colorMats.set(key, m);
+  }
+  return m;
+}
+
+/** Exterior walls: siding on the outside face only (caps: first half = local −z face, second half = +z). */
+function splitFaces(mesh: THREE.Mesh, outside: THREE.Material, inside: THREE.Material, outsidePlusZ: boolean) {
+  const geo = mesh.geometry as THREE.BufferGeometry;
+  const [caps, sides] = geo.groups;
+  if (!caps || !sides) return;
+  const half = caps.count / 2;
+  geo.clearGroups();
+  geo.addGroup(caps.start, half, 0);
+  geo.addGroup(caps.start + half, half, 1);
+  geo.addGroup(sides.start, sides.count, 2);
+  mesh.material = outsidePlusZ ? [inside, outside, outside] : [outside, inside, outside];
+}
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
 
@@ -178,7 +206,7 @@ export function buildHouse(house: House): Build {
     g.name = l.id;
     for (const r of l.rooms) {
       const z = r.z ?? l.z;
-      g.add(tag(slab(r.polygon, z - 60, z, r.outdoor ? MAT.floorOut : MAT.floor), { kind: 'room', id: r.id }));
+      g.add(tag(slab(r.polygon, z - 60, z, floorMaterial(r.finishes?.floor) ?? (r.outdoor ? textured().deck : MAT.floor)), { kind: 'room', id: r.id }));
     }
     // Walls under a higher floor keep their own height; all others meet the roof above them.
     const higher = sorted.filter((h) => h.z > l.z).map((h) => bounds(h.walls.flatMap((w) => [w.a, w.b])));
@@ -209,8 +237,27 @@ export function buildHouse(house: House): Build {
         wg.add(up);
       }
       const ground = house.site?.ground;
-      if (l === sorted[0] && w.exterior && !w.glazed && ground !== undefined && ground < base && base <= l.z + 50) {
-        wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -w.thickness / 2 - 10, w.thickness / 2 + 10, ground - 50, base, MAT.plinth));
+      // plinth from the ground up to the wall base (also under glazed walls, e.g. the porch, so nothing floats)
+      if (l === sorted[0] && w.exterior && ground !== undefined && ground < base && base <= l.z + 50) {
+        const pt = Math.max(w.thickness, 200) / 2 + 10;
+        wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -pt, pt, ground - 50, base, MAT.plinth));
+      }
+      if (w.exterior && !w.glazed) {
+        // which side of the wall is a (non-outdoor) room? The other side gets the facade boards.
+        const f = wallFrame(w);
+        const nx = -f.dir[1];
+        const ny = f.dir[0];
+        // vote over several points (a single probe can land between two rooms, in an inner wall)
+        let votes = 0;
+        for (const k of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+          const p = wallPoint(w, f.length * k);
+          const d = w.thickness / 2 + 300;
+          const inPlus = l.rooms.some((r) => !r.outdoor && insidePolygon([p[0] + nx * d, p[1] + ny * d], r.polygon));
+          const inMinus = l.rooms.some((r) => !r.outdoor && insidePolygon([p[0] - nx * d, p[1] - ny * d], r.polygon));
+          votes += (inPlus ? 1 : 0) - (inMinus ? 1 : 0);
+        }
+        const plusInside = votes > 0;
+        wg.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.ExtrudeGeometry) splitFaces(o, textured().siding, MAT.wallInt, !plusInside); });
       }
       g.add(tag(wg, { kind: 'wall', id: w.id }));
       for (const s of spans) {
@@ -260,8 +307,8 @@ export function buildHouse(house: House): Build {
       }
       g.add(tag(rg, { kind: 'fixture', id: f.id }));
     }
-    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
-    for (const s of l.stairs ?? []) g.add(tag(stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), (f.color ? colorMat(f.color, f.kind) : undefined) ?? FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
+    for (const s of l.stairs ?? []) g.add(tag(s.treads?.length ? treadMesh(s.treads, s.from, s.to, s.steps) : stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
     levels.set(l.id, g);
     group.add(g);
   }
@@ -269,14 +316,24 @@ export function buildHouse(house: House): Build {
   const roofs = new THREE.Group();
   for (const r of house.roofs) {
     const rg = new THREE.Group();
-    for (const plane of roofPlanes(r)) {
+    // flat roofs (bay cap): a solid metal-clad slab with a visible fascia
+    if (r.kind === 'flat') {
+      const m = slab(r.footprint, r.eaveZ - 180, r.eaveZ, MAT.flatRoof);
+      m.castShadow = m.receiveShadow = true;
+      rg.add(m);
+    }
+    for (const plane of r.kind === 'flat' ? [] : roofPlanes(r)) {
       const tris = THREE.ShapeUtils.triangulateShape(plane.pts.map(([x, y]) => new THREE.Vector2(x, y)), []);
       const pos: number[] = [];
       for (const tri of tris) for (const i of tri) pos.push(plane.pts[i]![0] * M, plane.z[i]! * M, plane.pts[i]![1] * M);
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, MAT.roof);
+      const uv: number[] = [];
+      const puv = slopeUV(plane.pts, plane.z, M);
+      for (const tri of tris) for (const i of tri) uv.push(...puv[i]!);
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      const m = new THREE.Mesh(geo, textured().roof);
       m.castShadow = m.receiveShadow = true;
       rg.add(m);
     }
@@ -314,13 +371,13 @@ export function buildHouse(house: House): Build {
   if (s) {
     const b = houseBounds(house);
     const ground = s.boundary ?? [[b.minX - 10000, b.minY - 10000], [b.maxX + 10000, b.minY - 10000], [b.maxX + 10000, b.maxY + 10000], [b.minX - 10000, b.maxY + 10000]];
-    const gm = slab(ground as Pt[], s.ground - 200, s.ground, MAT.ground);
+    const gm = slab(ground as Pt[], s.ground - 200, s.ground, textured().grass);
     gm.castShadow = false;
     group.add(gm);
-    for (const p of s.paving ?? []) group.add(tag(slab(p.polygon, s.ground, s.ground + 20, MAT.paving), { kind: 'paving', id: p.id }));
+    for (const p of s.paving ?? []) group.add(tag(slab(p.polygon, s.ground, s.ground + 20, textured().pavers), { kind: 'paving', id: p.id }));
     for (const d of s.decks ?? []) {
       const dg = new THREE.Group();
-      dg.add(slab(d.polygon, d.z - 50, d.z, MAT.deck));
+      dg.add(slab(d.polygon, d.z - 50, d.z, textured().deck));
       for (const rail of d.railing ?? []) for (let i = 1; i < rail.length; i++) {
         const seg = { a: rail[i - 1]!, b: rail[i]! };
         const len = wallFrame(seg).length;
@@ -356,6 +413,16 @@ export function buildHouse(house: House): Build {
       }
   }
   return { group, levels, roofs };
+}
+
+/** Explicit tread outlines (winders, landings), 45 mm thick. */
+function treadMesh(treads: Pt[][], from: number, to: number, steps: number) {
+  const g = new THREE.Group();
+  treads.forEach((t, i) => {
+    const z = from + ((to - from) * (i + 1)) / steps;
+    g.add(slab(t, z - 45, z, MAT.stair));
+  });
+  return g;
 }
 
 function stairMesh(poly: Pt[], from: number, to: number, steps: number) {
@@ -426,7 +493,11 @@ export default function House3D({
     const center = new THREE.Vector3(cx, 2.5, cz);
     const span = Math.max(levelsOnly.maxX - levelsOnly.minX, levelsOnly.maxY - levelsOnly.minY) * M;
 
-    scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.1));
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.45;
+    pmrem.dispose();
+    scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.55));
     const sun = new THREE.DirectionalLight(0xfff3e0, 2.6);
     // Afternoon sun from the south-west (bearing 215°, 40° high)
     const [sx, sy] = bearingVector(house.meta.northDeg, 215);
@@ -436,7 +507,8 @@ export default function House3D({
     sun.position.set(center.x + sx * Math.cos(elev) * dist, Math.sin(elev) * dist, center.z - sy * Math.cos(elev) * dist);
     sun.target.position.copy(center);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.normalBias = 0.02;
     const sc = sun.shadow.camera;
     sc.left = sc.bottom = -span * 1.2;
     sc.right = sc.top = span * 1.2;
@@ -537,18 +609,22 @@ export default function House3D({
       const hit = sel && o.userData.sel?.kind === sel.kind && o.userData.sel?.id === sel.id;
       if (hit) {
         if (!o.userData.baseMat) o.userData.baseMat = o.material;
-        const m = (o.userData.baseMat as THREE.MeshStandardMaterial).clone();
-        m.emissive = HILITE;
-        m.emissiveIntensity = 0.35;
-        o.material = m;
+        const glow = (b: THREE.Material) => {
+          const m = (b as THREE.MeshStandardMaterial).clone();
+          m.emissive = HILITE;
+          m.emissiveIntensity = 0.35;
+          return m;
+        };
+        const base = o.userData.baseMat as THREE.Material | THREE.Material[];
+        o.material = Array.isArray(base) ? base.map(glow) : glow(base);
         touched.push(o);
       }
     });
     s.render();
     return () => {
       for (const o of touched) {
-        (o.material as THREE.Material).dispose();
-        o.material = o.userData.baseMat as THREE.Material;
+        for (const m of [o.material].flat()) m.dispose();
+        o.material = o.userData.baseMat as THREE.Material | THREE.Material[];
       }
       state.current?.render();
     };

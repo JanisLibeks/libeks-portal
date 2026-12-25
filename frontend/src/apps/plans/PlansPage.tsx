@@ -104,7 +104,7 @@ function Viewer({
   const p = t.plans;
   const levels = [...house.levels].sort((a, b) => a.z - b.z);
   const [levelId, setLevelId] = useState<string>(levels[0]?.id ?? 'site');
-  const [show3dLevel, setShow3dLevel] = useState<string | null>(null);
+  const [show3dLevel, setShow3dLevel] = useState<string | null>(() => new URLSearchParams(window.location.search).get('level'));
   const [dims, setDims] = useState(true);
   const [labels, setLabels] = useState(true);
   const [roofOff, setRoofOff] = useState(() => new URLSearchParams(window.location.search).get('roof') === 'off');
