@@ -44,6 +44,8 @@ export interface Settings {
   mcpAud: string;
   /** Shēmas pages from a private GitHub repo ("owner/name" + read-only token); repo "" = upload only. */
   docsGithub: { repo: string; token: string };
+  /** Plāns house data + drawings from a private GitHub repo; repo "" = app off. Images cached in cacheDir. */
+  plansGithub: { repo: string; token: string; cacheDir: string };
   /** Local wall-display listener (home network only); key '' = off. */
   kiosk: { key: string; port: number; staticDir: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
@@ -78,6 +80,8 @@ interface AddonOptions {
   access_mcp_aud?: string;
   docs_github_repo?: string;
   docs_github_token?: string;
+  plans_github_repo?: string;
+  plans_github_token?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -150,6 +154,11 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     docsGithub: {
       repo: pick(o.docs_github_repo, env.DOCS_GITHUB_REPO, '').trim(),
       token: pick(o.docs_github_token, env.DOCS_GITHUB_TOKEN, '').trim(),
+    },
+    plansGithub: {
+      repo: pick(o.plans_github_repo, env.PLANS_GITHUB_REPO, '').trim(),
+      token: pick(o.plans_github_token, env.PLANS_GITHUB_TOKEN, '').trim(),
+      cacheDir: join(dataDir, 'plans'),
     },
     kiosk: {
       key: pick(o.kiosk_key, env.KIOSK_KEY, ''),

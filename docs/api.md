@@ -431,6 +431,46 @@ allow-downloads allow-modals; frame-ancestors 'none'; …` (no `allow-same-origi
 origin and cannot read the portal's cookies or storage or call its API. The Worker proxy sets the same CSP on
 `/api/apps/docs/view/*` even if the backend did not.
 
+## Plāns app — the house as built (admins + granted users)
+
+House data (2D/3D viewer), photographed drawings and design variants. Off until `plans_github_repo` is set
+(then listed in `/api/me` apps). Admins, and users an admin granted app `plans`; never guests, never on the
+kiosk listener (403). Role `viewer` may read but not create or decide variants. The house data lives only in a
+private repository and `portal.db`, never in this repository.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/plans/house` | the merged `House` (schema: `backend/src/apps/plans/types.ts`), `variants` = the repo's variants then the stored ones (newest first, no emails); 404 `no_house` before the first sync |
+| `GET /api/plans/status` | `{ updatedAt, sync }`; `sync` = `{ configured, running, lastAt, ok, error, houseUpdated, drawings, downloaded, missing }` |
+| `POST /api/plans/refresh` | admins only: runs the GitHub sync now → `{ sync }`; 409 `sync_not_configured` |
+| `GET /api/plans/drawings` | `{ drawings: [{ id, title, sheet, kind, rotate, size, mime }] }` in drawings.json order; `kind` = plan \| section \| facade \| site \| schedule \| buildup; `rotate` = 0/90/180/270 (degrees clockwise to show it upright) |
+| `GET /api/plans/drawings/:id` | the image bytes (`image/jpeg` / `png` / `webp`), `ETag` = git blob SHA (304 on `If-None-Match`), `Cache-Control: private, max-age=86400`; 404 |
+| `GET /api/plans/variants?status=` | `{ variants: [{ id, name, status, author, created, overrides, note?, createdBy, decidedBy, decidedAt }] }`; 400 `bad_status` |
+| `POST /api/plans/variants` `{ name, overrides: [{ target, field, value }], note? }` | 201 `{ variant }` (status `proposed`, author `user`); 400 `bad_variant` / `too_many` (max 500); 403 for viewers |
+| `POST /api/plans/variants/:id/accept` · `…/reject` | `{ variant }`; 404 `not_found`, 409 `already_decided` (only `proposed` can be decided); 403 for viewers |
+
+Limits: name 1–80, ≤ 200 overrides (target ≤ 120, field ≤ 80, value string ≤ 1000 or number), note ≤ 2000.
+Variant create/accept/reject and manual sync are written to the audit log. A variant never changes the
+as-built house; it is a list of overrides the viewer applies on top.
+
+**GitHub sync** (options `plans_github_repo` = `owner/name`, `plans_github_token` = fine-grained token for that
+one repository, Contents read-only), 15 s after start, every hour and on `POST …/refresh`:
+- every `house/*.json` except `drawings.json` is merged in the order house, site, ground, upper, roofs, variants,
+  then the rest alphabetically. A file is a partial House, a single Level (has `walls`) or an array of variants.
+  `meta`, `grid.x/y`, `buildups`, `specs` merge by key; levels merge by `id` (walls/openings/rooms/stairs/
+  fixtures appended); `roofs`, `variants` and `site` arrays are appended. Downloaded only when a blob SHA changes.
+- `house/drawings.json` = `[{ id, title, sheet?, file, kind, rotate? }]` (`file` = repo path of a jpg/png/webp,
+  max 80 drawings, 20 MiB each). Images are cached in `/data/plans/drawings/<sha>.<ext>`, downloaded only when
+  the SHA changes; unused cached images are deleted. A listed file that is not in the repo is skipped (`missing`).
+- On any error (`github_bad_token`, `github_not_found`, `github_forbidden_or_rate_limited`, `github_no_house`,
+  `bad_json:<file>`, `bad_file:<file>`, `bad_level:<file>`, `bad_drawings`) the stored house and drawings stay.
+
+MCP (when both MCP and Plāns are on): `plans_list_rooms`, `plans_get_room` `{ id }` (with floor build-up and the
+fixtures/stairs inside), `plans_get_element` `{ id }` (wall/opening/roof/build-up/spec/stair/fixture/room/site item,
+references resolved), `plans_find` `{ query }` (case and diacritics ignored), `plans_list_variants` `{ status? }`
+— read-only; `plans_propose_variant` `{ name, overrides, note? }` (`readOnlyHint: false`, not destructive) creates a
+**proposed** variant (author `ai`) that the user accepts or rejects in the app.
+
 ## Wall display (local kiosk port 8100)
 Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port
 8100 (published on the HA host, home network only; never routed through the tunnel) serves the

@@ -4,7 +4,7 @@ import type { User } from '../db.js';
 
 /**
  * The portal's MCP server (Streamable HTTP, JSON responses) with a small tool registry: each app contributes
- * tools (Libeks Car history, Libeks Budget). Authentication happens in the app's onRequest hook (Cloudflare
+ * tools (Libeks Car history, Libeks Budget, Plāns). Authentication happens in the app's onRequest hook (Cloudflare
  * Access JWT for the MCP hostname; admins only) — this module never sees a non-admin.
  *
  * Every tool is read-only, except budget's `propose_plan_change`, which only creates a PENDING proposal that
