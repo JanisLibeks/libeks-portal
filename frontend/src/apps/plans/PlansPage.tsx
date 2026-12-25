@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router';
 import { Icon } from '../../components/Icon';
 import { ErrorState, Skeleton } from '../../components/States';
@@ -6,6 +6,10 @@ import { t } from '../../i18n/lv';
 import { ApiError } from '../../api/client';
 import { useHouse } from './api';
 import { Drawings } from './Drawings';
+import { Ideas } from './Ideas';
+import { Maintenance } from './Maintenance';
+import { PainPoints } from './PainPoints';
+import { Pill } from './ui';
 import { InfoSheet } from './InfoSheet';
 import { Plan2D } from './Plan2D';
 import type { House } from './schema';
@@ -14,7 +18,7 @@ import type { Selection } from './selection';
 // three.js (~0.5 MB) only loads when the 3D view is opened
 const House3D = lazy(() => import('./House3D'));
 
-type Tab = '2d' | '3d' | 'drawings';
+type Tab = '2d' | '3d' | 'drawings' | 'ideas' | 'pains' | 'maint';
 
 /** Plāns: the house in 2D and 3D; tap anything to see what it is and how it is built. */
 export function PlansPage() {
@@ -22,6 +26,12 @@ export function PlansPage() {
   const house = useHouse();
   const [tab, setTab] = useState<Tab>('2d');
   const [drawingId, setDrawingId] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<string[]>([]);
+
+  const showOnPlan = (targets: string[]) => {
+    setHighlight(targets);
+    setTab('2d');
+  };
 
   const showDrawing = (id: string) => {
     setTab('drawings');
@@ -35,6 +45,9 @@ export function PlansPage() {
           <Icon name="back" className="size-5" />
         </Link>
         <h1 className="flex-1 text-2xl font-semibold tracking-tight">{p.title}</h1>
+      </div>
+      {/* six tabs: a segmented control that scrolls sideways on a phone */}
+      <div className="-mx-1 overflow-x-auto px-1">
         <Segmented
           value={tab}
           onChange={setTab}
@@ -42,11 +55,20 @@ export function PlansPage() {
             ['2d', p.view2d],
             ['3d', p.view3d],
             ['drawings', p.drawings],
+            ['ideas', p.ideasTab],
+            ['pains', p.painsTab],
+            ['maint', p.maintTab],
           ]}
         />
       </div>
       {tab === 'drawings' ? (
         <Drawings openId={drawingId} onOpen={setDrawingId} />
+      ) : tab === 'ideas' ? (
+        <Ideas onShowOnPlan={showOnPlan} />
+      ) : tab === 'pains' ? (
+        <PainPoints house={house.data} />
+      ) : tab === 'maint' ? (
+        <Maintenance />
       ) : house.isPending ? (
         <Skeleton className="h-[60dvh]" />
       ) : house.isError ? (
@@ -56,13 +78,26 @@ export function PlansPage() {
           <ErrorState error={house.error} onRetry={() => void house.refetch()} />
         )
       ) : (
-        <Viewer house={house.data} mode={tab} onShowDrawing={showDrawing} />
+        <Viewer house={house.data} mode={tab} onShowDrawing={showDrawing} highlight={highlight} onClearHighlight={() => setHighlight([])} />
       )}
     </div>
   );
 }
 
-function Viewer({ house, mode, onShowDrawing }: { house: House; mode: '2d' | '3d'; onShowDrawing: (id: string) => void }) {
+function Viewer({
+  house,
+  mode,
+  onShowDrawing,
+  highlight,
+  onClearHighlight,
+}: {
+  house: House;
+  mode: '2d' | '3d';
+  onShowDrawing: (id: string) => void;
+  /** element ids from an idea's targets (Rādīt plānā) */
+  highlight: string[];
+  onClearHighlight: () => void;
+}) {
   const p = t.plans;
   const levels = [...house.levels].sort((a, b) => a.z - b.z);
   const [levelId, setLevelId] = useState<string>(levels[0]?.id ?? 'site');
@@ -93,6 +128,11 @@ function Viewer({ house, mode, onShowDrawing }: { house: House; mode: '2d' | '3d
             <Pill on={false} onClick={() => setFitKey((k) => k + 1)}>
               {p.fit}
             </Pill>
+            {highlight.length > 0 && (
+              <Pill on onClick={onClearHighlight}>
+                {p.showOnPlan} ✕
+              </Pill>
+            )}
           </>
         ) : (
           <>
@@ -110,7 +150,7 @@ function Viewer({ house, mode, onShowDrawing }: { house: House; mode: '2d' | '3d
       </div>
       <div className="relative h-[calc(100dvh-15rem)] min-h-80 overflow-hidden rounded-card border border-line bg-bg">
         {mode === '2d' ? (
-          <Plan2D house={house} levelId={levelId} showDims={dims} showLabels={labels} sel={sel} onSelect={setSel} fitKey={fitKey} />
+          <Plan2D house={house} levelId={levelId} showDims={dims} showLabels={labels} sel={sel} onSelect={setSel} fitKey={fitKey} highlight={highlight} />
         ) : (
           <Suspense fallback={<p className="grid h-full place-items-center text-sm text-muted">{p.loading3d}</p>}>
             <House3D house={house} roofOff={roofOff} showLevel={show3dLevel} sel={sel} onSelect={setSel} />
@@ -120,19 +160,6 @@ function Viewer({ house, mode, onShowDrawing }: { house: House; mode: '2d' | '3d
       <p className="text-xs text-muted">{p.intro}</p>
       <InfoSheet house={house} sel={sel} onClose={() => setSel(null)} onShowDrawing={onShowDrawing} />
     </>
-  );
-}
-
-function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onClick}
-      className={`tap h-11 shrink-0 rounded-full border px-4 text-sm whitespace-nowrap ${on ? 'border-accent bg-accent-soft text-accent' : 'border-line text-text active:border-accent'}`}
-    >
-      {children}
-    </button>
   );
 }
 

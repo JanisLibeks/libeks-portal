@@ -21,6 +21,8 @@ export interface McpContext {
   user: User | null;
   clientIp?: string | undefined;
   userAgent?: string | undefined;
+  /** clock (tests); default the real time */
+  now?: () => Date;
 }
 
 export interface ToolAnnotations {
@@ -108,7 +110,7 @@ export async function handleMcpMessage(msg: unknown, server: McpServer, ctx: Mcp
 
 const header = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync; server: McpServer }): void {
+export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync; server: McpServer; now?: () => Date }): void {
   app.post(MCP_PATH, { bodyLimit: 256 * 1024 }, async (req, reply) => {
     const ctx: McpContext = {
       db: deps.db,
@@ -116,6 +118,7 @@ export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync;
       // set by the auth hook from cf-connecting-ip (Cloudflare); client-sent IP headers are not trusted
       clientIp: req.clientIp,
       userAgent: header(req.headers['user-agent']),
+      ...(deps.now ? { now: deps.now } : {}),
     };
     const res = await handleMcpMessage(req.body, deps.server, ctx);
     if (res === null) return reply.code(202).send();

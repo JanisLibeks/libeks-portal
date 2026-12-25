@@ -449,7 +449,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         instructions.push(PLANS_INSTRUCTIONS);
       }
       const server = { tools, instructions: instructions.join('\n\n') };
-      registerMcpRoute(app, { db: deps.db, server });
+      registerMcpRoute(app, { db: deps.db, server, now });
     }
     const docsSync = deps.docsGithub?.repo
       ? new DocsSync(deps.db, deps.docsGithub, app.log, now, deps.docsGithub.fetchImpl)

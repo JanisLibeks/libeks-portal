@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { McpTool, ToolAnnotations } from '../../mcp/server.js';
 import { cleanVariantInput, createVariant, listVariants, loadHouse, publicVariant } from './store.js';
 import type { House, Level, Pt } from './types.js';
+import { cleanIdeaInput, cleanTaskInput, createIdea, createTask, listIdeas, listMaintenance, listPainPoints } from './care.js';
 
 /**
  * MCP tools for Plāns (the house as built). Read-only, except plans_propose_variant, which only creates a
@@ -13,7 +14,11 @@ export const PLANS_INSTRUCTIONS =
   'architecture drawings plus as-built notes. Units: millimetres; areas m²; z = level relative to ±0.000 (ground ' +
   'floor finish). Start with plans_list_rooms or plans_find ("what is where"), then plans_get_room / ' +
   'plans_get_element. Design ideas go through plans_propose_variant: it creates a PROPOSED variant (a list of ' +
-  'overrides) that the user accepts or rejects in the Plāns app; say so and never claim the house was changed.';
+  'overrides) that the user accepts or rejects in the Plāns app; say so and never claim the house was changed. ' +
+  'Suggestions: plans_list_ideas (costs are rough EUR estimates, pro and DIY), plans_list_pain_points (the owner\'s own ' +
+  'problems — read only), plans_list_maintenance (with due dates). New ideas and maintenance tasks go through ' +
+  'plans_propose_idea / plans_propose_maintenance_task: PROPOSED only, the owner accepts them in the app. You cannot ' +
+  'edit pain points, change statuses or mark anything done.';
 
 const PROPOSE: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const NO_HOUSE = { error: 'no_house', message: 'No house data synced yet.' };
@@ -201,6 +206,121 @@ export const PLANS_TOOLS: McpTool[] = [
       const v = createVariant(ctx.db, input, 'ai', ctx.user.email, new Date().toISOString());
       if (v === 'too_many') return { error: 'too_many', message: 'Too many variants stored.' };
       return { variant: publicVariant(v), message: 'Proposed. The user accepts or rejects it in the Plāns app; nothing has changed yet.' };
+    },
+  },
+  {
+    name: 'plans_list_ideas',
+    title: 'Improvement ideas',
+    description:
+      'Suggestions for the house (heat efficiency, design, comfort, maintenance): title, why (from the house data), how, ' +
+      'costPro [min,max] EUR with a contractor, diy {level easy/handy/skilled/pro-only, cost, hours, tools, steps, safety}, ' +
+      'linked painPoints, status (proposed/idea/planned/done/rejected) and source (repo/user/ai). Costs are rough estimates.',
+    inputSchema: {
+      type: 'object',
+      properties: { status: { type: 'string', enum: ['proposed', 'idea', 'planned', 'done', 'rejected'] }, category: { type: 'string', enum: ['heat', 'design', 'comfort', 'maintenance'] } },
+      additionalProperties: false,
+    },
+    run: (a, ctx) => ({
+      ideas: listIdeas(ctx.db).filter((i) => (a['status'] === undefined || i.status === a['status']) && (a['category'] === undefined || i.category === a['category'])),
+    }),
+  },
+  {
+    name: 'plans_list_pain_points',
+    title: "Owner's pain points",
+    description: "The owner's own problems with the house (title, detail, where = room/element ids, season, priority 1 = most annoying, open/solved). Read only — use them to suggest ideas with plans_propose_idea.",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    run: (_a, ctx) => ({ painPoints: listPainPoints(ctx.db) }),
+  },
+  {
+    name: 'plans_list_maintenance',
+    title: 'Maintenance list',
+    description:
+      'Maintenance tasks: suggested (origin repo) and own/proposed (origin own); every = months between runs, season, who diy/pro, ' +
+      'steps, lastDone, nextDue, due (within 30 days or never done), overdue, history of done dates.',
+    inputSchema: { type: 'object', properties: { dueOnly: { type: 'boolean' } }, additionalProperties: false },
+    run: (a, ctx) => {
+      const now = ctx.now?.() ?? new Date();
+      const tasks = listMaintenance(ctx.db, now);
+      return { today: now.toISOString().slice(0, 10), tasks: a['dueOnly'] === true ? tasks.filter((t) => t.due) : tasks };
+    },
+  },
+  {
+    name: 'plans_propose_idea',
+    title: 'Propose an improvement idea',
+    description:
+      'Creates a PROPOSED idea (status "proposed", source "ai") the owner accepts or rejects in the Plāns app; nothing else changes. ' +
+      'Fields: title, category heat/design/comfort/maintenance, effort easy/medium/big, costPro [min,max] EUR, why, how[], optional saving, ' +
+      'diy {level easy/handy/skilled/pro-only, cost [min,max], hours [min,max], tools[], steps[], safety[]} (use pro-only for gas, ' +
+      'refrigerant, grid connection, permits), painPoints[] (ids from plans_list_pain_points), targets[] (element ids). Give realistic Latvian prices.',
+    annotations: PROPOSE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        category: { type: 'string', enum: ['heat', 'design', 'comfort', 'maintenance'] },
+        effort: { type: 'string', enum: ['easy', 'medium', 'big'] },
+        costPro: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        saving: { type: 'string', maxLength: 300 },
+        why: { type: 'string', minLength: 1, maxLength: 3000 },
+        how: { type: 'array', items: { type: 'string' }, maxItems: 30 },
+        diy: {
+          type: 'object',
+          properties: {
+            level: { type: 'string', enum: ['easy', 'handy', 'skilled', 'pro-only'] },
+            cost: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+            hours: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+            tools: { type: 'array', items: { type: 'string' } },
+            steps: { type: 'array', items: { type: 'string' } },
+            safety: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['level', 'cost', 'hours'],
+        },
+        painPoints: { type: 'array', items: { type: 'string' } },
+        targets: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['title', 'category', 'effort', 'costPro', 'why'],
+      additionalProperties: false,
+    },
+    run: (a, ctx) => {
+      if (!ctx.user) return { error: 'forbidden', message: 'admin only' };
+      const input = cleanIdeaInput(a);
+      if (!input) return { error: 'bad_idea', message: 'Check the fields: ranges are [min,max] with 0 ≤ min ≤ max; texts not empty.' };
+      const i = createIdea(ctx.db, input, 'ai', ctx.user.email, (ctx.now?.() ?? new Date()).toISOString());
+      if (i === 'too_many') return { error: 'too_many', message: 'Too many ideas stored.' };
+      return { idea: i, message: 'Proposed. The owner accepts or rejects it in the Plāns app.' };
+    },
+  },
+  {
+    name: 'plans_propose_maintenance_task',
+    title: 'Propose a maintenance task',
+    description:
+      'Creates a PROPOSED maintenance task the owner accepts or rejects in the Plāns app. Fields: title, area ' +
+      '(heating/water/roof/facade/windows/garage/garden/safety/electric/interior), every (months, 1–240), optional season ' +
+      'spring/summer/autumn/winter, who diy/pro, minutes, costPro [min,max] EUR, steps[], targets[]. You cannot mark tasks done.',
+    annotations: PROPOSE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 120 },
+        area: { type: 'string', enum: ['heating', 'water', 'roof', 'facade', 'windows', 'garage', 'garden', 'safety', 'electric', 'interior'] },
+        every: { type: 'integer', minimum: 1, maximum: 240 },
+        season: { type: 'string', enum: ['spring', 'summer', 'autumn', 'winter'] },
+        who: { type: 'string', enum: ['diy', 'pro'] },
+        minutes: { type: 'integer', minimum: 0 },
+        costPro: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
+        steps: { type: 'array', items: { type: 'string' }, maxItems: 30 },
+        targets: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['title', 'area', 'every'],
+      additionalProperties: false,
+    },
+    run: (a, ctx) => {
+      if (!ctx.user) return { error: 'forbidden', message: 'admin only' };
+      const input = cleanTaskInput(a);
+      if (!input) return { error: 'bad_task', message: 'Check the fields: every is whole months 1–240; texts not empty.' };
+      const t = createTask(ctx.db, input, 'ai', ctx.user.email, ctx.now?.() ?? new Date());
+      if (t === 'too_many') return { error: 'too_many', message: 'Too many tasks stored.' };
+      return { task: t, message: 'Proposed. The owner accepts or rejects it in the Plāns app.' };
     },
   },
 ];
