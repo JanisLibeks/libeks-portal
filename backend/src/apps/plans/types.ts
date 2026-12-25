@@ -40,6 +40,7 @@ export interface OpeningSpec {
   name: string;
   count?: number;
   hinge?: 'left' | 'right';
+  shape?: 'rect' | 'triangle';         // triangle: right angle at the bottom, high side toward the higher end of the wall top (gable windows)
   glazed?: boolean;                    // glass door / door-window (rendered as glass with a frame)
   note?: string;
 }
@@ -63,6 +64,7 @@ export interface Wall {
   thickness: Mm;
   buildup: string;
   exterior: boolean;
+  toRoof?: boolean;                    // exterior walls rise to the roof above them unless false (one-storey bays, porches)
   glazed?: boolean;                    // glass wall in frames (e.g. an enclosed porch)
   height?: Mm;
   heightB?: Mm;

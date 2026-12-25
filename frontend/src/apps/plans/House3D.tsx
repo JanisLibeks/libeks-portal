@@ -31,10 +31,13 @@ const MAT = {
   trunk: new THREE.MeshStandardMaterial({ color: 0x5a4032, roughness: 1 }),
   fixture: new THREE.MeshStandardMaterial({ color: 0xb9c2ff, roughness: 0.6 }),
   stair: new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.7 }),
+  plinth: new THREE.MeshStandardMaterial({ color: 0x5b5d60, roughness: 0.95 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.8 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.4, metalness: 0.6 }),
   stone: new THREE.MeshStandardMaterial({ color: 0x8a8a88, roughness: 0.95 }),
   firebox: new THREE.MeshStandardMaterial({ color: 0x1a1210, emissive: 0xff6a1a, emissiveIntensity: 0.35, roughness: 0.2 }),
 };
-const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox };
+const FIXTURE_MAT: Record<string, THREE.Material> = { fireplace: MAT.stone, chimney: MAT.stone, firebox: MAT.firebox, post: MAT.wood, column: MAT.steel };
 const HILITE = new THREE.Color(0x39d0ff);
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
@@ -64,7 +67,7 @@ function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: nu
 }
 
 /** A whole wall as one shape: bottom at base, top along `line`, openings cut as holes; extruded across the thickness. */
-function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0: number; u1: number; z0: number; z1: number }[], mat: THREE.Material) {
+function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0: number; u1: number; z0: number; z1: number; tri?: 'u0' | 'u1' }[], mat: THREE.Material) {
   const f = wallFrame(w);
   const first = line[0]![0];
   const last = line[line.length - 1]![0];
@@ -80,7 +83,8 @@ function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0:
     const u1 = Math.min(h.u1, last - 2);
     const z0 = Math.max(h.z0, base + 2);
     if (u1 <= u0 + 10 || h.z1 <= z0 + 10) continue;
-    shape.holes.push(new THREE.Path([new THREE.Vector2(u0 * M, z0 * M), new THREE.Vector2(u0 * M, h.z1 * M), new THREE.Vector2(u1 * M, h.z1 * M), new THREE.Vector2(u1 * M, z0 * M)]));
+    const pts = h.tri === 'u1' ? [[u0, z0], [u1, h.z1], [u1, z0]] : h.tri === 'u0' ? [[u0, z0], [u0, h.z1], [u1, z0]] : [[u0, z0], [u0, h.z1], [u1, h.z1], [u1, z0]];
+    shape.holes.push(new THREE.Path(pts.map(([u, z]) => new THREE.Vector2(u! * M, z! * M))));
     prevU1 = u1;
   }
   const geo = new THREE.ExtrudeGeometry(shape, { depth: w.thickness * M, bevelEnabled: false });
@@ -115,6 +119,19 @@ function glassWall(w: Wall, z0: number, z1: number, spans: { u0: number; u1: num
   return g;
 }
 
+/** A right triangle in a wall's plane (right angle at the bottom on side `tri`), inset by `inset` mm, v0..v1 across. */
+function wallTriangle(w: Wall, u0: number, u1: number, z0: number, z1: number, tri: 'u0' | 'u1', v0: number, v1: number, mat: THREE.Material, inset: number) {
+  const f = wallFrame(w);
+  const a = tri === 'u1' ? [[u0 + inset * 2, z0 + inset], [u1 - inset, z1 - inset * 2], [u1 - inset, z0 + inset]] : [[u0 + inset, z0 + inset], [u0 + inset, z1 - inset * 2], [u1 - inset * 2, z0 + inset]];
+  const shape = new THREE.Shape(a.map(([u, z]) => new THREE.Vector2(u! * M, z! * M)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: (v1 - v0) * M, bevelEnabled: false });
+  geo.translate(0, 0, v0 * M);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(w.a[0] * M, 0, w.a[1] * M);
+  m.rotation.y = -Math.atan2(f.dir[1], f.dir[0]);
+  return m;
+}
+
 const tag = (o: THREE.Object3D, sel: Selection) => {
   o.traverse((c) => (c.userData.sel = sel));
   return o;
@@ -147,19 +164,34 @@ export function buildHouse(house: House): Build {
       const mat = w.exterior ? MAT.wallExt : MAT.wallInt;
       const wg = new THREE.Group();
       const { length } = wallFrame(w);
-      const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)));
+      const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)), base);
+      // triangle windows: the right angle sits on the side where the wall top is higher
+      const triSide = (s: { spec: { shape?: string }; u0: number; u1: number }): 'u0' | 'u1' | undefined =>
+        s.spec.shape === 'triangle' ? (topAt(line, s.u0) > topAt(line, s.u1) ? 'u0' : 'u1') : undefined;
       const spans = openingSpans(w, l.openings, house.specs).map((s) => {
         // an opening never reaches above the wall's (roof-trimmed) top
         const lim = Math.min(topAt(line, s.u0), topAt(line, s.u1)) - base - 40;
         return { ...s, z1: Math.min(s.z1, lim) };
       }).filter((s) => s.z1 > s.z0 + 100);
       if (w.glazed) wg.add(glassWall(w, base, base + (w.height ?? l.height), spans));
-      else wg.add(wallShape(w, base, line, spans.map((s) => ({ u0: s.u0, u1: s.u1, z0: base + s.z0, z1: base + s.z1 })), mat));
+      else wg.add(wallShape(w, base, line, spans.map((s) => ({ u0: s.u0, u1: s.u1, z0: base + s.z0, z1: base + s.z1, tri: triSide(s) })), mat));
+      const ground = house.site?.ground;
+      if (l === sorted[0] && w.exterior && !w.glazed && ground !== undefined && ground < base && base <= l.z + 50) {
+        wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -w.thickness / 2 - 10, w.thickness / 2 + 10, ground - 50, base, MAT.plinth));
+      }
       g.add(tag(wg, { kind: 'wall', id: w.id }));
       for (const s of spans) {
         const og = new THREE.Group();
         const z0 = base + s.z0;
         const z1 = base + s.z1;
+        const tri = triSide(s);
+        if (tri) {
+          // triangle window: white frame triangle with glass in front
+          og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -w.thickness / 6, w.thickness / 6, MAT.frame, 0));
+          og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -15, 15, MAT.glass, 70));
+          g.add(tag(og, { kind: 'opening', id: s.opening.id }));
+          continue;
+        }
         const ft = 60; // frame size
         const v = [-w.thickness / 6, w.thickness / 6] as const;
         og.add(wallBox(w, s.u0, s.u0 + ft, v[0], v[1], z0, z1, MAT.frame));
@@ -353,6 +385,12 @@ export default function House3D({
     camera.position.set(center.x + span * 1.1, span * 0.9, center.z + span * 1.4);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(center);
+    // ?cam=x,y,z,tx,ty,tz (plan mm, z = height): a fixed view, e.g. for checking one spot or a screenshot
+    const cam = new URLSearchParams(window.location.search).get('cam')?.split(',').map(Number);
+    if (cam?.length === 6 && cam.every(Number.isFinite)) {
+      camera.position.set(...planToWorld([cam[0]!, cam[1]!], cam[2]!));
+      controls.target.set(...planToWorld([cam[3]!, cam[4]!], cam[5]!));
+    }
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.minDistance = 2;

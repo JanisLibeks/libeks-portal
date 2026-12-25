@@ -24,7 +24,10 @@ type Tab = '2d' | '3d' | 'drawings' | 'ideas' | 'pains' | 'maint';
 export function PlansPage() {
   const p = t.plans;
   const house = useHouse();
-  const [tab, setTab] = useState<Tab>('2d');
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return (['2d', '3d', 'drawings', 'ideas', 'pains', 'maint'] as const).find((x) => x === t) ?? '2d';
+  });
   const [drawingId, setDrawingId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string[]>([]);
 
