@@ -50,6 +50,7 @@ const PATHS: Record<string, string> = {
   diagram: 'M4 4h6v5H4zM14 4h6v5h-6zM9 15h6v5H9zM7 9v3h10V9M12 12v3',
   wallet:'M4 7a2 2 0 0 1 2-2h11v3M4 7v11a2 2 0 0 0 2 2h14V8H6a2 2 0 0 1-2-1zM16 14h.01',
   trash:'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  plan: 'M3 4h18v16H3zM3 12h8v8M11 4v5M15 12h6M15 12v3',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
 };
 

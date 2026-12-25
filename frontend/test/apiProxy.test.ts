@@ -199,6 +199,24 @@ describe('toClientResponse / proxy', () => {
     expect((await proxy(req('/api/apps/docs/files'), env, other)).headers.get('content-security-policy')).toBeNull();
   });
 
+  it('lets the browser cache Plāns drawing images (only those), never in shared caches', async () => {
+    const img = (cache: string, status = 200) =>
+      vi.fn().mockResolvedValue(new Response(status === 304 ? null : 'jpeg', { status, headers: { 'content-type': 'image/jpeg', etag: '"abc"', 'cache-control': cache } }));
+    const res = await proxy(req('/api/plans/drawings/tp1'), env, img('private, max-age=86400'));
+    expect(res.headers.get('cache-control')).toBe('private, max-age=86400');
+    expect(res.headers.get('etag')).toBe('"abc"');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    // ETag revalidation passes through instead of being taken for an Access redirect
+    const nm = await proxy(req('/api/plans/drawings/tp1', { headers: { 'if-none-match': '"abc"' } }), env, img('private, max-age=86400', 304));
+    expect(nm.status).toBe(304);
+    // a shared-cache directive is not passed on
+    expect((await proxy(req('/api/plans/drawings/tp1'), env, img('public, max-age=60'))).headers.get('cache-control')).toBe('no-store');
+    // the list, the house and every other path stay no-store, and a 304 elsewhere is still an error
+    expect((await proxy(req('/api/plans/drawings'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
+    expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
+    expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60', 304))).status).toBe(502);
+  });
+
   it('returns 502 ha_unavailable when upstream is unreachable', async () => {
     const failingFetch = vi.fn().mockRejectedValue(new TypeError('connect failed'));
     const res = await proxy(req('/api/me'), env, failingFetch);

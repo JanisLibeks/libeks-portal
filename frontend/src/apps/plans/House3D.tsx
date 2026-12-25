@@ -1,0 +1,410 @@
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { bearingVector, gableProfile, houseBounds, openingSpans, roofHeightAt, roofPlanes, wallFrame, wallPieces } from './geometry';
+import type { House, Pt, Wall } from './schema';
+import type { Selection } from './selection';
+
+/**
+ * 3D model (loaded lazily — three.js is only downloaded when the 3D view is opened).
+ * Units in the scene are metres: plan x → x, plan y → z, height → y.
+ * Simple flat materials for now; realistic materials and lighting come later.
+ */
+
+const M = 1 / 1000;
+const MAT = {
+  wallExt: new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.9 }),
+  wallInt: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.95 }),
+  floor: new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.8 }),
+  floorOut: new THREE.MeshStandardMaterial({ color: 0x8a6b4a, roughness: 0.9 }),
+  roof: new THREE.MeshStandardMaterial({ color: 0x6b3f2a, roughness: 0.85, side: THREE.DoubleSide }),
+  frame: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fc6e0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.35 }),
+  door: new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 0.7 }),
+  garage: new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 }),
+  ground: new THREE.MeshStandardMaterial({ color: 0x5f8a4a, roughness: 1 }),
+  paving: new THREE.MeshStandardMaterial({ color: 0xa3a3a0, roughness: 0.95 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0x7d6a58, roughness: 0.9 }),
+  fence: new THREE.MeshStandardMaterial({ color: 0x3b2c24, roughness: 0.7 }),
+  chimney: new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.9 }),
+  plant: new THREE.MeshStandardMaterial({ color: 0x3f7a3a, roughness: 1 }),
+  trunk: new THREE.MeshStandardMaterial({ color: 0x5a4032, roughness: 1 }),
+  fixture: new THREE.MeshStandardMaterial({ color: 0xb9c2ff, roughness: 0.6 }),
+  stair: new THREE.MeshStandardMaterial({ color: 0x3a2a22, roughness: 0.7 }),
+};
+const HILITE = new THREE.Color(0x39d0ff);
+
+const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
+
+/** A flat polygon slab between z0 and z1 (mm). */
+function slab(poly: Pt[], z0: number, z1: number, mat: THREE.Material) {
+  const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x * M, -y * M)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(z1 - z0, 1) * M, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2); // shape XY → XZ, extrusion along +Y; y' = −(−y) → plan y on +z
+  geo.translate(0, z0 * M, 0);
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+/** A box along a wall: u0..u1 along, v0..v1 across the centreline, z0..z1 absolute (mm). */
+function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, mat: THREE.Material) {
+  const f = wallFrame(w);
+  const geo = new THREE.BoxGeometry((u1 - u0) * M, (z1 - z0) * M, (v1 - v0) * M);
+  const m = new THREE.Mesh(geo, mat);
+  const uc = (u0 + u1) / 2;
+  const vc = (v0 + v1) / 2;
+  m.position.set((w.a[0] + f.dir[0] * uc + f.normal[0] * vc) * M, ((z0 + z1) / 2) * M, (w.a[1] + f.dir[1] * uc + f.normal[1] * vc) * M);
+  m.rotation.y = -Math.atan2(f.dir[1], f.dir[0]);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+/** Wall-shaped profile (u, z) extruded across the wall thickness. */
+function wallProfile(w: Wall, prof: [number, number][], mat: THREE.Material) {
+  const f = wallFrame(w);
+  const shape = new THREE.Shape(prof.map(([u, z]) => new THREE.Vector2(u * M, z * M)));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: w.thickness * M, bevelEnabled: false });
+  geo.translate(0, 0, (-w.thickness / 2) * M);
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(w.a[0] * M, 0, w.a[1] * M);
+  m.rotation.y = -Math.atan2(f.dir[1], f.dir[0]);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+const tag = (o: THREE.Object3D, sel: Selection) => {
+  o.traverse((c) => (c.userData.sel = sel));
+  return o;
+};
+
+export interface Build {
+  group: THREE.Group;
+  levels: Map<string, THREE.Group>;
+  roofs: THREE.Group;
+}
+
+/** Build the whole model from the house data. */
+export function buildHouse(house: House): Build {
+  const group = new THREE.Group();
+  const levels = new Map<string, THREE.Group>();
+  const sorted = [...house.levels].sort((a, b) => a.z - b.z);
+  const top = sorted[sorted.length - 1];
+
+  for (const l of sorted) {
+    const g = new THREE.Group();
+    g.name = l.id;
+    for (const r of l.rooms) {
+      const z = r.z ?? l.z;
+      g.add(tag(slab(r.polygon, z - 60, z, r.outdoor ? MAT.floorOut : MAT.floor), { kind: 'room', id: r.id }));
+    }
+    for (const w of l.walls) {
+      const base = w.baseZ ?? l.z;
+      const mat = w.exterior ? MAT.wallExt : MAT.wallInt;
+      const wg = new THREE.Group();
+      for (const p of wallPieces(w, l, house.specs)) wg.add(wallBox(w, p.u0, p.u1, -w.thickness / 2, w.thickness / 2, base + p.z0, base + p.z1, mat));
+      // Gable fill up to the roof on the top level's exterior walls
+      if (w.exterior && l === top) {
+        const wallTop = base + (w.height ?? l.height);
+        for (const roof of house.roofs) {
+          const prof = gableProfile(w, wallTop, roof);
+          if (prof.length) wg.add(wallProfile(w, prof, mat));
+        }
+      }
+      g.add(tag(wg, { kind: 'wall', id: w.id }));
+      for (const s of openingSpans(w, l.openings, house.specs)) {
+        const og = new THREE.Group();
+        const z0 = base + s.z0;
+        const z1 = base + s.z1;
+        const ft = 60; // frame size
+        const v = [-w.thickness / 6, w.thickness / 6] as const;
+        og.add(wallBox(w, s.u0, s.u0 + ft, v[0], v[1], z0, z1, MAT.frame));
+        og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, MAT.frame));
+        og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - ft, z1, MAT.frame));
+        if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, MAT.frame));
+        const fill = s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
+        og.add(wallBox(w, s.u0 + ft, s.u1 - ft, -15, 15, z0 + (s.z0 > 0 ? ft : 0), z1 - ft, fill));
+        g.add(tag(og, { kind: 'opening', id: s.opening.id }));
+      }
+    }
+    for (const f of l.fixtures ?? []) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), MAT.fixture), { kind: 'fixture', id: f.id }));
+    for (const s of l.stairs ?? []) g.add(tag(stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
+    levels.set(l.id, g);
+    group.add(g);
+  }
+
+  const roofs = new THREE.Group();
+  for (const r of house.roofs) {
+    const rg = new THREE.Group();
+    for (const plane of roofPlanes(r)) {
+      const tris = THREE.ShapeUtils.triangulateShape(plane.pts.map(([x, y]) => new THREE.Vector2(x, y)), []);
+      const pos: number[] = [];
+      for (const tri of tris) for (const i of tri) pos.push(plane.pts[i]![0] * M, plane.z[i]! * M, plane.pts[i]![1] * M);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, MAT.roof);
+      m.castShadow = m.receiveShadow = true;
+      rg.add(m);
+    }
+    for (const c of r.chimneys ?? []) {
+      const [x, y] = c.at;
+      const [sx, sy] = c.size;
+      const base = roofHeightAt(r, c.at) - 300;
+      rg.add(slab([[x - sx / 2, y - sy / 2], [x + sx / 2, y - sy / 2], [x + sx / 2, y + sy / 2], [x - sx / 2, y + sy / 2]], base, c.topZ, MAT.chimney));
+    }
+    for (const o of r.openings ?? []) {
+      const spec = house.specs[o.spec];
+      if (!spec) continue;
+      const z = roofHeightAt(r, o.at);
+      // surface normal from the height gradient
+      const d = 10;
+      const gx = (roofHeightAt(r, [o.at[0] + d, o.at[1]]) - roofHeightAt(r, [o.at[0] - d, o.at[1]])) / (2 * d);
+      const gy = (roofHeightAt(r, [o.at[0], o.at[1] + d]) - roofHeightAt(r, [o.at[0], o.at[1] - d])) / (2 * d);
+      const n = new THREE.Vector3(-gx, 1, -gy).normalize();
+      const win = new THREE.Mesh(new THREE.BoxGeometry(spec.width * M, spec.height * M, 0.06), MAT.glass.clone());
+      (win.material as THREE.MeshStandardMaterial).opacity = 0.8;
+      (win.material as THREE.MeshStandardMaterial).color.set(0x34495e);
+      const p = v3(o.at, z).add(n.clone().multiplyScalar(0.03));
+      win.position.copy(p);
+      // local z → surface normal, local y → up the slope
+      const up = new THREE.Vector3(gx, 0, gy).lengthSq() > 1e-9 ? new THREE.Vector3(gx, gx * gx + gy * gy, gy).normalize() : new THREE.Vector3(0, 0, -1);
+      const x = new THREE.Vector3().crossVectors(up, n).normalize();
+      win.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up.clone().projectOnPlane(n).normalize(), n));
+      rg.add(win);
+    }
+    roofs.add(tag(rg, { kind: 'roof', id: r.id }));
+  }
+  group.add(roofs);
+
+  const s = house.site;
+  if (s) {
+    const b = houseBounds(house);
+    const ground = s.boundary ?? [[b.minX - 10000, b.minY - 10000], [b.maxX + 10000, b.minY - 10000], [b.maxX + 10000, b.maxY + 10000], [b.minX - 10000, b.maxY + 10000]];
+    const gm = slab(ground as Pt[], s.ground - 200, s.ground, MAT.ground);
+    gm.castShadow = false;
+    group.add(gm);
+    for (const p of s.paving ?? []) group.add(tag(slab(p.polygon, s.ground, s.ground + 20, MAT.paving), { kind: 'paving', id: p.id }));
+    for (const d of s.decks ?? []) {
+      const dg = new THREE.Group();
+      dg.add(slab(d.polygon, d.z - 50, d.z, MAT.deck));
+      for (const rail of d.railing ?? []) for (let i = 1; i < rail.length; i++) dg.add(wallBox({ a: rail[i - 1]!, b: rail[i]! }, 0, wallFrame({ a: rail[i - 1]!, b: rail[i]! }).length, -25, 25, d.z, d.z + 1000, MAT.deck));
+      group.add(tag(dg, { kind: 'deck', id: d.id }));
+    }
+    for (const f of s.fences ?? []) {
+      const fg = new THREE.Group();
+      for (let i = 1; i < f.path.length; i++) {
+        const w = { a: f.path[i - 1]!, b: f.path[i]! };
+        fg.add(wallBox(w, 0, wallFrame(w).length, -20, 20, s.ground, s.ground + f.height, MAT.fence));
+      }
+      group.add(tag(fg, { kind: 'fence', id: f.id }));
+    }
+    for (const pl of s.plants ?? [])
+      for (const at of pl.at) {
+        if (pl.kind === 'tree') {
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, (pl.height * 0.4) * M), MAT.trunk);
+          trunk.position.copy(v3(at, s.ground + pl.height * 0.2));
+          const crown = new THREE.Mesh(new THREE.SphereGeometry((pl.height * 0.3) * M, 16, 12), MAT.plant);
+          crown.position.copy(v3(at, s.ground + pl.height * 0.65));
+          trunk.castShadow = crown.castShadow = true;
+          group.add(trunk, crown);
+        } else {
+          const bush = new THREE.Mesh(new THREE.ConeGeometry((pl.height * 0.25) * M, pl.height * M, 10), MAT.plant);
+          bush.position.copy(v3(at, s.ground + pl.height / 2));
+          bush.castShadow = true;
+          group.add(bush);
+        }
+      }
+  }
+  return { group, levels, roofs };
+}
+
+function stairMesh(poly: Pt[], from: number, to: number, steps: number) {
+  const g = new THREE.Group();
+  if (poly.length !== 4 || steps < 1) return g;
+  const [a, b, c, d] = poly as [Pt, Pt, Pt, Pt];
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.hypot(d[0] - a[0], d[1] - a[1]);
+  const [p0, p1, q0, q1] = long ? [a, b, d, c] : [a, d, b, c];
+  const lerp = (p: Pt, q: Pt, k: number): Pt => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  for (let i = 0; i < steps; i++) {
+    const k0 = i / steps;
+    const k1 = (i + 1) / steps;
+    const z = from + ((to - from) * (i + 1)) / steps;
+    g.add(slab([lerp(p0, p1, k0), lerp(p0, p1, k1), lerp(q0, q1, k1), lerp(q0, q1, k0)], z - 40, z, MAT.stair));
+  }
+  return g;
+}
+
+/** The 3D view. */
+export default function House3D({
+  house,
+  roofOff,
+  showLevel,
+  sel,
+  onSelect,
+}: {
+  house: House;
+  roofOff: boolean;
+  /** show levels up to and including this id; null = all */
+  showLevel: string | null;
+  sel: Selection | null;
+  onSelect: (s: Selection | null) => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const state = useRef<{ build: Build; render: () => void } | null>(null);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+
+  useEffect(() => {
+    const el = host.current!;
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    el.appendChild(renderer.domElement);
+    renderer.domElement.style.touchAction = 'none';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xbcd4e6);
+    scene.fog = new THREE.Fog(0xbcd4e6, 80, 220);
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+
+    const build = buildHouse(house);
+    scene.add(build.group);
+
+    const b = houseBounds(house);
+    const levelsOnly = house.levels.length ? (() => {
+      const pts: Pt[] = house.levels.flatMap((l) => l.walls.flatMap((w) => [w.a, w.b]));
+      const xs = pts.map((p) => p[0]);
+      const ys = pts.map((p) => p[1]);
+      return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    })() : b;
+    const center = new THREE.Vector3(((levelsOnly.minX + levelsOnly.maxX) / 2) * M, 2.5, ((levelsOnly.minY + levelsOnly.maxY) / 2) * M);
+    const span = Math.max(levelsOnly.maxX - levelsOnly.minX, levelsOnly.maxY - levelsOnly.minY) * M;
+
+    scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.1));
+    const sun = new THREE.DirectionalLight(0xfff3e0, 2.6);
+    // Afternoon sun from the south-west (bearing 215°, 40° high)
+    const [sx, sy] = bearingVector(house.meta.northDeg, 215);
+    const elev = (40 * Math.PI) / 180;
+    const dist = span * 2 + 20;
+    sun.position.set(center.x + sx * Math.cos(elev) * dist, Math.sin(elev) * dist, center.z + sy * Math.cos(elev) * dist);
+    sun.target.position.copy(center);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = sc.bottom = -span * 1.2;
+    sc.right = sc.top = span * 1.2;
+    sc.near = 1;
+    sc.far = dist * 2.5;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun, sun.target);
+
+    camera.position.set(center.x + span * 1.1, span * 0.9, center.z + span * 1.4);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(center);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 2;
+    controls.maxDistance = span * 6 + 30;
+    controls.update();
+
+    let frame = 0;
+    const render = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (controls.update()) render();
+        renderer.render(scene, camera);
+      });
+    };
+    controls.addEventListener('change', render);
+    state.current = { build, render };
+
+    const resize = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / Math.max(h, 1);
+      camera.updateProjectionMatrix();
+      render();
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+    resize();
+
+    // Tap to select (ignore drags)
+    let down: { x: number; y: number } | null = null;
+    const ray = new THREE.Raycaster();
+    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onUp = (e: PointerEvent) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+      const hit = ray.intersectObject(build.group, true).find((h) => h.object.visible && visibleUp(h.object) && h.object.userData.sel);
+      onSelectRef.current(hit ? (hit.object.userData.sel as Selection) : null);
+    };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      controls.dispose();
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointerup', onUp);
+      build.group.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+      });
+      renderer.dispose();
+      el.removeChild(renderer.domElement);
+      state.current = null;
+    };
+  }, [house]);
+
+  // Visibility: roof off, levels up to the chosen one
+  useEffect(() => {
+    const s = state.current;
+    if (!s) return;
+    const order = [...house.levels].sort((a, b) => a.z - b.z).map((l) => l.id);
+    const maxIdx = showLevel ? order.indexOf(showLevel) : order.length - 1;
+    for (const [id, g] of s.build.levels) g.visible = order.indexOf(id) <= maxIdx;
+    s.build.roofs.visible = !roofOff && (showLevel === null || maxIdx === order.length - 1);
+    s.render();
+  }, [roofOff, showLevel, house]);
+
+  // Highlight the selection
+  useEffect(() => {
+    const s = state.current;
+    if (!s) return;
+    const touched: THREE.Mesh[] = [];
+    s.build.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const hit = sel && o.userData.sel?.kind === sel.kind && o.userData.sel?.id === sel.id;
+      if (hit) {
+        if (!o.userData.baseMat) o.userData.baseMat = o.material;
+        const m = (o.userData.baseMat as THREE.MeshStandardMaterial).clone();
+        m.emissive = HILITE;
+        m.emissiveIntensity = 0.35;
+        o.material = m;
+        touched.push(o);
+      }
+    });
+    s.render();
+    return () => {
+      for (const o of touched) {
+        (o.material as THREE.Material).dispose();
+        o.material = o.userData.baseMat as THREE.Material;
+      }
+      state.current?.render();
+    };
+  }, [sel]);
+
+  return <div ref={host} className="h-full w-full" />;
+}
+
+function visibleUp(o: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+  return true;
+}

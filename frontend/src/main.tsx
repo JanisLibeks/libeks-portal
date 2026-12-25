@@ -15,6 +15,7 @@ import { Skeleton } from './components/States';
 // Admin-only pages load on demand (keeps the main bundle small for everyone else)
 const CarPage = lazy(() => import('./apps/car/CarPage').then((m) => ({ default: m.CarPage })));
 const DocsPage = lazy(() => import('./apps/docs/DocsPage').then((m) => ({ default: m.DocsPage })));
+const PlansPage = lazy(() => import('./apps/plans/PlansPage').then((m) => ({ default: m.PlansPage })));
 const AdminPage = lazy(() => import('./pages/admin/AdminPage').then((m) => ({ default: m.AdminPage })));
 const ApprovePage = lazy(() => import('./pages/admin/ApprovePage').then((m) => ({ default: m.ApprovePage })));
 const page = (el: React.ReactNode) => <Suspense fallback={<Skeleton className="h-60" />}>{el}</Suspense>;
@@ -43,6 +44,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="apps/ha" element={<HaPage />} />
             <Route path="apps/car" element={page(<CarPage />)} />
             <Route path="apps/docs" element={page(<DocsPage />)} />
+            <Route path="apps/plans" element={page(<PlansPage />)} />
             <Route path="balss" element={<VoicePage />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="admin" element={page(<AdminPage />)} />
