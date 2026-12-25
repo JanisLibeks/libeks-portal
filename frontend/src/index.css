@@ -305,3 +305,11 @@ body {
 @utility pb-safe {
   padding-bottom: max(env(safe-area-inset-bottom), 1rem);
 }
+
+/* sideways-scrolling rows of pills: no scrollbar strip under them */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

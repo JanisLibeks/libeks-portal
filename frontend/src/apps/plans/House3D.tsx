@@ -1071,12 +1071,12 @@ export default function House3D({
             <button type="button" aria-label={p.walkBack} className={pad} {...hold('b')}>▼</button>
             <button type="button" aria-label={p.walkRight} className={pad} {...hold('tr')}>⟳</button>
           </div>
-          <p className="max-w-48 rounded-xl bg-surface/85 px-3 py-2 text-right text-xs text-muted">{p.walkHint}</p>
+          <p className="hidden max-w-48 rounded-xl bg-surface/85 px-3 py-2 text-right text-xs text-muted sm:block">{p.walkHint}</p>
         </div>
       )}
       {!walk && (
         <button type="button" onClick={() => void download()} disabled={exporting}
-          className="tap absolute right-2 bottom-2 h-11 rounded-full border border-line bg-surface/85 px-4 text-sm text-text disabled:opacity-50">
+          className="tap absolute right-2 bottom-2 hidden h-11 rounded-full border border-line bg-surface/85 px-4 text-sm text-text disabled:opacity-50 sm:block">
           {exporting ? p.exporting : p.exportGlb}
         </button>
       )}

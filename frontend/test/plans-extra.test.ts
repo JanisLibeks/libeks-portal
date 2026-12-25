@@ -129,3 +129,28 @@ describe('design variants', () => {
     expect(applyVariant(FAKE_HOUSE, FAKE_HOUSE.variants?.[0]).levels.length).toBe(FAKE_HOUSE.levels.length);
   });
 });
+
+describe('addOutside', () => {
+  it('grows exterior walls outward only and keeps windows in place along the wall', async () => {
+    const { applyVariant } = await import('../src/apps/plans/variants');
+    const house = {
+      meta: {}, specs: {}, roofs: [],
+      buildups: { 'AS-1': { id: 'AS-1', name: 'w', kind: 'wall', layers: [{ name: 'Apšuvums', thickness: 18, material: 'Koks' }] } },
+      levels: [{ id: 'ground', name: 'g', z: 0, height: 3000,
+        rooms: [{ id: 'r', name: 'r', polygon: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]] }],
+        walls: [{ id: 'w', a: [0, -110], b: [4000, -110], thickness: 220, buildup: 'AS-1', exterior: true }],
+        openings: [{ id: 'o', spec: 'L', wall: 'w', offset: 2000, sill: 900 }] }],
+    } as never;
+    const h = applyVariant(house, { overrides: [{ target: 'buildup:AS-1', field: 'addOutside', value: '{"mm":150,"at":1,"layers":[{"name":"Vate","thickness":150,"material":"Akmens vate"}]}' }] }) as never as {
+      levels: { walls: { a: number[]; b: number[]; thickness: number }[]; openings: { offset: number }[] }[]; buildups: Record<string, { layers: { name: string }[] }>;
+    };
+    const w = h.levels[0]!.walls[0]!;
+    expect(w.thickness).toBe(370);
+    expect(w.a).toEqual([-75, -185]);          // centre 75 further out (south), inside face stays at y = 0
+    expect(w.a[1]! + w.thickness / 2).toBe(0);
+    expect(w.b).toEqual([4075, -185]);
+    expect(h.levels[0]!.openings[0]!.offset).toBe(2075); // same place along the wall
+    expect(h.buildups['AS-1']!.layers.map((l) => l.name)).toEqual(['Apšuvums', 'Vate']);
+    expect((house as { levels: { walls: { thickness: number }[] }[] }).levels[0]!.walls[0]!.thickness).toBe(220); // as built untouched
+  });
+});

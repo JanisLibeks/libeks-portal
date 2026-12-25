@@ -153,8 +153,25 @@ export function createVariant(db: DatabaseSync, input: VariantInput, author: Var
   return getVariant(db, id)!;
 }
 
+/**
+ * Variants that come with the house repo (variants.json) and have not been decided here yet.
+ * Deciding one copies it into the database under the same id; from then on the database row wins.
+ */
+export function repoVariants(db: DatabaseSync): Variant[] {
+  const own = new Set(listVariants(db).map((v) => v.id));
+  return (loadHouse(db)?.house.variants ?? []).filter((v) => !own.has(v.id));
+}
+
 /** proposed → accepted | rejected; anything else is refused ('not_found' | 'already_decided'). */
 export function decideVariant(db: DatabaseSync, id: string, status: 'accepted' | 'rejected', email: string, at: string): StoredVariant | 'not_found' | 'already_decided' {
+  if (!getVariant(db, id)) {
+    const r = repoVariants(db).find((x) => x.id === id);
+    const input = r && cleanVariantInput(r);
+    if (!r || !input || r.status !== 'proposed') return r ? 'already_decided' : 'not_found';
+    db.prepare(
+      `INSERT INTO plans_variants (id, name, status, author, created, overrides, note, created_by) VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?)`,
+    ).run(id, input.name, r.author === 'user' ? 'user' : 'ai', r.created || at, JSON.stringify(input.overrides), input.note ?? null, 'repo');
+  }
   const v = getVariant(db, id);
   if (!v) return 'not_found';
   if (v.status !== 'proposed') return 'already_decided';

@@ -16,7 +16,7 @@ export function Pill({ on, onClick, children }: { on: boolean; onClick: () => vo
 
 /** A horizontally scrolling row of pills. */
 export function PillRow({ children }: { children: ReactNode }) {
-  return <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">{children}</div>;
+  return <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">{children}</div>;
 }
 
 export function Badge({ tone = 'muted', children }: { tone?: 'muted' | 'accent' | 'warn' | 'ok' | 'bad'; children: ReactNode }) {

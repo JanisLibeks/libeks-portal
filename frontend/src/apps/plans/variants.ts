@@ -1,5 +1,5 @@
-import { centroid } from './geometry';
-import type { Fixture, House, Pt, Variant } from './schema';
+import { centroid, insidePolygon } from './geometry';
+import type { Layer, Fixture, House, Pt, Variant } from './schema';
 
 /**
  * Design variants: a list of overrides on top of the as-built house. The as-built data is never changed;
@@ -19,6 +19,11 @@ import type { Fixture, House, Pt, Variant } from './schema';
  *   remove  any value             take the piece out
  * New piece (target "level:<id>"):
  *   addFixture  JSON {"id","kind","name","x","y","w","d","h"?,"turn"?,"z"?,"color"?,"category"?,"link"?}
+ *
+ * Extra insulation outside (target "buildup:<id>"):
+ *   addOutside  mm, or JSON {"mm", "layers"?: [{name, thickness?, material}], "at"?: index}
+ *               every exterior wall with this build-up grows outward by mm (the inside face stays put,
+ *               windows move out with the wall centre); the layers go into the build-up at index "at"
  */
 export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> | null | undefined): House {
   if (!variant || variant.overrides.length === 0) return house;
@@ -26,6 +31,10 @@ export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> |
   for (const o of variant.overrides) {
     if (o.target.startsWith('fixture:') && (o.field === 'place' || o.field === 'size' || o.field === 'remove')) {
       fixtureOp(h, o.target.slice(8), o.field, String(o.value));
+      continue;
+    }
+    if (o.target.startsWith('buildup:') && o.field === 'addOutside') {
+      addOutside(h, o.target.slice(8), o.value);
       continue;
     }
     if (o.target.startsWith('level:') && o.field === 'addFixture') {
@@ -123,6 +132,62 @@ function addFixture(h: House, levelId: string, json: string) {
   const link = s('link');
   if (link && /^https?:\/\//i.test(link)) f.link = link;
   (l.fixtures ??= []).push(f);
+}
+
+function addOutside(h: House, buildupId: string, value: string | number) {
+  const b = h.buildups[buildupId];
+  if (!b) return;
+  let mm = typeof value === 'number' ? value : Number(value);
+  let layers: Layer[] = [];
+  let at = 0;
+  if (!Number.isFinite(mm)) {
+    try {
+      const v = JSON.parse(String(value)) as { mm?: unknown; layers?: unknown; at?: unknown };
+      mm = typeof v.mm === 'number' ? v.mm : NaN;
+      if (Array.isArray(v.layers))
+        layers = v.layers
+          .filter((l): l is Record<string, unknown> => !!l && typeof l === 'object' && typeof l.name === 'string' && typeof l.material === 'string')
+          .map((l) => ({ name: l.name as string, material: l.material as string, ...(typeof l.thickness === 'number' ? { thickness: l.thickness } : {}) }));
+      if (typeof v.at === 'number') at = v.at;
+    } catch {
+      return;
+    }
+  }
+  if (!Number.isFinite(mm) || mm <= 0 || mm > 1000) return;
+  if (!layers.length) layers = [{ name: `Papildu siltumizolācija ${mm} mm`, thickness: mm, material: 'Akmens vate' }];
+  b.layers.splice(Math.max(0, Math.min(b.layers.length, Math.round(at))), 0, ...layers);
+  for (const l of h.levels) {
+    const rooms = l.rooms.filter((r) => !r.outdoor);
+    for (const w of l.walls) {
+      if (!w.exterior || w.buildup !== buildupId) continue;
+      const dx = w.b[0] - w.a[0];
+      const dy = w.b[1] - w.a[1];
+      const len = Math.hypot(dx, dy);
+      if (len === 0) continue;
+      const [ux, uy] = [dx / len, dy / len];
+      const [nx, ny] = [-uy, ux];
+      // the side with a room is inside; the other one is where the new layer goes
+      const probe = (s: number) => {
+        let n = 0;
+        for (const k of [0.25, 0.5, 0.75]) {
+          const d = (w.thickness / 2 + 300) * s;
+          const p: Pt = [w.a[0] + dx * k + nx * d, w.a[1] + dy * k + ny * d];
+          if (rooms.some((r) => insidePolygon(p, r.polygon))) n++;
+        }
+        return n;
+      };
+      const plus = probe(1);
+      const minus = probe(-1);
+      if (plus === minus) continue;
+      const out = plus > minus ? -1 : 1;
+      const shift = mm / 2;
+      // centre moves out by half, ends reach out by half as well so the corners stay closed
+      w.a = [Math.round(w.a[0] + nx * out * shift - ux * shift), Math.round(w.a[1] + ny * out * shift - uy * shift)];
+      w.b = [Math.round(w.b[0] + nx * out * shift + ux * shift), Math.round(w.b[1] + ny * out * shift + uy * shift)];
+      w.thickness += mm;
+      for (const o of l.openings) if (o.wall === w.id) o.offset += shift;
+    }
+  }
 }
 
 function findTarget(h: House, target: string): Record<string, unknown> | null {

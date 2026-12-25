@@ -146,15 +146,25 @@ export function Plan2D({
             !isSite &&
             level?.rooms.map((r) => {
               const [cx, cy] = centroid(r.polygon);
-              const fs = px(12);
+              // shrink the name to fit the room (down to 9 px); hide it until zoomed in if it still does not fit
+              const xs = r.polygon.map((q) => q[0]);
+              const ys = r.polygon.map((q) => q[1]);
+              const rw = Math.max(...xs) - Math.min(...xs);
+              const rh = Math.max(...ys) - Math.min(...ys);
+              const fitW = (0.92 * rw) / (0.56 * Math.max(3, r.name.length));
+              const fs = Math.min(px(12), fitW);
+              if (fs < px(9) || rh < fs * 1.4) return null;
+              const showArea = rh > fs * 3;
               return (
                 <g key={r.id} pointerEvents="none" textAnchor="middle" fill="var(--color-text)">
                   <UText x={cx} y={cy} dy={-fs * 0.2} fontSize={fs}>
                     {r.name}
                   </UText>
-                  <UText x={cx} y={cy} dy={fs * 1.1} fontSize={fs * 0.85} fill={C.muted} fontFamily="ui-monospace, monospace">
-                    {m2(r.area)} m²
-                  </UText>
+                  {showArea && (
+                    <UText x={cx} y={cy} dy={fs * 1.1} fontSize={fs * 0.85} fill={C.muted} fontFamily="ui-monospace, monospace">
+                      {m2(r.area)} m²
+                    </UText>
+                  )}
                 </g>
               );
             })}

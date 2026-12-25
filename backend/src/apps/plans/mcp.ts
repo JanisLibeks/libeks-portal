@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { McpTool, ToolAnnotations } from '../../mcp/server.js';
-import { cleanVariantInput, createVariant, listVariants, loadHouse, publicVariant } from './store.js';
+import { cleanVariantInput, createVariant, listVariants, loadHouse, publicVariant, repoVariants } from './store.js';
 import type { House, Level, Pt } from './types.js';
 import { cleanIdeaInput, cleanTaskInput, createIdea, createTask, listIdeas, listMaintenance, listPainPoints } from './care.js';
 
@@ -184,7 +184,8 @@ export const PLANS_TOOLS: McpTool[] = [
     run: (a, ctx) => {
       const s = a['status'];
       const status = s === 'proposed' || s === 'accepted' || s === 'rejected' ? s : undefined;
-      return { variants: listVariants(ctx.db, status).map(publicVariant) };
+      const all = [...listVariants(ctx.db).map(publicVariant), ...repoVariants(ctx.db)];
+      return { variants: status ? all.filter((v) => v.status === status) : all };
     },
   },
   {
@@ -201,6 +202,8 @@ export const PLANS_TOOLS: McpTool[] = [
       '{target:"fixture:<id>", field:"size", value:"w,d" or "w,d,h"} sets width × depth (× height) mm, same centre and direction; ' +
       '{target:"fixture:<id>", field:"remove", value:1}; and a new piece: {target:"level:<levelId>", field:"addFixture", value:"<JSON>"} with JSON ' +
       '{"id","kind","name","x","y","w","d","h","turn"?,"z"?,"color"?,"category":"furniture"|"appliance"|"electronics","link"?}. ' +
+      'Extra insulation outside: {target:"buildup:<id>", field:"addOutside", value:mm or JSON {"mm","layers"?:[{name,thickness?,material}],"at"?}} ' +
+      'grows every exterior wall with that build-up outward by mm (inside face stays) and inserts the layers at index at. ' +
       'To replace a piece with a product the user links: read the product page for its real width, depth and height, remove the old piece ' +
       'and add the new one at the old placement (plans_get_room gives it), with link = the product URL and name = the product name. ' +
       'Check it fits: walls, doors and windows are in plans_get_room / plans_get_element; mention clearances in the note.',

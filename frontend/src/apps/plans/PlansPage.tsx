@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Icon } from '../../components/Icon';
@@ -10,7 +10,7 @@ import { Drawings } from './Drawings';
 import { Ideas } from './Ideas';
 import { Maintenance } from './Maintenance';
 import { PainPoints } from './PainPoints';
-import { Badge, Button, Pill } from './ui';
+import { Badge, Button, Pill, PillRow } from './ui';
 import { centroid } from './geometry';
 import { applyVariant, changedFixtures } from './variants';
 import { InfoSheet } from './InfoSheet';
@@ -53,7 +53,7 @@ export function PlansPage() {
         <h1 className="flex-1 text-2xl font-semibold tracking-tight">{p.title}</h1>
       </div>
       {/* six tabs: a segmented control that scrolls sideways on a phone */}
-      <div className="-mx-1 overflow-x-auto px-1">
+      <div className="no-scrollbar -mx-1 overflow-x-auto px-1">
         <Segmented
           value={tab}
           onChange={setTab}
@@ -109,7 +109,17 @@ function Viewer({
   const levels = [...asBuilt.levels].sort((a, b) => a.z - b.z);
   const [levelId, setLevelId] = useState<string>(() => { const q = qp.get('plan'); return q && (q === 'site' || levels.some((l) => l.id === q)) ? q : levels[0]?.id ?? 'site'; });
   const [show3dLevel, setShow3dLevel] = useState<string | null>(() => qp.get('level'));
-  const [dims, setDims] = useState(true);
+  const narrow = useNarrow();
+  // on a phone the dimension chains crowd the plan: off until asked for
+  const [dims, setDims] = useState(() => !window.matchMedia(NARROW).matches);
+  const [optsOpen, setOptsOpen] = useState(false);
+  const [full, setFull] = useState(() => qp.get('full') === '1');
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full]);
   const [labels, setLabels] = useState(true);
   const [roofOff, setRoofOff] = useState(() => qp.get('roof') === 'off');
   const [sel, setSel] = useState<Selection | null>(null);
@@ -191,108 +201,126 @@ function Viewer({
   }, [sunDate, sunHour]);
   const hhmm = `${String(Math.floor(sunHour)).padStart(2, '0')}:${String(Math.round((sunHour % 1) * 60)).padStart(2, '0')}`;
 
-  return (
-    <>
-      {(variants.length > 0 || arrange) && (
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label={p.variants}>
-          <Pill on={variantId === null} onClick={() => { setVariantId(null); setCompare(false); }}>
-            {p.asBuilt}
+  const chooseVariant = (id: string | null) => {
+    setVariantId(id);
+    setCompare(false);
+  };
+  const levelPills =
+    mode === '2d' ? (
+      [...levels.map((l) => [l.id, l.name] as const), ['site', p.site] as const].map(([id, nm]) => (
+        <Pill key={id} on={levelId === id} onClick={() => setLevelId(id)}>
+          {nm}
+        </Pill>
+      ))
+    ) : (
+      <>
+        <Pill on={walk} onClick={() => setWalk((v) => !v)}>
+          {p.walk}
+        </Pill>
+        {!walk &&
+          [[null, narrow ? p.allLevelsShort : p.allLevels] as const, ...levels.map((l) => [l.id, l.name] as const)].map(([id, nm]) => (
+            <Pill key={id ?? 'all'} on={show3dLevel === id} onClick={() => setShow3dLevel(id)}>
+              {nm}
+            </Pill>
+          ))}
+      </>
+    );
+  const optionPills =
+    mode === '2d' ? (
+      <>
+        {levelId !== 'site' && (
+          <Pill on={arrange} onClick={() => setArrange((v) => !v)}>
+            {p.arrange}
           </Pill>
-          {variants.map((v) => (
-            <Pill key={v.id} on={variantId === v.id} onClick={() => { setVariantId(v.id); setCompare(false); }}>
-              {v.status === 'rejected' ? <s>{v.name}</s> : v.name}
-            </Pill>
-          ))}
-        </div>
-      )}
-      {variant && (
-        <div className="space-y-2 rounded-card border border-line bg-surface p-3 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold">{variant.name}</span>
-            <Badge tone={variant.author === 'ai' ? 'accent' : 'muted'}>{p.variantBy[variant.author]}</Badge>
-            <Badge tone={variant.status === 'accepted' ? 'ok' : variant.status === 'rejected' ? 'bad' : 'warn'}>{p.variantStatus[variant.status]}</Badge>
-            <span className="text-muted">{p.changes(variant.overrides.length)}</span>
-          </div>
-          {variant.note && <p className="whitespace-pre-line text-muted">{variant.note}</p>}
-          {links.map((f) => (
-            <a key={f.id} href={f.link} target="_blank" rel="noopener noreferrer" className="block truncate text-accent underline">
-              {f.name}
-            </a>
-          ))}
-          <div className="flex flex-wrap gap-2">
-            <Pill on={compare} onClick={() => setCompare((v) => !v)}>
-              {compare ? p.showingAsBuilt : p.compare}
-            </Pill>
-            {variant.status === 'proposed' && (
-              <>
-                <Button kind="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: variant.id, action: 'accept' })}>
-                  {p.accept}
-                </Button>
-                <Button kind="danger" disabled={decide.isPending} onClick={() => decide.mutate({ id: variant.id, action: 'reject' })}>
-                  {p.reject}
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-        {mode === '2d' ? (
-          <>
-            {[...levels.map((l) => [l.id, l.name] as const), ['site', p.site] as const].map(([id, nm]) => (
-              <Pill key={id} on={levelId === id} onClick={() => setLevelId(id)}>
-                {nm}
-              </Pill>
+        )}
+        <Pill on={dims} onClick={() => setDims((v) => !v)}>
+          {p.dims}
+        </Pill>
+        <Pill on={labels} onClick={() => setLabels((v) => !v)}>
+          {p.labels}
+        </Pill>
+        <Pill on={false} onClick={() => setFitKey((k) => k + 1)}>
+          {p.fit}
+        </Pill>
+        {highlight.length > 0 && (
+          <Pill on onClick={onClearHighlight}>
+            {p.showOnPlan} ✕
+          </Pill>
+        )}
+      </>
+    ) : (
+      <>
+        {!walk && (
+          <Pill on={roofOff} onClick={() => setRoofOff((v) => !v)}>
+            {p.roofOff}
+          </Pill>
+        )}
+        <Pill on={furniture} onClick={() => setFurniture((v) => !v)}>
+          {p.furniture}
+        </Pill>
+        <Pill on={sunOpen} onClick={() => setSunOpen((v) => !v)}>
+          {p.sun} {hhmm}
+        </Pill>
+        <Pill on={heat} onClick={() => setHeat((v) => !v)}>
+          {p.heatView}
+        </Pill>
+      </>
+    );
+  const optionsActive = mode === '2d' ? arrange || !labels || (narrow ? dims : !dims) || highlight.length > 0 : roofOff || !furniture || heat || sunOpen;
+  /** One row: (phone: variant menu) · levels · (phone: "Skats" menu, else the options inline) */
+  const toolbar = (
+    <>
+      <div className="flex items-center gap-2">
+      <div className="no-scrollbar -mx-1 flex min-w-0 flex-1 items-center gap-2 overflow-x-auto px-1">
+        {narrow && variants.length > 0 && (
+          <select
+            aria-label={p.variants}
+            value={variantId ?? ''}
+            onChange={(e) => chooseVariant(e.target.value || null)}
+            className={`tap h-11 max-w-40 shrink-0 truncate rounded-full border bg-bg px-3 text-sm ${variantId ? 'border-accent text-accent' : 'border-line text-text'}`}
+          >
+            <option value="">{p.asBuilt}</option>
+            {variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.status === 'rejected' ? `✕ ${v.name}` : v.name}
+              </option>
             ))}
-            <span className="w-2 shrink-0" />
-            {levelId !== 'site' && (
-              <Pill on={arrange} onClick={() => setArrange((v) => !v)}>
-                {p.arrange}
-              </Pill>
-            )}
-            <Pill on={dims} onClick={() => setDims((v) => !v)}>
-              {p.dims}
-            </Pill>
-            <Pill on={labels} onClick={() => setLabels((v) => !v)}>
-              {p.labels}
-            </Pill>
-            <Pill on={false} onClick={() => setFitKey((k) => k + 1)}>
-              {p.fit}
-            </Pill>
-            {highlight.length > 0 && (
-              <Pill on onClick={onClearHighlight}>
-                {p.showOnPlan} ✕
-              </Pill>
-            )}
-          </>
-        ) : (
+          </select>
+        )}
+        {levelPills}
+        {!narrow && (
           <>
-            <Pill on={walk} onClick={() => setWalk((v) => !v)}>
-              {p.walk}
-            </Pill>
-            {!walk && [[null, p.allLevels] as const, ...levels.map((l) => [l.id, l.name] as const)].map(([id, nm]) => (
-              <Pill key={id ?? 'all'} on={show3dLevel === id} onClick={() => setShow3dLevel(id)}>
-                {nm}
-              </Pill>
-            ))}
             <span className="w-2 shrink-0" />
-            {!walk && (
-              <Pill on={roofOff} onClick={() => setRoofOff((v) => !v)}>
-                {p.roofOff}
-              </Pill>
-            )}
-            <Pill on={furniture} onClick={() => setFurniture((v) => !v)}>
-              {p.furniture}
-            </Pill>
-            <Pill on={sunOpen} onClick={() => setSunOpen((v) => !v)}>
-              {p.sun} {hhmm}
-            </Pill>
-            <Pill on={heat} onClick={() => setHeat((v) => !v)}>
-              {p.heatView}
-            </Pill>
+            {optionPills}
           </>
         )}
       </div>
+      {narrow && (
+        <Pill on={optsOpen || optionsActive} onClick={() => setOptsOpen((v) => !v)}>
+          {p.viewOptions} {optsOpen ? '▴' : '▾'}
+        </Pill>
+      )}
+      </div>
+      {narrow && optsOpen && <div className="flex flex-wrap gap-2">{optionPills}</div>}
+    </>
+  );
+
+  return (
+    <>
+      {!narrow && (variants.length > 0 || arrange) && (
+        <PillRow>
+          <Pill on={variantId === null} onClick={() => chooseVariant(null)}>
+            {p.asBuilt}
+          </Pill>
+          {variants.map((v) => (
+            <Pill key={v.id} on={variantId === v.id} onClick={() => chooseVariant(v.id)}>
+              {v.status === 'rejected' ? <s>{v.name}</s> : v.name}
+            </Pill>
+          ))}
+        </PillRow>
+      )}
+      {!full && toolbar}
+      {variant && <VariantCard variant={variant} links={links} compare={compare} onCompare={() => setCompare((v) => !v)} deciding={decide.isPending} onDecide={(action) => decide.mutate({ id: variant.id, action })} />}
       {mode === '3d' && sunOpen && (
         <div className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-3 text-sm">
           <label className="flex items-center gap-2">
@@ -325,7 +353,21 @@ function Viewer({
           )}
         </div>
       )}
-      <div className="relative h-[calc(100dvh-15rem)] min-h-80 overflow-hidden rounded-card border border-line bg-bg">
+      <div
+        className={
+          full
+            ? 'fixed inset-0 z-30 flex flex-col bg-bg'
+            : 'relative flex h-[calc(100dvh-16.5rem)] min-h-80 flex-col sm:h-[calc(100dvh-15rem)] overflow-hidden rounded-card border border-line bg-bg'
+        }
+      >
+        {full && (
+          <div className="pt-safe flex flex-col gap-2 border-b border-line/60 bg-bg/90 px-3 pb-2">
+            <div className="flex items-center gap-2 pt-2">
+              <div className="min-w-0 flex-1">{toolbar}</div>
+            </div>
+          </div>
+        )}
+        <div className="relative min-h-0 flex-1">
         {mode === '2d' ? (
           <Plan2D house={house} levelId={levelId} showDims={dims} showLabels={labels} sel={sel} onSelect={setSel} fitKey={fitKey} highlight={shown} onArrange={arrange ? onArrange : undefined} />
         ) : (
@@ -333,10 +375,88 @@ function Viewer({
             <House3D house={house} roofOff={roofOff} showLevel={show3dLevel} sel={sel} onSelect={setSel} furniture={furniture} heat={heat} sunAt={sunAt} walk={walk} />
           </Suspense>
         )}
+          <button
+            type="button"
+            aria-label={full ? p.fullscreenOff : p.fullscreen}
+            onClick={() => setFull((v) => !v)}
+            className="tap absolute top-2 left-2 grid size-11 place-items-center rounded-full border border-line bg-surface/85 text-text"
+          >
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+              {full ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+            </svg>
+          </button>
+        </div>
       </div>
       <p className="text-xs text-muted">{p.intro}</p>
       <InfoSheet house={house} sel={sel} onClose={() => setSel(null)} onShowDrawing={onShowDrawing} />
     </>
+  );
+}
+
+const NARROW = '(max-width: 639px)';
+/** true on a phone-width screen; follows rotation and window resizes */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const m = window.matchMedia(NARROW);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
+}
+
+function VariantCard({
+  variant,
+  links,
+  compare,
+  onCompare,
+  deciding,
+  onDecide,
+}: {
+  variant: Variant;
+  links: { id: string; name: string; link?: string }[];
+  compare: boolean;
+  onCompare: () => void;
+  deciding: boolean;
+  onDecide: (action: 'accept' | 'reject') => void;
+}) {
+  const p = t.plans;
+  const [more, setMore] = useState(false);
+  return (
+    <div className="space-y-2 rounded-card border border-line bg-surface p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{variant.name}</span>
+        <Badge tone={variant.author === 'ai' ? 'accent' : 'muted'}>{p.variantBy[variant.author]}</Badge>
+        <Badge tone={variant.status === 'accepted' ? 'ok' : variant.status === 'rejected' ? 'bad' : 'warn'}>{p.variantStatus[variant.status]}</Badge>
+        <span className="text-muted">{p.changes(variant.overrides.length)}</span>
+      </div>
+      {variant.note && (
+        <button type="button" onClick={() => setMore((v) => !v)} className={`w-full text-left whitespace-pre-line text-muted ${more ? '' : 'line-clamp-2'}`}>
+          {variant.note}
+        </button>
+      )}
+      {links.map((f) => (
+        <a key={f.id} href={f.link} target="_blank" rel="noopener noreferrer" className="block truncate text-accent underline">
+          {f.name}
+        </a>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Pill on={compare} onClick={onCompare}>
+          {compare ? p.showingAsBuilt : p.compare}
+        </Pill>
+        {variant.status === 'proposed' && (
+          <>
+            <Button kind="primary" disabled={deciding} onClick={() => onDecide('accept')}>
+              {p.accept}
+            </Button>
+            <Button kind="danger" disabled={deciding} onClick={() => onDecide('reject')}>
+              {p.reject}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

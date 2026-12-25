@@ -13,6 +13,7 @@ import {
   listVariants,
   loadHouse,
   publicVariant,
+  repoVariants,
 } from './store.js';
 import type { Variant } from './types.js';
 import { registerCareRoutes } from './careRoutes.js';
@@ -50,7 +51,7 @@ export function registerPlansRoutes(app: FastifyInstance, deps: PlansRouteDeps):
       const stored = loadHouse(db);
       if (!stored) return reply.code(404).send({ error: 'no_house' });
       const own = listVariants(db).map(publicVariant);
-      return { ...stored.house, variants: [...(stored.house.variants ?? []), ...own] };
+      return { ...stored.house, variants: [...repoVariants(db), ...own] };
     });
 
     scope.get('/api/plans/status', async () => ({

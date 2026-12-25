@@ -458,6 +458,9 @@ fixture, stair, roof, level), `spec:<id>`, `buildup:<id>`, `style` (`facade`, `r
 `meta`/`site`; field = a dotted path (`finishes.floor`, `color`, `wallColor` …). Outlines and ids cannot be written.
 Furniture operations: `fixture:<id>` + `place` `"x,y[,turn°]"`, `size` `"w,d[,h]"`, `remove`; `level:<id>` + `addFixture`
 = JSON `{ id, kind, name, x, y, w, d, h?, turn?, z?, color?, category?, link? }` (link only http/https).
+Extra insulation: `buildup:<id>` + `addOutside` = mm or JSON `{ mm, layers?, at? }`: exterior walls with that build-up
+grow outward by mm (inside face stays), the layers go into the build-up at index `at`. Variants can also come from the
+house repo (`house/variants.json`); accepting or rejecting one copies it into the database under the same id.
 
 **GitHub sync** (options `plans_github_repo` = `owner/name`, `plans_github_token` = fine-grained token for that
 one repository, Contents read-only), 15 s after start, every hour and on `POST …/refresh`:
