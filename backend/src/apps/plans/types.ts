@@ -10,7 +10,9 @@ export type Mm = number;
 export type Pt = [Mm, Mm];
 
 export interface House {
-  meta: { project: string; northDeg: number; notes?: string[] };
+  meta: { project: string; northDeg: number; notes?: string[]; location?: { lat: number; lon: number } };
+  /** House-wide look (#rrggbb). Variants change these with target "style". */
+  style?: { facade?: string; roof?: string; trim?: string; plinth?: string };
   grid: { x: Record<string, Mm>; y: Record<string, Mm> };
   buildups: Record<string, Buildup>;
   specs: Record<string, OpeningSpec>;
@@ -77,6 +79,7 @@ export interface Wall {
   height?: Mm;
   heightB?: Mm;
   baseZ?: Mm;
+  color?: string;                      // exterior face colour #rrggbb (overrides style.facade)
 }
 
 export interface Opening {
@@ -99,6 +102,8 @@ export interface Room {
   ceiling?: Mm;
   outdoor?: boolean;
   finishes?: { floor?: string; walls?: string; ceiling?: string };
+  wallColor?: string;                  // interior paint #rrggbb (design variants)
+  floorColor?: string;                 // floor tint #rrggbb (design variants)
   photos?: string[];
   notes?: string[];
 }
@@ -110,7 +115,9 @@ export interface Fixture { id: string; kind: string; name: string; polygon: Pt[]
   /** What it is for the interior layers: built-ins stay with the house, furniture/appliances/electronics move. */
   category?: 'built-in' | 'furniture' | 'appliance' | 'electronics';
   /** Main colour as #rrggbb (from photos). */
-  color?: string }
+  color?: string;
+  /** Product page (design variants: a piece the owner wants to buy). */
+  link?: string }
 
 export interface Roof {
   id: string;
@@ -124,6 +131,7 @@ export interface Roof {
   covering: string;
   openings?: { spec: string; at: Pt }[];
   chimneys?: { at: Pt; size: Pt; topZ: Mm }[];
+  color?: string;                      // covering colour #rrggbb (overrides style.roof)
 }
 
 export interface Site {

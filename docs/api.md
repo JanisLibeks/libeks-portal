@@ -453,6 +453,12 @@ Limits: name 1–80, ≤ 200 overrides (target ≤ 120, field ≤ 80, value stri
 Variant create/accept/reject and manual sync are written to the audit log. A variant never changes the
 as-built house; it is a list of overrides the viewer applies on top.
 
+Overrides (applied in order by `frontend/src/apps/plans/variants.ts`): target `<kind>:<id>` (room, wall, opening,
+fixture, stair, roof, level), `spec:<id>`, `buildup:<id>`, `style` (`facade`, `roof`, `trim`, `plinth` colours) or
+`meta`/`site`; field = a dotted path (`finishes.floor`, `color`, `wallColor` …). Outlines and ids cannot be written.
+Furniture operations: `fixture:<id>` + `place` `"x,y[,turn°]"`, `size` `"w,d[,h]"`, `remove`; `level:<id>` + `addFixture`
+= JSON `{ id, kind, name, x, y, w, d, h?, turn?, z?, color?, category?, link? }` (link only http/https).
+
 **GitHub sync** (options `plans_github_repo` = `owner/name`, `plans_github_token` = fine-grained token for that
 one repository, Contents read-only), 15 s after start, every hour and on `POST …/refresh`:
 - every `house/*.json` except `drawings.json` is merged in the order house, site, ground, upper, roofs, ideas, maintenance, variants,
@@ -466,7 +472,7 @@ one repository, Contents read-only), 15 s after start, every hour and on `POST �
   `bad_json:<file>`, `bad_file:<file>`, `bad_level:<file>`, `bad_drawings`) the stored house and drawings stay.
 
 MCP (when both MCP and Plāns are on): `plans_list_rooms`, `plans_get_room` `{ id }` (with floor build-up and the
-fixtures/stairs inside), `plans_get_element` `{ id }` (wall/opening/roof/build-up/spec/stair/fixture/room/site item,
+fixtures/stairs inside; fixtures carry `placement` = centre, width, depth, turn), `plans_get_element` `{ id }` (wall/opening/roof/build-up/spec/stair/fixture/room/site item,
 references resolved), `plans_find` `{ query }` (case and diacritics ignored), `plans_list_variants` `{ status? }`
 — read-only; `plans_propose_variant` `{ name, overrides, note? }` (`readOnlyHint: false`, not destructive) creates a
 **proposed** variant (author `ai`) that the user accepts or rejects in the app.

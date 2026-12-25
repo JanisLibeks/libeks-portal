@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { t } from '../../i18n/lv';
 import { centroid, flippedRect, houseBounds, m2, openingSpans, sortedAxes, wallFrame, wallOutline, wallPoint } from './geometry';
 import type { House, Level, Pt, Wall } from './schema';
@@ -40,6 +40,7 @@ export function Plan2D({
   onSelect,
   fitKey,
   highlight = [],
+  onArrange,
 }: {
   house: House;
   /** a level id, or 'site' */
@@ -52,11 +53,15 @@ export function Plan2D({
   fitKey: number;
   /** element ids (or their spec / build-up ids) to highlight, e.g. an idea's targets */
   highlight?: string[];
+  /** arrange mode: furniture can be dragged; called with the move in mm when a drag ends */
+  onArrange?: (id: string, dx: number, dy: number) => void;
 }) {
   const level = house.levels.find((l) => l.id === levelId);
   const isSite = levelId === 'site';
   const pz = usePanZoom({ onTap: (el) => onSelect(selFrom(el)) });
   const { view, size, fit } = pz;
+  const [drag, setDrag] = useState<{ id: string; sx: number; sy: number; dx: number; dy: number } | null>(null);
+  const movable = (f: { category?: string }) => !!onArrange && !!f.category && f.category !== 'built-in';
 
   const b = useMemo(() => houseBounds(house, isSite ? undefined : level), [house, level, isSite]);
   useEffect(() => {
@@ -99,7 +104,35 @@ export function Plan2D({
                 </g>
               ))}
               {level.fixtures?.map((f) => (
-                <polygon key={f.id} data-sel={`fixture:${f.id}`} points={pts(f.polygon)} fill={f.color ?? 'rgb(139 157 255)'} fillOpacity={f.category === 'built-in' || !f.category ? 0.35 : 0.5} stroke={f.category && f.category !== 'built-in' ? '#c9b48f' : '#8b9dff'} strokeWidth={px(1)} {...selStroke('fixture', f.id)} />
+                <polygon
+                  key={f.id}
+                  data-sel={`fixture:${f.id}`}
+                  points={pts(f.polygon)}
+                  transform={drag?.id === f.id ? `translate(${drag.dx} ${drag.dy})` : undefined}
+                  style={movable(f) ? { cursor: 'grab' } : undefined}
+                  {...(movable(f) && {
+                    onPointerDown: (e: React.PointerEvent) => {
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDrag({ id: f.id, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0 });
+                    },
+                    onPointerMove: (e: React.PointerEvent) => {
+                      if (drag?.id !== f.id) return;
+                      e.stopPropagation();
+                      // screen px → plan mm (plan +y is drawn up), snapped to 10 mm
+                      const snap = (v: number) => Math.round(v / 10) * 10;
+                      setDrag({ ...drag, dx: snap((e.clientX - drag.sx) / view.s), dy: snap(-(e.clientY - drag.sy) / view.s) });
+                    },
+                    onPointerUp: (e: React.PointerEvent) => {
+                      if (drag?.id !== f.id) return;
+                      e.stopPropagation();
+                      const moved = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6;
+                      setDrag(null);
+                      if (moved) onArrange!(f.id, drag.dx, drag.dy);
+                      onSelect({ kind: 'fixture', id: f.id });
+                    },
+                    onPointerCancel: () => setDrag(null),
+                  })} fill={f.color ?? 'rgb(139 157 255)'} fillOpacity={f.category === 'built-in' || !f.category ? 0.35 : 0.5} stroke={f.category && f.category !== 'built-in' ? '#c9b48f' : '#8b9dff'} strokeWidth={px(1)} {...selStroke('fixture', f.id)} />
               ))}
             </>
           )}

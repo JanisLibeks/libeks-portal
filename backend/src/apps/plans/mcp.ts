@@ -43,6 +43,20 @@ function house(db: DatabaseSync): House | null {
 
 const levelRef = (l: Level) => ({ id: l.id, name: l.name, z: l.z });
 
+/** Where a piece of furniture is and how big it is, in the terms plans_propose_variant uses (place / size). */
+export function fixturePlacement(poly: Pt[]): { centre: Pt; width: number; depth: number; turn: number } {
+  const [a, b, c] = poly;
+  const r = (n: number) => Math.round(n);
+  const [cx, cy] = centre(poly);
+  if (!a || !b || !c) return { centre: [r(cx), r(cy)], width: 0, depth: 0, turn: 0 };
+  return {
+    centre: [r(cx), r(cy)],
+    width: r(Math.hypot(b[0] - a[0], b[1] - a[1])),
+    depth: r(Math.hypot(c[0] - b[0], c[1] - b[1])),
+    turn: r((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI),
+  };
+}
+
 /** Finds any element by id, with the things it refers to resolved. */
 export function findElement(h: House, id: string): Record<string, unknown> | null {
   if (h.buildups[id]) return { type: 'buildup', buildup: h.buildups[id] };
@@ -125,7 +139,7 @@ export const PLANS_TOOLS: McpTool[] = [
   {
     name: 'plans_get_room',
     title: 'Room details',
-    description: 'One room by id (from plans_list_rooms): outline, finishes, notes, photos, its floor build-up (layers), and the fixtures and stairs inside it.',
+    description: 'One room by id (from plans_list_rooms): outline, finishes, notes, photos, its floor build-up (layers), and the fixtures and stairs inside it. Each fixture has a placement {centre [x,y] mm, width, depth, turn°} (width = first edge of its outline; L-shaped pieces: the first edge only) and a category (built-in stays with the house; furniture / appliance / electronics can be moved or replaced).',
     inputSchema: { type: 'object', properties: { id: ID }, required: ['id'], additionalProperties: false },
     run: (a, ctx) => {
       const h = house(ctx.db);
@@ -134,7 +148,8 @@ export const PLANS_TOOLS: McpTool[] = [
         const room = l.rooms.find((r) => r.id === a['id']);
         if (!room) continue;
         const within = <T extends { polygon: Pt[] }>(xs: T[] | undefined) => (xs ?? []).filter((x) => x.polygon.length > 0 && inside(centre(x.polygon), room.polygon));
-        return { level: levelRef(l), room, floorBuildup: h.buildups[room.floor] ?? null, fixtures: within(l.fixtures), stairs: within(l.stairs) };
+        const fixtures = within(l.fixtures).map((f) => ({ ...f, placement: fixturePlacement(f.polygon) }));
+        return { level: levelRef(l), room, floorBuildup: h.buildups[room.floor] ?? null, fixtures, stairs: within(l.stairs) };
       }
       return { error: 'not_found', message: `No room "${String(a['id'])}". Use plans_list_rooms.` };
     },
@@ -176,9 +191,19 @@ export const PLANS_TOOLS: McpTool[] = [
     name: 'plans_propose_variant',
     title: 'Propose a design variant',
     description:
-      'Creates a PROPOSED design variant: a name, optional note and a list of overrides {target, field, value}, ' +
-      'e.g. {target:"roof:main", field:"covering", value:"…"} or {target:"room:g-3", field:"finishes.floor", value:"…"}. ' +
-      'It changes NOTHING in the house: the user accepts or rejects it in the Plāns app, and the as-built model is never changed.',
+      'Creates a PROPOSED design variant: a name, optional note and a list of overrides {target, field, value}, applied in order. ' +
+      'It changes NOTHING in the house: the user sees it in the Plāns app (2D, 3D, side by side with the house as built) and accepts or rejects it. ' +
+      'Fields: any text/number field of the element, e.g. {target:"roof:main-1", field:"covering", value:"…"}, ' +
+      '{target:"room:g-3", field:"finishes.floor", value:"…"}. Colours (#rrggbb): {target:"style", field:"facade"|"roof"|"trim"|"plinth"}, ' +
+      '{target:"wall:<id>", field:"color"} (outside face), {target:"roof:<id>", field:"color"}, {target:"room:<id>", field:"wallColor"|"floorColor"}, ' +
+      '{target:"fixture:<id>", field:"color"}. Outlines cannot be written directly; furniture uses these operations: ' +
+      '{target:"fixture:<id>", field:"place", value:"x,y" or "x,y,turn"} moves the centre to x,y mm and turns it by turn° counter-clockwise; ' +
+      '{target:"fixture:<id>", field:"size", value:"w,d" or "w,d,h"} sets width × depth (× height) mm, same centre and direction; ' +
+      '{target:"fixture:<id>", field:"remove", value:1}; and a new piece: {target:"level:<levelId>", field:"addFixture", value:"<JSON>"} with JSON ' +
+      '{"id","kind","name","x","y","w","d","h","turn"?,"z"?,"color"?,"category":"furniture"|"appliance"|"electronics","link"?}. ' +
+      'To replace a piece with a product the user links: read the product page for its real width, depth and height, remove the old piece ' +
+      'and add the new one at the old placement (plans_get_room gives it), with link = the product URL and name = the product name. ' +
+      'Check it fits: walls, doors and windows are in plans_get_room / plans_get_element; mention clearances in the note.',
     annotations: PROPOSE,
     inputSchema: {
       type: 'object',

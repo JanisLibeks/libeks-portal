@@ -1,10 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { t as tr } from '../../i18n/lv';
+import { DEFAULT_LOCATION, sunPosition } from './sun';
+import { EYE, floorAt, move, startPoint } from './walk';
 import { floorMaterial, slopeUV, textured } from './textures';
 import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine, insidePolygon } from './geometry';
-import type { House, Pt, Wall } from './schema';
+import type { Buildup, House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
 /**
@@ -56,8 +60,8 @@ function colorMat(hex: string, kind: string) {
   return m;
 }
 
-/** Exterior walls: siding on the outside face only (caps: first half = local −z face, second half = +z). */
-function splitFaces(mesh: THREE.Mesh, outside: THREE.Material, inside: THREE.Material, outsidePlusZ: boolean) {
+/** One material per wall face (caps: first half = local −z face = the wall's −n side, second half = +n side). */
+function splitFaces(mesh: THREE.Mesh, minus: THREE.Material, plus: THREE.Material, edges: THREE.Material) {
   const geo = mesh.geometry as THREE.BufferGeometry;
   const [caps, sides] = geo.groups;
   if (!caps || !sides) return;
@@ -66,7 +70,39 @@ function splitFaces(mesh: THREE.Mesh, outside: THREE.Material, inside: THREE.Mat
   geo.addGroup(caps.start, half, 0);
   geo.addGroup(caps.start + half, half, 1);
   geo.addGroup(sides.start, sides.count, 2);
-  mesh.material = outsidePlusZ ? [inside, outside, outside] : [outside, inside, outside];
+  mesh.material = [minus, plus, edges];
+}
+
+/** A cached copy of a material with its colour replaced (design variants: facade, roof, trim, paint). */
+const tints = new Map<string, THREE.Material>();
+function tint(base: THREE.Material, hex: string | undefined): THREE.Material {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return base;
+  const key = base.uuid + hex;
+  let m = tints.get(key);
+  if (!m) {
+    const c = (base as THREE.MeshStandardMaterial).clone();
+    // textured materials: the texture carries the pattern, the colour multiplies it (lighten the texture's own tone)
+    c.color.set(hex);
+    if (c.map) c.color.multiplyScalar(1.25);
+    tints.set(key, (m = c));
+  }
+  return m;
+}
+
+/** Insulation thickness of a build-up (mm of wool / EPS / XPS / PIR layers). */
+export function insulationMm(b: Buildup | undefined): number {
+  if (!b) return 0;
+  return b.layers.filter((l) => /vate|eps|xps|pir|putupolist|ekovate|ecowool/i.test(l.material)).reduce((s, l) => s + (l.thickness ?? 0), 0);
+}
+/** Heat view colour: red = little insulation, green = good (≥ 250 mm). */
+export function heatColor(mm: number): string {
+  return mm < 50 ? '#d0402f' : mm < 120 ? '#e8833a' : mm < 180 ? '#e9c23d' : mm < 250 ? '#9cc75a' : '#3fa34d';
+}
+const heatMats = new Map<string, THREE.Material>();
+function heatMat(hex: string) {
+  let m = heatMats.get(hex);
+  if (!m) heatMats.set(hex, (m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, side: THREE.DoubleSide })));
+  return m;
 }
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
@@ -196,8 +232,13 @@ export interface Build {
 }
 
 /** Build the whole model from the house data. */
-export function buildHouse(house: House): Build {
+export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
   const group = new THREE.Group();
+  const st = house.style ?? {};
+  const heat = (id: string | undefined) => heatMat(heatColor(insulationMm(id ? house.buildups[id] : undefined)));
+  const facade = tint(textured().siding, st.facade);
+  const trim = tint(MAT.frame, st.trim);
+  const plinthMat = tint(MAT.plinth, st.plinth);
   const levels = new Map<string, THREE.Group>();
   const sorted = [...house.levels].sort((a, b) => a.z - b.z);
 
@@ -206,14 +247,15 @@ export function buildHouse(house: House): Build {
     g.name = l.id;
     for (const r of l.rooms) {
       const z = r.z ?? l.z;
-      g.add(tag(slab(r.polygon, z - 60, z, floorMaterial(r.finishes?.floor) ?? (r.outdoor ? textured().deck : MAT.floor)), { kind: 'room', id: r.id }));
+      const fm = opts.heat && !r.outdoor ? heat(r.floor) : tint(floorMaterial(r.finishes?.floor) ?? (r.outdoor ? textured().deck : MAT.floor), r.floorColor);
+      g.add(tag(slab(r.polygon, z - 60, z, fm), { kind: 'room', id: r.id }));
     }
     // Walls under a higher floor keep their own height; all others meet the roof above them.
     const higher = sorted.filter((h) => h.z > l.z).map((h) => bounds(h.walls.flatMap((w) => [w.a, w.b])));
     const isCovered = (p: Pt) => higher.some((b) => p[0] > b.minX - 150 && p[0] < b.maxX + 150 && p[1] > b.minY - 150 && p[1] < b.maxY + 150);
     for (const w of l.walls) {
       const base = w.baseZ ?? l.z;
-      const mat = w.exterior ? MAT.wallExt : MAT.wallInt;
+      const mat = opts.heat && w.exterior ? heat(w.buildup) : w.exterior ? MAT.wallExt : MAT.wallInt;
       const wg = new THREE.Group();
       const { length } = wallFrame(w);
       const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)), base);
@@ -240,24 +282,37 @@ export function buildHouse(house: House): Build {
       // plinth from the ground up to the wall base (also under glazed walls, e.g. the porch, so nothing floats)
       if (l === sorted[0] && w.exterior && ground !== undefined && ground < base && base <= l.z + 50) {
         const pt = Math.max(w.thickness, 200) / 2 + 10;
-        wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -pt, pt, ground - 50, base, MAT.plinth));
+        wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -pt, pt, ground - 50, base, plinthMat));
       }
-      if (w.exterior && !w.glazed) {
-        // which side of the wall is a (non-outdoor) room? The other side gets the facade boards.
+      if (!w.glazed && !(opts.heat && w.exterior)) {
+        // which (indoor) room is on each side of the wall? Vote over several points: a single probe
+        // can land between two rooms, in an inner wall. No room on a side of an exterior wall = facade.
         const f = wallFrame(w);
         const nx = -f.dir[1];
         const ny = f.dir[0];
-        // vote over several points (a single probe can land between two rooms, in an inner wall)
-        let votes = 0;
-        for (const k of [0.15, 0.3, 0.5, 0.7, 0.85]) {
-          const p = wallPoint(w, f.length * k);
-          const d = w.thickness / 2 + 300;
-          const inPlus = l.rooms.some((r) => !r.outdoor && insidePolygon([p[0] + nx * d, p[1] + ny * d], r.polygon));
-          const inMinus = l.rooms.some((r) => !r.outdoor && insidePolygon([p[0] - nx * d, p[1] - ny * d], r.polygon));
-          votes += (inPlus ? 1 : 0) - (inMinus ? 1 : 0);
+        const side = (sign: 1 | -1) => {
+          const votes = new Map<string, number>();
+          for (const k of [0.15, 0.3, 0.5, 0.7, 0.85]) {
+            const p = wallPoint(w, f.length * k);
+            const d = (w.thickness / 2 + 300) * sign;
+            const r = l.rooms.find((r) => !r.outdoor && insidePolygon([p[0] + nx * d, p[1] + ny * d], r.polygon));
+            if (r) votes.set(r.id, (votes.get(r.id) ?? 0) + 1);
+          }
+          let best: string | null = null;
+          for (const [id, n] of votes) if (n > (best ? votes.get(best)! : 0)) best = id;
+          return { room: best ? l.rooms.find((r) => r.id === best) : undefined, n: best ? votes.get(best)! : 0 };
+        };
+        const plus = side(1);
+        const minus = side(-1);
+        const fac = w.color ? tint(textured().siding, w.color) : facade;
+        // exterior: the side with more room hits is inside (a tie puts the facade on the + side, as before)
+        const plusOutside = w.exterior && !(plus.n > minus.n);
+        const minusOutside = w.exterior && !plusOutside;
+        if (w.exterior || plus.room?.wallColor || minus.room?.wallColor) {
+          const pm = plusOutside ? fac : tint(MAT.wallInt, plus.room?.wallColor);
+          const mm = minusOutside ? fac : tint(MAT.wallInt, minus.room?.wallColor);
+          wg.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.ExtrudeGeometry) splitFaces(o, mm, pm, w.exterior ? fac : MAT.wallInt); });
         }
-        const plusInside = votes > 0;
-        wg.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.ExtrudeGeometry) splitFaces(o, textured().siding, MAT.wallInt, !plusInside); });
       }
       g.add(tag(wg, { kind: 'wall', id: w.id }));
       for (const s of spans) {
@@ -275,10 +330,10 @@ export function buildHouse(house: House): Build {
         }
         const ft = 60; // frame size
         const v = [-w.thickness / 6, w.thickness / 6] as const;
-        og.add(wallBox(w, s.u0, s.u0 + ft, v[0], v[1], z0, z1, MAT.frame));
-        og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, MAT.frame));
-        og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - ft, z1, MAT.frame));
-        if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, MAT.frame));
+        og.add(wallBox(w, s.u0, s.u0 + ft, v[0], v[1], z0, z1, trim));
+        og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, trim));
+        og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - ft, z1, trim));
+        if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, trim));
         const fill = s.spec.glazing === 'obscured' ? MAT.frosted : s.spec.glazed ? MAT.glass : s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
         og.add(wallBox(w, s.u0 + ft, s.u1 - ft, -15, 15, z0 + (s.z0 > 0 ? ft : 0), z1 - ft, fill));
         // mullions between sashes (spec.sashes = positions 0..1 across the width)
@@ -287,9 +342,9 @@ export function buildHouse(house: House): Build {
         for (const sh of sashes.slice(0, -1)) {
           acc += sh.width;
           const u = s.u0 + acc * ((s.u1 - s.u0) / (s.spec.width || 1));
-          og.add(wallBox(w, u - ft / 2, u + ft / 2, v[0], v[1], z0, z1, MAT.frame));
+          og.add(wallBox(w, u - ft / 2, u + ft / 2, v[0], v[1], z0, z1, trim));
         }
-        if (s.spec.transom && z1 - s.spec.transom > z0 + ft) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - s.spec.transom - ft / 2, z1 - s.spec.transom + ft / 2, MAT.frame));
+        if (s.spec.transom && z1 - s.spec.transom > z0 + ft) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z1 - s.spec.transom - ft / 2, z1 - s.spec.transom + ft / 2, trim));
         if (base + s.z1 > cut + 1) og.userData.gable = true;
         g.add(tag(og, { kind: 'opening', id: s.opening.id }));
       }
@@ -307,7 +362,12 @@ export function buildHouse(house: House): Build {
       }
       g.add(tag(rg, { kind: 'fixture', id: f.id }));
     }
-    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) g.add(tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), (f.color ? colorMat(f.color, f.kind) : undefined) ?? FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id }));
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) {
+      const m = tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), (f.color ? colorMat(f.color, f.kind) : undefined) ?? FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id });
+      // furniture, appliances and electronics can be hidden (empty-house view)
+      if (f.category && f.category !== 'built-in') m.userData.movable = true;
+      g.add(m);
+    }
     for (const s of l.stairs ?? []) g.add(tag(s.treads?.length ? treadMesh(s.treads, s.from, s.to, s.steps) : stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
     levels.set(l.id, g);
     group.add(g);
@@ -318,7 +378,7 @@ export function buildHouse(house: House): Build {
     const rg = new THREE.Group();
     // flat roofs (bay cap): a solid metal-clad slab with a visible fascia
     if (r.kind === 'flat') {
-      const m = slab(r.footprint, r.eaveZ - 180, r.eaveZ, MAT.flatRoof);
+      const m = slab(r.footprint, r.eaveZ - 180, r.eaveZ, opts.heat ? heat(r.buildup) : tint(MAT.flatRoof, r.color));
       m.castShadow = m.receiveShadow = true;
       rg.add(m);
     }
@@ -333,7 +393,7 @@ export function buildHouse(house: House): Build {
       const puv = slopeUV(plane.pts, plane.z, M);
       for (const tri of tris) for (const i of tri) uv.push(...puv[i]!);
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      const m = new THREE.Mesh(geo, textured().roof);
+      const m = new THREE.Mesh(geo, opts.heat ? heat(r.buildup) : tint(textured().roof, r.color ?? st.roof));
       m.castShadow = m.receiveShadow = true;
       rg.add(m);
     }
@@ -441,6 +501,12 @@ function stairMesh(poly: Pt[], from: number, to: number, steps: number) {
   return g;
 }
 
+/** Camera kept across rebuilds (variant switch, heat view) and tab changes. */
+let savedView: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+
+type Walker = { p: Pt; z: number; yaw: number; pitch: number };
+const MOVE_KEYS: Record<string, string> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'tl', ArrowRight: 'tr', KeyQ: 'tl', KeyE: 'tr' };
+
 /** The 3D view. */
 export default function House3D({
   house,
@@ -448,6 +514,10 @@ export default function House3D({
   showLevel,
   sel,
   onSelect,
+  furniture = true,
+  heat = false,
+  sunAt,
+  walk = false,
 }: {
   house: House;
   roofOff: boolean;
@@ -455,11 +525,28 @@ export default function House3D({
   showLevel: string | null;
   sel: Selection | null;
   onSelect: (s: Selection | null) => void;
+  /** show furniture, appliances and electronics */
+  furniture?: boolean;
+  /** colour the envelope by insulation thickness */
+  heat?: boolean;
+  /** sun for this moment (default: today 13:00) */
+  sunAt?: Date;
+  /** walk through at eye height */
+  walk?: boolean;
 }) {
+  const p = tr.plans;
   const host = useRef<HTMLDivElement>(null);
-  const state = useRef<{ build: Build; render: () => void } | null>(null);
+  const state = useRef<{
+    build: Build;
+    render: () => void;
+    setSun: (d: Date) => void;
+    setWalk: (on: boolean) => void;
+    exportGlb: () => Promise<Blob>;
+  } | null>(null);
+  const keys = useRef(new Set<string>());
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const el = host.current!;
@@ -473,11 +560,12 @@ export default function House3D({
     renderer.domElement.style.touchAction = 'none';
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xbcd4e6);
+    const sky = new THREE.Color(0xbcd4e6);
+    scene.background = sky;
     scene.fog = new THREE.Fog(0xbcd4e6, 80, 220);
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
 
-    const build = buildHouse(house);
+    const build = buildHouse(house, { heat });
     // meshes are built with plan y → local +z; the root mirror makes it world −z (not mirrored)
     build.group.scale.set(...PLAN_TO_WORLD_SCALE);
     scene.add(build.group);
@@ -485,8 +573,8 @@ export default function House3D({
     const b = houseBounds(house);
     const levelsOnly = house.levels.length ? (() => {
       const pts: Pt[] = house.levels.flatMap((l) => l.walls.flatMap((w) => [w.a, w.b]));
-      const xs = pts.map((p) => p[0]);
-      const ys = pts.map((p) => p[1]);
+      const xs = pts.map((q) => q[0]);
+      const ys = pts.map((q) => q[1]);
       return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
     })() : b;
     const [cx, , cz] = planToWorld([(levelsOnly.minX + levelsOnly.maxX) / 2, (levelsOnly.minY + levelsOnly.maxY) / 2], 0);
@@ -497,14 +585,10 @@ export default function House3D({
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.45;
     pmrem.dispose();
-    scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.55));
+    const hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.55);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xfff3e0, 2.6);
-    // Afternoon sun from the south-west (bearing 215°, 40° high)
-    const [sx, sy] = bearingVector(house.meta.northDeg, 215);
-    const elev = (40 * Math.PI) / 180;
     const dist = span * 2 + 20;
-    // plan vector (sx, sy) → world (sx, ·, −sy)
-    sun.position.set(center.x + sx * Math.cos(elev) * dist, Math.sin(elev) * dist, center.z - sy * Math.cos(elev) * dist);
     sun.target.position.copy(center);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
@@ -517,9 +601,33 @@ export default function House3D({
     sun.shadow.bias = -0.0005;
     scene.add(sun, sun.target);
 
+    /** Real sun: azimuth/elevation for the house location and moment; dusk light below the horizon. */
+    const loc = house.meta.location ?? DEFAULT_LOCATION;
+    const setSun = (d: Date) => {
+      const { azimuth, elevation } = sunPosition(d, loc.lat, loc.lon);
+      const [sx, sy] = bearingVector(house.meta.northDeg, azimuth);
+      const el = (Math.max(elevation, 2) * Math.PI) / 180;
+      // plan vector (sx, sy) → world (sx, ·, −sy)
+      sun.position.set(center.x + sx * Math.cos(el) * dist, Math.sin(el) * dist, center.z - sy * Math.cos(el) * dist);
+      const day = THREE.MathUtils.clamp(elevation / 25, 0, 1); // 0 at the horizon, 1 from 25° up
+      const up = elevation > 0;
+      sun.intensity = up ? 0.6 + 2.2 * day : 0;
+      sun.color.setHSL(0.09, 0.9 - 0.6 * day, 0.6 + 0.3 * day); // warm and low → white and high
+      const dusk = THREE.MathUtils.clamp((elevation + 8) / 10, 0, 1); // civil twilight fades the sky
+      hemi.intensity = 0.12 + 0.43 * dusk;
+      scene.environmentIntensity = 0.1 + 0.35 * dusk;
+      sky.setRGB(0.07 + 0.67 * dusk, 0.09 + 0.74 * dusk, 0.16 + 0.74 * dusk, THREE.SRGBColorSpace);
+      (scene.fog as THREE.Fog).color.copy(sky);
+      render();
+    };
+
     camera.position.set(center.x + span * 1.1, span * 0.9, center.z + span * 1.4);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(center);
+    if (savedView) {
+      camera.position.copy(savedView.pos);
+      controls.target.copy(savedView.target);
+    }
     // ?cam=x,y,z,tx,ty,tz (plan mm, z = height): a fixed view, e.g. for checking one spot or a screenshot
     const cam = new URLSearchParams(window.location.search).get('cam')?.split(',').map(Number);
     if (cam?.length === 6 && cam.every(Number.isFinite)) {
@@ -532,16 +640,92 @@ export default function House3D({
     controls.maxDistance = span * 6 + 30;
     controls.update();
 
+    // ---- walk-through: eye-height camera, keys / on-screen pad to move, drag to look
+    let walker: Walker | null = null;
+    let last = 0;
+    const placeWalker = () => {
+      if (!walker) return;
+      const eye = planToWorld(walker.p, walker.z + EYE);
+      camera.position.set(...eye);
+      const cp = Math.cos(walker.pitch);
+      // heading: 0 = plan +y; plan dir (sin, cos) → world (sin, ·, −cos)
+      camera.lookAt(eye[0] + Math.sin(walker.yaw) * cp, eye[1] + Math.sin(walker.pitch), eye[2] - Math.cos(walker.yaw) * cp);
+    };
+    const step = (now: number) => {
+      if (!walker) return false;
+      const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
+      last = now;
+      const k = keys.current;
+      if (k.size === 0) return false;
+      const turn = (k.has('tl') ? -1 : 0) + (k.has('tr') ? 1 : 0);
+      walker.yaw += turn * 1.6 * dt;
+      const fwd = (k.has('f') ? 1 : 0) - (k.has('b') ? 1 : 0);
+      const strafe = (k.has('r') ? 1 : 0) - (k.has('l') ? 1 : 0);
+      if (fwd || strafe) {
+        const v = (k.has('run') ? 3200 : 1400) * dt;
+        const sy = Math.sin(walker.yaw);
+        const cy = Math.cos(walker.yaw);
+        const q: Pt = [walker.p[0] + (sy * fwd + cy * strafe) * v, walker.p[1] + (cy * fwd - sy * strafe) * v];
+        const r = move(house, walker.p, walker.z, q);
+        walker.p = r.p;
+        walker.z = r.z;
+      }
+      placeWalker();
+      return true;
+    };
+    const setWalk = (on: boolean) => {
+      if (on && !walker) {
+        savedView = { pos: camera.position.clone(), target: controls.target.clone() };
+        const s = startPoint(house);
+        const w = new URLSearchParams(window.location.search).get('walk')?.split(',').map(Number);
+        const at: Pt = w?.length === 3 && w.every(Number.isFinite) ? [w[0]!, w[1]!] : s.p;
+        // stand on the highest floor reachable from the ground there (a room floor, not the roof)
+        const z = floorAt(house, at, 1000) ?? house.site?.ground ?? 0;
+        walker = { p: at, z, yaw: w?.length === 3 ? (w[2]! * Math.PI) / 180 : s.heading, pitch: -0.05 };
+        controls.enabled = false;
+        camera.fov = 70;
+        camera.near = 0.05;
+        camera.updateProjectionMatrix();
+        placeWalker();
+      } else if (!on && walker) {
+        walker = null;
+        controls.enabled = true;
+        camera.fov = 45;
+        camera.near = 0.1;
+        camera.updateProjectionMatrix();
+        if (savedView) {
+          camera.position.copy(savedView.pos);
+          controls.target.copy(savedView.target);
+        }
+        controls.update();
+      }
+      render();
+    };
+
     let frame = 0;
     const render = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        if (controls.update()) render();
+      frame = requestAnimationFrame((now) => {
+        const moving = step(now);
+        if (!walker && controls.update()) render();
+        else if (moving) render();
+        else last = 0;
         renderer.render(scene, camera);
       });
     };
     controls.addEventListener('change', render);
-    state.current = { build, render };
+
+    const exportGlb = () =>
+      new Promise<Blob>((resolve, reject) => {
+        // export the whole model (all levels, roof, site) in plan-true orientation, Y up, metres
+        new GLTFExporter().parse(
+          build.group,
+          (out) => resolve(new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' })),
+          (e) => reject(e),
+          { binary: true, onlyVisible: false },
+        );
+      });
+    state.current = { build, render, setSun, setWalk, exportGlb };
 
     const resize = () => {
       const w = el.clientWidth;
@@ -555,11 +739,24 @@ export default function House3D({
     ro.observe(el);
     resize();
 
-    // Tap to select (ignore drags)
+    // Tap to select (ignore drags); in walk mode a drag looks around
     let down: { x: number; y: number } | null = null;
+    let lastPt: { x: number; y: number } | null = null;
     const ray = new THREE.Raycaster();
-    const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
+    const onDown = (e: PointerEvent) => {
+      down = { x: e.clientX, y: e.clientY };
+      lastPt = down;
+    };
+    const onMoveP = (e: PointerEvent) => {
+      if (!walker || !lastPt) return;
+      walker.yaw += (e.clientX - lastPt.x) * 0.005;
+      walker.pitch = THREE.MathUtils.clamp(walker.pitch - (e.clientY - lastPt.y) * 0.005, -1.2, 1.2);
+      lastPt = { x: e.clientX, y: e.clientY };
+      placeWalker();
+      render();
+    };
     const onUp = (e: PointerEvent) => {
+      lastPt = null;
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
@@ -567,13 +764,36 @@ export default function House3D({
       onSelectRef.current(hit ? (hit.object.userData.sel as Selection) : null);
     };
     renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointermove', onMoveP);
     renderer.domElement.addEventListener('pointerup', onUp);
+    const onKey = (e: KeyboardEvent) => {
+      if (!walker || (e.target as HTMLElement)?.closest?.('input,textarea,select')) return;
+      const k = e.shiftKey ? 'run' : null;
+      const m = MOVE_KEYS[e.code];
+      if (e.type === 'keydown') {
+        if (m) keys.current.add(m);
+        if (k) keys.current.add(k);
+      } else {
+        if (m) keys.current.delete(m);
+        if (!e.shiftKey) keys.current.delete('run');
+      }
+      if (m) {
+        e.preventDefault();
+        render();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
 
     return () => {
+      if (!walker) savedView = { pos: camera.position.clone(), target: controls.target.clone() };
       cancelAnimationFrame(frame);
       ro.disconnect();
       controls.dispose();
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
       renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointermove', onMoveP);
       renderer.domElement.removeEventListener('pointerup', onUp);
       build.group.traverse((o) => {
         if (o instanceof THREE.Mesh) o.geometry.dispose();
@@ -582,22 +802,37 @@ export default function House3D({
       el.removeChild(renderer.domElement);
       state.current = null;
     };
-  }, [house]);
+  }, [house, heat]);
 
-  // Visibility: roof off, levels up to the chosen one
+  // Sun position
+  const sunKey = sunAt?.getTime();
+  useEffect(() => {
+    const d = sunKey === undefined ? (() => { const n = new Date(); n.setHours(13, 0, 0, 0); return n; })() : new Date(sunKey);
+    state.current?.setSun(d);
+  }, [sunKey, house, heat]);
+
+  // Walk mode on/off (also after a rebuild)
+  useEffect(() => {
+    keys.current.clear();
+    state.current?.setWalk(walk);
+  }, [walk, house, heat]);
+
+  // Visibility: roof off, levels up to the chosen one, furniture
   useEffect(() => {
     const s = state.current;
     if (!s) return;
     const order = [...house.levels].sort((a, b) => a.z - b.z).map((l) => l.id);
-    const maxIdx = showLevel ? order.indexOf(showLevel) : order.length - 1;
+    // walking: every level and the roof (you are inside the house)
+    const maxIdx = showLevel && !walk ? order.indexOf(showLevel) : order.length - 1;
     for (const [id, g] of s.build.levels) g.visible = order.indexOf(id) <= maxIdx;
-    const roofOn = !roofOff && (showLevel === null || maxIdx === order.length - 1);
+    const roofOn = walk || (!roofOff && (showLevel === null || maxIdx === order.length - 1));
     s.build.roofs.visible = roofOn;
     s.build.group.traverse((o) => {
       if (o.userData.gable) o.visible = roofOn;
+      if (o.userData.movable) o.visible = furniture;
     });
     s.render();
-  }, [roofOff, showLevel, house]);
+  }, [roofOff, showLevel, house, heat, furniture, walk]);
 
   // Highlight the selection
   useEffect(() => {
@@ -628,9 +863,58 @@ export default function House3D({
       }
       state.current?.render();
     };
-  }, [sel]);
+  }, [sel, house, heat]);
 
-  return <div ref={host} className="h-full w-full" />;
+  const hold = (k: string) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      keys.current.add(k);
+      state.current?.render();
+    },
+    onPointerUp: () => keys.current.delete(k),
+    onPointerCancel: () => keys.current.delete(k),
+  });
+  const pad = 'tap grid size-12 place-items-center rounded-full border border-line bg-surface/85 text-lg text-text active:bg-accent-soft select-none';
+
+  const download = async () => {
+    if (!state.current) return;
+    setExporting(true);
+    try {
+      const blob = await state.current.exportGlb();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'maja.glb';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} className="h-full w-full" />
+      {walk && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex items-end justify-between px-3">
+          <div className="pointer-events-auto grid grid-cols-3 gap-1" aria-label={p.walkPad}>
+            <span />
+            <button type="button" aria-label={p.walkFwd} className={pad} {...hold('f')}>▲</button>
+            <span />
+            <button type="button" aria-label={p.walkLeft} className={pad} {...hold('tl')}>⟲</button>
+            <button type="button" aria-label={p.walkBack} className={pad} {...hold('b')}>▼</button>
+            <button type="button" aria-label={p.walkRight} className={pad} {...hold('tr')}>⟳</button>
+          </div>
+          <p className="max-w-48 rounded-xl bg-surface/85 px-3 py-2 text-right text-xs text-muted">{p.walkHint}</p>
+        </div>
+      )}
+      {!walk && (
+        <button type="button" onClick={() => void download()} disabled={exporting}
+          className="tap absolute right-2 bottom-2 h-11 rounded-full border border-line bg-surface/85 px-4 text-sm text-text disabled:opacity-50">
+          {exporting ? p.exporting : p.exportGlb}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function visibleUp(o: THREE.Object3D): boolean {

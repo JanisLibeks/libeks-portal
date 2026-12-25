@@ -10,6 +10,7 @@ import { openDb, ensureAdmins, addUser, grantApp } from '../src/db.js';
 import type { HaApi } from '../src/ha/client.js';
 import type { AccessVerifier } from '../src/auth/access.js';
 import { mergeHouse } from '../src/apps/plans/merge.js';
+import { fixturePlacement } from '../src/apps/plans/mcp.js';
 import { parseDrawings } from '../src/apps/plans/sync.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
@@ -323,4 +324,12 @@ test('merge and drawings.json validation', () => {
   assert.throws(() => parseDrawings([{ id: 'a', title: 't', file: 'a.jpg', kind: 'plan', rotate: 45 }]), /bad_drawings/);
   assert.throws(() => parseDrawings([{ id: 'a', title: 't', file: 'a.jpg', kind: 'plan' }, { id: 'a', title: 't', file: 'b.jpg', kind: 'plan' }]), /bad_drawings/);
   assert.deepEqual(parseDrawings([{ id: 'a', title: 't', file: 'a.JPG', kind: 'site' }]), [{ id: 'a', title: 't', sheet: '', file: 'a.JPG', kind: 'site', rotate: 0 }]);
+});
+
+test('fixturePlacement gives centre, size and direction of a furniture outline', () => {
+  assert.deepEqual(fixturePlacement([[1000, 1000], [3000, 1000], [3000, 1900], [1000, 1900]]), { centre: [2000, 1450], width: 2000, depth: 900, turn: 0 });
+  const turned = fixturePlacement([[0, 0], [0, 2000], [-900, 2000], [-900, 0]]);
+  assert.equal(turned.width, 2000);
+  assert.equal(turned.depth, 900);
+  assert.equal(turned.turn, 90);
 });

@@ -15,7 +15,10 @@ export interface House {
     project: string;          // drawing set reference
     northDeg: number;         // where true north points: degrees clockwise from plan +y (toward axis G) in the +y-up view
     notes?: string[];
+    location?: { lat: number; lon: number }; // for the sun position (approximate is enough)
   };
+  /** House-wide look (#rrggbb). Variants change these with target "style". */
+  style?: { facade?: string; roof?: string; trim?: string; plinth?: string };
   grid: { x: Record<string, Mm>; y: Record<string, Mm> }; // axis label → coordinate, e.g. x["1"]=0, y["A"]=0
   buildups: Record<string, Buildup>;   // id → layers ("AS-1" exterior wall, "J-1" roof, "G-1" floor …)
   specs: Record<string, OpeningSpec>;  // window/door schedule: "L-2", "D-5", "V-1" …
@@ -81,6 +84,7 @@ export interface Wall {
   height?: Mm;                         // override (knee walls, garage …)
   heightB?: Mm;                        // height at b if sloping (gable walls handled by roofs)
   baseZ?: Mm;                          // override base level
+  color?: string;                      // exterior face colour #rrggbb (overrides style.facade)
 }
 
 export interface Opening {
@@ -103,6 +107,8 @@ export interface Room {
   ceiling?: Mm;                        // clear height if different
   outdoor?: boolean;                   // terraces, porch, balcony
   finishes?: { floor?: string; walls?: string; ceiling?: string };
+  wallColor?: string;                  // interior paint #rrggbb (design variants)
+  floorColor?: string;                 // floor tint #rrggbb (design variants)
   photos?: string[];                   // file names in pictures/
   drawing?: string;                    // Drawing id of the sheet this room is on
   notes?: string[];
@@ -115,7 +121,9 @@ export interface Fixture { id: string; kind: string; name: string; polygon: Pt[]
   /** What it is for the interior layers: built-ins stay with the house, furniture/appliances/electronics move. */
   category?: 'built-in' | 'furniture' | 'appliance' | 'electronics';
   /** Main colour as #rrggbb (from photos). */
-  color?: string }
+  color?: string;
+  /** Product page (design variants: a piece the owner wants to buy). */
+  link?: string }
 
 export interface Roof {
   id: string;
@@ -129,6 +137,7 @@ export interface Roof {
   covering: string;                    // as built: "Brūni viļņoti betona dakstiņi"
   openings?: { spec: string; at: Pt }[]; // roof windows (Velux) centre in plan
   chimneys?: { at: Pt; size: Pt; topZ: Mm }[];
+  color?: string;                      // covering colour #rrggbb (overrides style.roof)
 }
 
 export interface Site {
