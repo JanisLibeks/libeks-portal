@@ -6,8 +6,8 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { t as tr } from '../../i18n/lv';
 import { DEFAULT_LOCATION, sunPosition } from './sun';
 import { EYE, floorAt, move, startPoint } from './walk';
-import { floorMaterial, slopeUV, textured } from './textures';
-import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine, insidePolygon } from './geometry';
+import { ceilingMaterial, floorMaterial, paintColor, slopeUV, textured } from './textures';
+import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, centroid, houseBounds, openingSpans, roofHeightAt, roofPlanes, topAt, wallFrame, wallPoint, wallTopLine, insidePolygon } from './geometry';
 import type { Buildup, House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
@@ -220,6 +220,78 @@ function wallTriangle(w: Wall, u0: number, u1: number, z0: number, z1: number, t
   return m;
 }
 
+/** Roof build-up thickness used for sloped ceilings and the roof underside (mm). */
+const ROOF_T = 300;
+const ROOF_UNDERSIDE = new THREE.MeshStandardMaterial({ color: 0xf3f2ee, roughness: 0.95, side: THREE.DoubleSide });
+
+/** Keep the part of a polygon where a linear function a·x + b·y + c ≥ 0. */
+function clipLinear(poly: Pt[], a: number, b: number, c: number): Pt[] {
+  const f = (p: Pt) => a * p[0] + b * p[1] + c;
+  const out: Pt[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i]!;
+    const q = poly[(i + 1) % poly.length]!;
+    const fp = f(p);
+    const fq = f(q);
+    if (fp >= 0) out.push(p);
+    if ((fp > 0 && fq < 0) || (fp < 0 && fq > 0)) {
+      const k = fp / (fp - fq);
+      out.push([p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]);
+    }
+  }
+  return out;
+}
+
+/** The part of a room outline where a ceiling at zc stays under every roof above it (its underside). */
+function underRoofs(poly: Pt[], zc: number, roofs: House['roofs']): Pt[] {
+  let out = poly;
+  for (const r of roofs) {
+    if (!poly.some((p) => insidePolygon(p, r.footprint)) && !insidePolygon(centroid(poly), r.footprint)) continue;
+    if (r.kind === 'flat') {
+      if (r.eaveZ - 200 < zc) return [];
+      continue;
+    }
+    for (const pl of roofPlanes(r)) {
+      const [p0, p1, p2] = pl.pts;
+      if (!p0 || !p1 || !p2) continue;
+      // plane z = a·x + b·y + c through three of its points
+      const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1], z1 = pl.z[1]! - pl.z[0]!;
+      const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1], z2 = pl.z[2]! - pl.z[0]!;
+      const det = x1 * y2 - x2 * y1;
+      if (Math.abs(det) < 1e-6) continue;
+      const a = (z1 * y2 - z2 * y1) / det;
+      const b = (x1 * z2 - x2 * z1) / det;
+      const c = pl.z[0]! - a * p0[0] - b * p0[1];
+      out = clipLinear(out, a, b, c - ROOF_T - zc);
+      if (out.length < 3) return [];
+    }
+  }
+  return out;
+}
+
+/** A ceiling: one face looking down (invisible from above, so the roof-off view still shows the rooms). */
+function ceilingMesh(poly: Pt[], z: number, mat: THREE.Material) {
+  const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (const [i = 0, j = 0, k = 0] of tris) {
+    let [a, b, c] = [poly[i]!, poly[j]!, poly[k]!];
+    // plan-counter-clockwise triangles face down in the local (x, z, y) frame
+    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
+    for (const p of [a, b, c]) {
+      pos.push(p[0] * M, z * M, p[1] * M);
+      uv.push(p[0] * M, p[1] * M);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, mat);
+  m.receiveShadow = true;
+  return m;
+}
+
 const tag = (o: THREE.Object3D, sel: Selection) => {
   o.traverse((c) => (c.userData.sel = sel));
   return o;
@@ -244,11 +316,19 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
 
   for (const l of sorted) {
     const g = new THREE.Group();
+    const nextUp = sorted.find((h) => h.z > l.z);
     g.name = l.id;
     for (const r of l.rooms) {
       const z = r.z ?? l.z;
       const fm = opts.heat && !r.outdoor ? heat(r.floor) : tint(floorMaterial(r.finishes?.floor) ?? (r.outdoor ? textured().deck : MAT.floor), r.floorColor);
       g.add(tag(slab(r.polygon, z - 60, z, fm), { kind: 'room', id: r.id }));
+      if (!r.outdoor) {
+        // ceiling: under the next floor up (its build-up ~300 mm), else at the room's own height;
+        // cut away where the roof underside comes lower (sloped ceilings follow the roof, see roofs below)
+        const zc = r.ceiling ? z + r.ceiling : nextUp ? nextUp.z - 300 : z + l.height;
+        const poly = underRoofs(r.polygon, zc, house.roofs);
+        if (poly.length >= 3) g.add(tag(ceilingMesh(poly, zc, ceilingMaterial(r.finishes?.ceiling)), { kind: 'room', id: r.id }));
+      }
     }
     // Walls under a higher floor keep their own height; all others meet the roof above them.
     const higher = sorted.filter((h) => h.z > l.z).map((h) => bounds(h.walls.flatMap((w) => [w.a, w.b])));
@@ -284,6 +364,8 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         const pt = Math.max(w.thickness, 200) / 2 + 10;
         wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -pt, pt, ground - 50, base, plinthMat));
       }
+      // inner ground-floor walls reach down to the lowest floor next to them (garage, boiler room are lower)
+      if (l === sorted[0] && !w.exterior && !w.glazed) wg.add(wallBox(w, 0, length, -w.thickness / 2, w.thickness / 2, base - 400, base, MAT.wallInt));
       if (!w.glazed && !(opts.heat && w.exterior)) {
         // which (indoor) room is on each side of the wall? Vote over several points: a single probe
         // can land between two rooms, in an inner wall. No room on a side of an exterior wall = facade.
@@ -308,9 +390,12 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         // exterior: the side with more room hits is inside (a tie puts the facade on the + side, as before)
         const plusOutside = w.exterior && !(plus.n > minus.n);
         const minusOutside = w.exterior && !plusOutside;
-        if (w.exterior || plus.room?.wallColor || minus.room?.wallColor) {
-          const pm = plusOutside ? fac : tint(MAT.wallInt, plus.room?.wallColor);
-          const mm = minusOutside ? fac : tint(MAT.wallInt, minus.room?.wallColor);
+        const paint = (s: ReturnType<typeof side>) => s.room?.wallColor ?? paintColor(s.room?.finishes?.walls) ?? undefined;
+        const pc = paint(plus);
+        const mc = paint(minus);
+        if (w.exterior || pc || mc) {
+          const pm = plusOutside ? fac : tint(MAT.wallInt, pc);
+          const mm = minusOutside ? fac : tint(MAT.wallInt, mc);
           wg.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry instanceof THREE.ExtrudeGeometry) splitFaces(o, mm, pm, w.exterior ? fac : MAT.wallInt); });
         }
       }
@@ -396,6 +481,11 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const m = new THREE.Mesh(geo, opts.heat ? heat(r.buildup) : tint(textured().roof, r.color ?? st.roof));
       m.castShadow = m.receiveShadow = true;
       rg.add(m);
+      // underside: white plaster (sloped ceilings inside, soffits outside), one roof build-up lower
+      const under = new THREE.Mesh(geo.clone(), ROOF_UNDERSIDE);
+      under.position.y = -ROOF_T * M;
+      under.receiveShadow = true;
+      rg.add(under);
     }
     for (const c of r.chimneys ?? []) {
       const [x, y] = c.at;
@@ -587,6 +677,9 @@ export default function House3D({
     pmrem.dispose();
     const hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.55);
     scene.add(hemi);
+    // walking indoors: soft warm room light (lamps + daylight bounced around the rooms)
+    const room = new THREE.AmbientLight(0xfff4e6, 0);
+    scene.add(room);
     const sun = new THREE.DirectionalLight(0xfff3e0, 2.6);
     const dist = span * 2 + 20;
     sun.target.position.copy(center);
@@ -678,17 +771,20 @@ export default function House3D({
         savedView = { pos: camera.position.clone(), target: controls.target.clone() };
         const s = startPoint(house);
         const w = new URLSearchParams(window.location.search).get('walk')?.split(',').map(Number);
-        const at: Pt = w?.length === 3 && w.every(Number.isFinite) ? [w[0]!, w[1]!] : s.p;
+        const ok = !!w && (w.length === 3 || w.length === 4) && w.every(Number.isFinite);
+        const at: Pt = ok ? [w[0]!, w[1]!] : s.p;
         // stand on the highest floor reachable from the ground there (a room floor, not the roof)
         const z = floorAt(house, at, 1000) ?? house.site?.ground ?? 0;
-        walker = { p: at, z, yaw: w?.length === 3 ? (w[2]! * Math.PI) / 180 : s.heading, pitch: -0.05 };
+        walker = { p: at, z, yaw: ok ? (w[2]! * Math.PI) / 180 : s.heading, pitch: ok && w.length === 4 ? (w[3]! * Math.PI) / 180 : -0.05 };
         controls.enabled = false;
+        room.intensity = 0.9;
         camera.fov = 70;
         camera.near = 0.05;
         camera.updateProjectionMatrix();
         placeWalker();
       } else if (!on && walker) {
         walker = null;
+        room.intensity = 0;
         controls.enabled = true;
         camera.fov = 45;
         camera.near = 0.1;

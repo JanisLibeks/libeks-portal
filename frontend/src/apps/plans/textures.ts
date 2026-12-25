@@ -260,3 +260,36 @@ export function slopeUV(pts: [number, number][], z: number[], scale: number) {
   const stretch = Math.sqrt(1 + gl * gl);
   return pts.map(([x, y]) => [(x * along[0] + y * along[1]) * scale, (x * up[0] + y * up[1]) * scale * stretch] as [number, number]);
 }
+
+/**
+ * Paint colour from a Latvian wall-finish text ("Gaiši pelēka krāsa", "… augšā krēmkrāsa"): the colour
+ * of the upper / main part. null when the text names no colour (tiles, panelling …).
+ */
+export function paintColor(finish: string | undefined): string | null {
+  if (!finish) return null;
+  let f = finish.toLowerCase();
+  const up = f.lastIndexOf('augšā');
+  if (up >= 0) f = f.slice(up);
+  const light = /gaiš/.test(f);
+  const table: [RegExp, string, string][] = [
+    [/krēm/, '#efe6d2', '#efe6d2'],
+    [/violet|lillā/, '#cfc3dc', '#a996c0'],
+    [/oranž/, '#f0b27a', '#e58f45'],
+    [/zil/, '#cfe0ec', '#8fb3cf'],
+    [/bēš/, '#ece3d3', '#d9c9ae'],
+    [/zaļ/, '#d6e3c8', '#9fb98a'],
+    [/pelēk/, '#d9dadb', '#a7a9ab'],
+    [/balt/, '#f4f4f2', '#f4f4f2'],
+    [/gaiša krāsa/, '#eeeeea', '#eeeeea'],
+  ];
+  for (const [re, l, d] of table) if (re.test(f)) return light ? l : d;
+  return null;
+}
+
+/** Ceiling material from its finish text: board panelling as wood, otherwise white plaster. */
+export function ceilingMaterial(finish: string | undefined): THREE.Material {
+  const f = (finish ?? '').toLowerCase();
+  if (/dēl|koka|panel|līst/.test(f)) return textured().pineLight;
+  return CEILING_WHITE;
+}
+const CEILING_WHITE = new THREE.MeshStandardMaterial({ color: 0xf6f6f3, roughness: 0.95 });
