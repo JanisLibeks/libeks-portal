@@ -153,9 +153,23 @@ export const DOCS_VIEW_CSP =
   "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals; " +
   "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
+/**
+ * Plāns drawing images (large JPEGs behind ETags) may be cached by the browser: their upstream
+ * cache-control is passed through. Only these image paths — every other response stays no-store.
+ * A shared-cache directive (public / s-maxage) is never passed on: the images are private.
+ */
+export const PLANS_DRAWING_PREFIX = '/api/plans/drawings/';
+
+export function isPlansDrawingImage(pathname: string): boolean {
+  return pathname.startsWith(PLANS_DRAWING_PREFIX) && pathname.length > PLANS_DRAWING_PREFIX.length;
+}
+
 /** Turns the upstream response into the response for the browser. */
 export function toClientResponse(upstream: Response, pathname = ''): Response {
-  if (upstream.status >= 300 && upstream.status < 400) {
+  const drawing = isPlansDrawingImage(pathname);
+  // 304 Not Modified (ETag revalidation) is not a redirect; only drawing images use it
+  const notModified = upstream.status === 304 && drawing;
+  if (upstream.status >= 300 && upstream.status < 400 && !notModified) {
     return json(502, { error: 'upstream_auth_failed' });
   }
   const headers = new Headers({ 'cache-control': 'no-store' });
@@ -168,7 +182,12 @@ export function toClientResponse(upstream: Response, pathname = ''): Response {
     headers.set('x-content-type-options', 'nosniff');
     headers.set('referrer-policy', 'no-referrer');
   }
-  return new Response(upstream.body, { status: upstream.status, headers });
+  if (drawing) {
+    const cache = upstream.headers.get('cache-control');
+    if (cache && !/\b(public|s-maxage)\b/i.test(cache)) headers.set('cache-control', cache);
+    headers.set('x-content-type-options', 'nosniff');
+  }
+  return new Response(notModified ? null : upstream.body, { status: upstream.status, headers });
 }
 
 /** Long-lived Server-Sent Events endpoint: the timeout must only cover the wait for response headers. */

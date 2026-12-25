@@ -17,7 +17,7 @@ import { eur, useLauncherSummary, type LauncherSummary } from './summary';
  */
 
 /** One colour per app, shared by its orb, its arc on the dial and its "today" card. */
-const APP_COLOR: Record<string, string> = { ha: '#39d0ff', budget: '#46f0b0', car: '#ffb347', docs: '#8b9dff' };
+const APP_COLOR: Record<string, string> = { ha: '#39d0ff', budget: '#46f0b0', car: '#ffb347', docs: '#8b9dff', plans: '#ff8fb1' };
 const colorOf = (id: string) => APP_COLOR[id] ?? '#39d0ff';
 const rgba = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);
@@ -67,6 +67,7 @@ function appLine(id: string, s: LauncherSummary): { title?: string; sub?: string
     };
   }
   if (id === 'docs') return { sub: t.launcher.docs };
+  if (id === 'plans') return { sub: t.launcher.plans };
   return {};
 }
 

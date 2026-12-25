@@ -1,0 +1,145 @@
+// House data contract for the Plāns app (types only — the house data itself lives in a private repo
+// and reaches the browser through GET /api/plans/house). Keep in step with the private repo's house/schema.ts.
+//
+// Units: millimetres. Plan coordinates: x grows from axis 1 toward axis 9,
+// y grows from axis A toward axis G (so a drawing with axis 1 left and A at the top).
+// z = level in mm relative to ±0.000 (ground floor finish).
+// Text shown to the user is Latvian.
+
+export type Mm = number;
+export type Pt = [Mm, Mm];
+
+export interface House {
+  meta: {
+    project: string;          // drawing set reference
+    northDeg: number;         // where true north points: degrees clockwise from plan "up" (−y, toward axis A)
+    notes?: string[];
+  };
+  grid: { x: Record<string, Mm>; y: Record<string, Mm> }; // axis label → coordinate, e.g. x["1"]=0, y["A"]=0
+  buildups: Record<string, Buildup>;   // id → layers ("AS-1" exterior wall, "J-1" roof, "G-1" floor …)
+  specs: Record<string, OpeningSpec>;  // window/door schedule: "L-2", "D-5", "V-1" …
+  levels: Level[];
+  roofs: Roof[];
+  site?: Site;
+  variants?: Variant[];                // design variants; as-built is the data without overrides
+}
+
+export interface Layer { name: string; thickness?: Mm; material: string; note?: string }
+export interface Buildup {
+  id: string;
+  name: string;                        // "Ārsiena", "1. stāva grīda (lamināts)"
+  kind: 'wall' | 'floor' | 'roof' | 'ceiling' | 'foundation';
+  layers: Layer[];                     // outside → inside, or top → bottom
+  source?: string;                     // "TP3 griezums A-A", "Grīdas sastāvs G-1"
+  drawing?: string;                    // Drawing id to open from "Skatīt rasējumā"
+  asBuilt?: string;                    // note if reality differs
+}
+
+export interface OpeningSpec {
+  id: string;
+  kind: 'window' | 'door' | 'garage-door' | 'roof-window';
+  width: Mm; height: Mm;
+  name: string;                        // "Logs koka rāmī, stikla pakete"
+  count?: number;
+  hinge?: 'left' | 'right';
+  note?: string;
+}
+
+export interface Level {
+  id: string;                          // "ground", "upper"
+  name: string;                        // "1. stāvs"
+  z: Mm;                               // finish floor level of the main rooms
+  height: Mm;                          // default wall height (floor → ceiling / top plate)
+  walls: Wall[];
+  openings: Opening[];
+  rooms: Room[];
+  stairs?: Stair[];
+  fixtures?: Fixture[];                // fireplace, boiler, sauna stove, bath, kitchen … ("what is where")
+}
+
+export interface Wall {
+  id: string;                          // "g-w-1"
+  a: Pt; b: Pt;                        // centreline
+  thickness: Mm;
+  buildup: string;                     // Buildup id
+  exterior: boolean;
+  height?: Mm;                         // override (knee walls, garage …)
+  heightB?: Mm;                        // height at b if sloping (gable walls handled by roofs)
+  baseZ?: Mm;                          // override base level
+}
+
+export interface Opening {
+  id: string;                          // "g-o-1"
+  spec: string;                        // OpeningSpec id
+  wall: string;                        // Wall id
+  offset: Mm;                          // from wall.a to the opening's centre along the wall
+  sill: Mm;                            // above level z (doors 0)
+  swing?: 'in-left' | 'in-right' | 'out-left' | 'out-right' | 'slide';
+}
+
+export interface Room {
+  id: string;                          // "g-1"
+  no: string;                          // number on the drawing: "1"
+  name: string;                        // "Halle"
+  area: number;                        // m² from the drawing's room table (used by the check)
+  polygon: Pt[];                       // inner clear outline
+  floor: string;                       // Buildup id (G-1 …)
+  z?: Mm;                              // if different from level z (garage, terrace …)
+  ceiling?: Mm;                        // clear height if different
+  outdoor?: boolean;                   // terraces, porch, balcony
+  finishes?: { floor?: string; walls?: string; ceiling?: string };
+  photos?: string[];                   // file names in pictures/
+  drawing?: string;                    // Drawing id of the sheet this room is on
+  notes?: string[];
+}
+
+export interface Stair { id: string; polygon: Pt[]; from: Mm; to: Mm; steps: number; note?: string }
+export interface Fixture { id: string; kind: string; name: string; polygon: Pt[]; z?: Mm; height?: Mm; note?: string }
+
+export interface Roof {
+  id: string;
+  name: string;                        // "Galvenais jumts", "Garāžas jumts", "Terases jumts"
+  kind: 'gable' | 'shed' | 'flat';
+  footprint: Pt[];                     // outline at eaves incl. overhang, plan coords
+  ridge?: [Pt, Pt];                    // gable: ridge line in plan
+  eaveZ: Mm;                           // underside at eaves
+  ridgeZ?: Mm;
+  buildup: string;
+  covering: string;                    // as built: "Brūni viļņoti betona dakstiņi"
+  openings?: { spec: string; at: Pt }[]; // roof windows (Velux) centre in plan
+  chimneys?: { at: Pt; size: Pt; topZ: Mm }[];
+}
+
+export interface Site {
+  boundary?: Pt[];                     // plot outline, same coordinate system
+  ground: Mm;                          // finished ground level
+  paving?: { id: string; name: string; polygon: Pt[]; material: string }[];
+  decks?: { id: string; name: string; polygon: Pt[]; z: Mm; material: string; roof?: string; railing?: Pt[][] }[];
+  fences?: { id: string; name: string; path: Pt[]; height: Mm; material: string;
+             gates?: { kind: 'sliding' | 'swing'; at: Pt; width: Mm }[] }[];
+  plants?: { kind: 'tree' | 'hedge' | 'shrub'; at: Pt[]; height: Mm }[];
+}
+
+export interface Variant {
+  id: string;
+  name: string;
+  status: 'proposed' | 'accepted' | 'rejected';
+  author: 'user' | 'ai';
+  created: string;                     // ISO date
+  overrides: { target: string; field: string; value: string | number }[]; // e.g. {target:"roof:main", field:"covering", value:"…"}
+  note?: string;
+}
+
+/** A photographed drawing sheet: GET /api/plans/drawings → { drawings: Drawing[] }; image bytes from /api/plans/drawings/:id. */
+export interface Drawing {
+  id: string;
+  title: string;
+  sheet: string;                       // sheet reference on the drawing, e.g. "TP1"
+  kind: 'plan' | 'section' | 'facade' | 'site' | 'schedule' | 'buildup';
+  rotate: number;                      // degrees clockwise to show the photo upright (0/90/180/270)
+  size: number;                        // bytes
+  mime: string;
+}
+
+/** Design variant list: GET /api/plans/variants?status= → { variants: Variant[] }. */
+export interface VariantList { variants: Variant[] }
