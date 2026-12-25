@@ -222,6 +222,8 @@ function wallTriangle(w: Wall, u0: number, u1: number, z0: number, z1: number, t
 
 /** Roof build-up thickness used for sloped ceilings and the roof underside (mm). */
 const ROOF_T = 300;
+const ROOF_WINDOW_FRAME = new THREE.MeshStandardMaterial({ color: 0xc9a26b, roughness: 0.6 });
+const ROOF_WINDOW_SKY = new THREE.MeshStandardMaterial({ color: 0xd6e6f2, emissive: 0xa9c8e2, emissiveIntensity: 0.7, roughness: 0.1 });
 const ROOF_UNDERSIDE = new THREE.MeshStandardMaterial({ color: 0xf3f2ee, roughness: 0.95, side: THREE.DoubleSide });
 
 /** Keep the part of a polygon where a linear function a·x + b·y + c ≥ 0. */
@@ -338,7 +340,7 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const mat = opts.heat && w.exterior ? heat(w.buildup) : w.exterior ? MAT.wallExt : MAT.wallInt;
       const wg = new THREE.Group();
       const { length } = wallFrame(w);
-      const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)), base);
+      const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)), base, 200, ROOF_T);
       // triangle windows: the right angle sits on the side where the wall top is higher
       const triSide = (s: { spec: { shape?: string }; u0: number; u1: number }): 'u0' | 'u1' | undefined =>
         s.spec.shape === 'triangle' ? (topAt(line, s.u0) > topAt(line, s.u1) ? 'u0' : 'u1') : undefined;
@@ -372,17 +374,21 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         const f = wallFrame(w);
         const nx = -f.dir[1];
         const ny = f.dir[0];
-        const side = (sign: 1 | -1) => {
+        // a double-height space (stairwell) has no room on this level: the rooms below count
+        const below = sorted.filter((h) => h.z < l.z).flatMap((h) => h.rooms);
+        const side = (sign: 1 | -1, rooms = l.rooms): { room: (typeof l.rooms)[number] | undefined; n: number } => {
           const votes = new Map<string, number>();
           for (const k of [0.15, 0.3, 0.5, 0.7, 0.85]) {
             const p = wallPoint(w, f.length * k);
             const d = (w.thickness / 2 + 300) * sign;
-            const r = l.rooms.find((r) => !r.outdoor && insidePolygon([p[0] + nx * d, p[1] + ny * d], r.polygon));
+            const r = rooms.find((r) => !r.outdoor && insidePolygon([p[0] + nx * d, p[1] + ny * d], r.polygon));
             if (r) votes.set(r.id, (votes.get(r.id) ?? 0) + 1);
           }
           let best: string | null = null;
           for (const [id, n] of votes) if (n > (best ? votes.get(best)! : 0)) best = id;
-          return { room: best ? l.rooms.find((r) => r.id === best) : undefined, n: best ? votes.get(best)! : 0 };
+          const room = best ? rooms.find((r) => r.id === best) : undefined;
+          if (!room && rooms === l.rooms && below.length) return side(sign, below);
+          return { room, n: best ? votes.get(best)! : 0 };
         };
         const plus = side(1);
         const minus = side(-1);
@@ -447,13 +453,33 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       }
       g.add(tag(rg, { kind: 'fixture', id: f.id }));
     }
-    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing')) {
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind === 'balustrade')) {
+      const z = f.z ?? l.z;
+      g.add(tag(balustrade(f.polygon, () => z, f.height ?? 1000, colorMat(f.color ?? '#3b2a22', 'balustrade')), { kind: 'fixture', id: f.id }));
+    }
+    for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing' && f.kind !== 'balustrade')) {
       const m = tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), (f.color ? colorMat(f.color, f.kind) : undefined) ?? FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id });
       // furniture, appliances and electronics can be hidden (empty-house view)
       if (f.category && f.category !== 'built-in') m.userData.movable = true;
       g.add(m);
     }
-    for (const s of l.stairs ?? []) g.add(tag(s.treads?.length ? treadMesh(s.treads, s.from, s.to, s.steps) : stairMesh(s.polygon, s.from, s.to, s.steps), { kind: 'stair', id: s.id }));
+    for (const s of l.stairs ?? []) {
+      const sg = s.treads?.length ? treadMesh(s.treads, s.from, s.to, s.steps) : stairMesh(s.polygon, s.from, s.to, s.steps);
+      if (s.treads?.length) {
+        // the handrail follows the treads under it (the nearest one where the line runs along an edge)
+        const tz = s.treads.map((_, i) => s.from + ((s.to - s.from) * (i + 1)) / s.steps);
+        const cs = s.treads.map((tr) => centroid(tr));
+        const treadZ = (p: Pt) => {
+          const i = s.treads!.findIndex((tr) => insidePolygon(p, tr));
+          if (i >= 0) return tz[i]!;
+          let best = 0;
+          for (let k = 1; k < cs.length; k++) if (Math.hypot(cs[k]![0] - p[0], cs[k]![1] - p[1]) < Math.hypot(cs[best]![0] - p[0], cs[best]![1] - p[1])) best = k;
+          return tz[best]!;
+        };
+        for (const rail of s.rails ?? []) sg.add(balustrade(rail, treadZ, 900, colorMat('#3b2a22', 'balustrade')));
+      }
+      g.add(tag(sg, { kind: 'stair', id: s.id }));
+    }
     levels.set(l.id, g);
     group.add(g);
   }
@@ -512,6 +538,14 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const x = new THREE.Vector3().crossVectors(up, n).normalize();
       win.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up.clone().projectOnPlane(n).normalize(), n));
       rg.add(win);
+      // seen from inside: a pine frame with daylight in it, on the plaster underside (the light well)
+      const inner = new THREE.Group();
+      const frame = new THREE.Mesh(new THREE.BoxGeometry((spec.width + 120) * M, (spec.height + 120) * M, 0.02), ROOF_WINDOW_FRAME);
+      const sky = new THREE.Mesh(new THREE.BoxGeometry((spec.width - 60) * M, (spec.height - 60) * M, 0.022), ROOF_WINDOW_SKY);
+      inner.add(frame, sky);
+      inner.quaternion.copy(win.quaternion);
+      inner.position.copy(v3(o.at, z)).add(n.clone().multiplyScalar(-(ROOF_T * M) / n.y - 0.012));
+      rg.add(inner);
     }
     roofs.add(tag(rg, { kind: 'roof', id: r.id }));
   }
@@ -564,6 +598,43 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
   }
   return { group, levels, roofs };
 }
+
+/** A beam (box) between two points in plan mm + height, w × h thick. */
+function beam(a: Pt, za: number, b: Pt, zb: number, w: number, h: number, mat: THREE.Material) {
+  const A = v3(a, za);
+  const B = v3(b, zb);
+  const len = A.distanceTo(B);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, h * M, w * M), mat);
+  m.position.copy(A).add(B).multiplyScalar(0.5);
+  if (len > 1e-6) m.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), B.clone().sub(A).normalize());
+  m.castShadow = true;
+  return m;
+}
+
+/**
+ * Wooden balustrade along a polyline: square balusters every ~120 mm, a handrail on top, newel posts at
+ * the corners. baseZ(p) gives the walking surface under p (constant on a gallery, the treads on a stair).
+ */
+function balustrade(line: Pt[], baseZ: (p: Pt) => number, height: number, mat: THREE.Material) {
+  const g = new THREE.Group();
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!;
+    const b = line[i]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const n = Math.max(1, Math.round(len / 120));
+    let prev: { p: Pt; z: number } | null = null;
+    for (let k = 0; k <= n; k++) {
+      const p: Pt = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      const z = baseZ(p);
+      const post = k === 0 || k === n;
+      g.add(slab(rectAround(p, post ? 45 : 20), z, z + height + (post ? 60 : 0), mat));
+      if (prev) g.add(beam(prev.p, prev.z + height, p, z + height, 60, 50, mat));
+      prev = { p, z };
+    }
+  }
+  return g;
+}
+const rectAround = ([x, y]: Pt, r: number): Pt[] => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
 
 /** Explicit tread outlines (winders, landings), 45 mm thick. */
 function treadMesh(treads: Pt[][], from: number, to: number, steps: number) {
@@ -774,7 +845,7 @@ export default function House3D({
         const ok = !!w && (w.length === 3 || w.length === 4) && w.every(Number.isFinite);
         const at: Pt = ok ? [w[0]!, w[1]!] : s.p;
         // stand on the highest floor reachable from the ground there (a room floor, not the roof)
-        const z = floorAt(house, at, 1000) ?? house.site?.ground ?? 0;
+        const z = (ok ? floorAt(house, at, 1e6) : floorAt(house, at, 1000)) ?? house.site?.ground ?? 0;
         walker = { p: at, z, yaw: ok ? (w[2]! * Math.PI) / 180 : s.heading, pitch: ok && w.length === 4 ? (w[3]! * Math.PI) / 180 : -0.05 };
         controls.enabled = false;
         room.intensity = 0.9;

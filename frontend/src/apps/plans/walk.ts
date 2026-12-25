@@ -48,10 +48,15 @@ function insideAnyWallStrip(l: House['levels'][number], p: Pt) {
   return false;
 }
 
+/** Feet are not a point: floors this close around p count too (bridges small gaps between a stair and a floor). */
+export const FOOT = 120;
+const FOOT_SAMPLES: Pt[] = [[0, 0], [FOOT, 0], [-FOOT, 0], [0, FOOT], [0, -FOOT]];
+
 /** The floor to stand on at p when coming from height z: the highest one that is not more than a step above. */
 export function floorAt(house: House, p: Pt, z: number): number | null {
   let best: number | null = null;
-  for (const f of floorsAt(house, p)) if (f <= z + STEP && (best === null || f > best)) best = f;
+  for (const [dx, dy] of FOOT_SAMPLES)
+    for (const f of floorsAt(house, [p[0] + dx, p[1] + dy])) if (f <= z + STEP && (best === null || f > best)) best = f;
   return best;
 }
 

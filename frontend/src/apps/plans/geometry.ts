@@ -296,7 +296,7 @@ export function roofAbove(roofs: Roof[], p: Pt): number | null {
  * - Exterior wall with a roof above: follows the roof (fills gables, never pokes through).
  * - Interior wall with a roof above: its own top, but never above the roof.
  */
-export function wallTopLine(wall: Wall, wallTop: number, roofs: Roof[], covered: boolean, base = -Infinity, step = 200): [number, number][] {
+export function wallTopLine(wall: Wall, wallTop: number, roofs: Roof[], covered: boolean, base = -Infinity, step = 200, under = 15): [number, number][] {
   const { length } = wallFrame(wall);
   const e = wall.thickness / 2;
   const us = new Set<number>([-e, length + e]);
@@ -316,7 +316,7 @@ export function wallTopLine(wall: Wall, wallTop: number, roofs: Roof[], covered:
     const above = roofs.filter((r) => Math.max(roofHeightAt(r, wallPoint(wall, uc)), r.eaveZ) > base + 300);
     const hs = [0, -e, e].map((v) => roofAbove(above, wallPoint(wall, uc, v))).filter((h): h is number => h !== null && h > base + 300);
     if (!hs.length) return [u, wallTop];
-    const r = Math.min(...hs) - 15;
+    const r = Math.min(...hs) - under; // under the roof build-up (its plaster underside)
     return [u, wall.exterior && !glassy && wall.toRoof !== false ? r : Math.min(wallTop, r)];
   });
 }

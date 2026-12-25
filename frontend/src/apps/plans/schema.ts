@@ -116,7 +116,9 @@ export interface Room {
 
 export interface Stair { id: string; polygon: Pt[]; from: Mm; to: Mm; steps: number; note?: string;
   /** Optional explicit tread outlines, bottom to top; tread i sits at from + (to − from)·(i+1)/steps. */
-  treads?: Pt[][] }
+  treads?: Pt[][];
+  /** Balustrade lines along the open sides (handrail 900 mm above the treads under it). */
+  rails?: Pt[][] }
 export interface Fixture { id: string; kind: string; name: string; polygon: Pt[]; z?: Mm; height?: Mm; note?: string;
   /** What it is for the interior layers: built-ins stay with the house, furniture/appliances/electronics move. */
   category?: 'built-in' | 'furniture' | 'appliance' | 'electronics';
