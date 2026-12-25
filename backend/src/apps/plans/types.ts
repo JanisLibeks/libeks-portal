@@ -1,7 +1,8 @@
 /**
  * House data contract for the Plāns app (no house data here — the data lives in a private repo).
  * Units: millimetres. Plan x grows from axis 1 toward the last numbered axis, y from axis A toward the last
- * lettered axis; z = level relative to ±0.000. Texts shown to the user are Latvian.
+ * lettered axis. Drawn with +x right and +y UP (non-mirrored); three.js: x → x, y → −z, z (level) → y.
+ * meta.northDeg = degrees clockwise from plan +y to true north. z = level relative to ±0.000. Texts shown to the user are Latvian.
  * Keep in step with the frontend copy (frontend/src/apps/plans/schema.ts).
  */
 
@@ -17,6 +18,8 @@ export interface House {
   roofs: Roof[];
   site?: Site;
   variants?: Variant[];
+  ideas?: Idea[];
+  maintenance?: MaintenanceTask[];
 }
 
 export interface Layer { name: string; thickness?: Mm; material: string; note?: string }
@@ -131,4 +134,60 @@ export interface Variant {
   created: string;
   overrides: Override[];
   note?: string;
+}
+
+// ---- suggestions, pain points, maintenance ----
+
+/** Suggestion ("Ieteikumi"). Costs are rough EUR estimates. Repo ideas are AI/author suggestions; user and AI-proposed ones live in portal.db. */
+export interface Idea {
+  id: string;
+  title: string;
+  category: 'heat' | 'design' | 'comfort' | 'maintenance';
+  effort: 'easy' | 'medium' | 'big';
+  costPro: [number, number];
+  saving?: string;
+  why: string;
+  how: string[];
+  diy?: {
+    level: 'easy' | 'handy' | 'skilled' | 'pro-only';
+    cost: [number, number];
+    hours: [number, number];
+    tools: string[];
+    steps: string[];
+    safety?: string[];
+  };
+  painPoints?: string[];
+  targets?: string[];
+  /** 'proposed' = AI proposal waiting for the owner */
+  status: 'proposed' | 'idea' | 'planned' | 'done' | 'rejected';
+  /** where it came from (set by the API) */
+  source?: 'repo' | 'user' | 'ai';
+}
+
+/** The owner's own problem ("Manas problēmas"); only in portal.db. */
+export interface PainPoint {
+  id: string;
+  title: string;
+  detail?: string;
+  where?: string[];
+  season?: 'winter' | 'summer' | 'all';
+  priority: 1 | 2 | 3;
+  status: 'open' | 'solved';
+  created: string;
+}
+
+/** Maintenance task ("Apkope"): suggested ones from the repo (source 'ai'), own ones and AI proposals in portal.db. */
+export interface MaintenanceTask {
+  id: string;
+  title: string;
+  area: 'heating' | 'water' | 'roof' | 'facade' | 'windows' | 'garage' | 'garden' | 'safety' | 'electric' | 'interior';
+  every: number;
+  season?: 'spring' | 'summer' | 'autumn' | 'winter';
+  who: 'diy' | 'pro';
+  minutes?: number;
+  costPro?: [number, number];
+  steps: string[];
+  targets?: string[];
+  source: 'ai' | 'user';
+  lastDone?: string;
 }

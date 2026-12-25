@@ -455,7 +455,7 @@ as-built house; it is a list of overrides the viewer applies on top.
 
 **GitHub sync** (options `plans_github_repo` = `owner/name`, `plans_github_token` = fine-grained token for that
 one repository, Contents read-only), 15 s after start, every hour and on `POST …/refresh`:
-- every `house/*.json` except `drawings.json` is merged in the order house, site, ground, upper, roofs, variants,
+- every `house/*.json` except `drawings.json` is merged in the order house, site, ground, upper, roofs, ideas, maintenance, variants,
   then the rest alphabetically. A file is a partial House, a single Level (has `walls`) or an array of variants.
   `meta`, `grid.x/y`, `buildups`, `specs` merge by key; levels merge by `id` (walls/openings/rooms/stairs/
   fixtures appended); `roofs`, `variants` and `site` arrays are appended. Downloaded only when a blob SHA changes.
@@ -470,6 +470,31 @@ fixtures/stairs inside), `plans_get_element` `{ id }` (wall/opening/roof/build-u
 references resolved), `plans_find` `{ query }` (case and diacritics ignored), `plans_list_variants` `{ status? }`
 — read-only; `plans_propose_variant` `{ name, overrides, note? }` (`readOnlyHint: false`, not destructive) creates a
 **proposed** variant (author `ai`) that the user accepts or rejects in the app.
+
+### Ieteikumi, Problēmas, Apkope (same access; viewers read only)
+
+Repo files `house/ideas.json` `{ ideas: Idea[] }` and `house/maintenance.json` `{ maintenance: MaintenanceTask[] }`
+are merged into the house (appended, after roofs). Everything the owner adds, every status, AI proposals and the
+"done" log live only in portal.db. Types: `Idea`, `PainPoint`, `MaintenanceTask` in `backend/src/apps/plans/types.ts`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/plans/pain-points` | `{ painPoints: PainPoint[] }` — open first, then priority 1→3, newest first |
+| `POST /api/plans/pain-points` `{ title, detail?, where?: string[], season?: winter\|summer\|all, priority?: 1\|2\|3 (default 2) }` | 201 `{ painPoint }` (status `open`); 400 `bad_pain_point` / `too_many` (max 1000) |
+| `POST /api/plans/pain-points/:id` (same body + `status?: open\|solved`) | `{ painPoint }` (replaces the fields); 404 |
+| `POST /api/plans/pain-points/:id/delete` | `{ ok: true }`; 404 |
+| `GET /api/plans/ideas` | `{ ideas: Idea[] }` — repo ideas (`source: "repo"`, with the owner's status) then own (`user`) and AI (`ai`) ones, newest first. `status` = proposed \| idea \| planned \| done \| rejected |
+| `POST /api/plans/ideas` `{ title, category, effort, costPro: [min,max], why, how?: string[], saving?, diy?: { level, cost, hours, tools?, steps?, safety? }, painPoints?, targets? }` | 201 `{ idea }` (source `user`, status `idea`); 400 `bad_idea` |
+| `POST /api/plans/ideas/:id/status` `{ status: idea\|planned\|done\|rejected }` | `{ idea }` — also how an AI proposal is accepted (`idea`/`planned`) or rejected; 404 |
+| `GET /api/plans/maintenance` | `{ tasks: [MaintenanceTask & { origin: repo\|own, status: active\|proposed\|rejected, lastDone?, nextDue, due, overdue, history: [{ date, note?, by }] }] }`. `nextDue` = last done + `every` months (null = never done); `due` = never done or due within 30 days; `overdue` = past `nextDue` (active tasks only) |
+| `POST /api/plans/maintenance` `{ title, area, every (months 1–240), season?, who?: diy\|pro, minutes?, costPro?, steps?, targets? }` | 201 `{ task }` (own, active); 400 `bad_task` |
+| `POST /api/plans/maintenance/:id/done` `{ date?: YYYY-MM-DD (default today, not in the future), note? ≤ 500 }` | `{ task }`; 404; 409 `not_active` (proposed/rejected) |
+| `POST /api/plans/maintenance/:id/accept` · `…/reject` | AI proposals: `{ task }`; 404; 409 `already_decided` |
+| `POST /api/plans/maintenance/:id/delete` | own tasks only (with their log): `{ ok: true }`; 409 `repo_task`; 404 |
+
+MCP: `plans_list_ideas` `{ status?, category? }`, `plans_list_pain_points`, `plans_list_maintenance` `{ dueOnly? }` —
+read-only; `plans_propose_idea` and `plans_propose_maintenance_task` create **proposed** items (source `ai`) the
+owner accepts or rejects in the app. There is no MCP tool to edit pain points, change a status or mark a task done.
 
 ## Wall display (local kiosk port 8100)
 Active only when the app option `kiosk_key` (min. 16 characters) is set. A second listener on port

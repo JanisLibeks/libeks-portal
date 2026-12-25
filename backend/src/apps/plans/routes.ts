@@ -15,6 +15,7 @@ import {
   publicVariant,
 } from './store.js';
 import type { Variant } from './types.js';
+import { registerCareRoutes } from './careRoutes.js';
 
 /**
  * "Plāns": the house as built (2D/3D viewer data), photographed drawings and design variants.
@@ -93,6 +94,8 @@ export function registerPlansRoutes(app: FastifyInstance, deps: PlansRouteDeps):
       audit(db, { email: req.user!.email, app: 'plans', action: 'variant_create', target: v.id, result: 'ok' });
       return reply.code(201).send({ variant: v });
     });
+
+    registerCareRoutes(scope, { db, now: deps.now, canEdit });
 
     for (const [action, status] of [['accept', 'accepted'], ['reject', 'rejected']] as const) {
       scope.post<{ Params: { id: string } }>(`/api/plans/variants/:id/${action}`, async (req, reply) => {

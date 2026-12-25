@@ -138,6 +138,40 @@ const MIGRATIONS: string[] = [
      decided_by TEXT,
      decided_at TEXT
    );`,
+  // Plāns: the owner's pain points, own ideas + status of repo ideas, own maintenance tasks and the done log.
+  `CREATE TABLE IF NOT EXISTS plans_pain_points (
+     id         TEXT PRIMARY KEY,
+     json       TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created    TEXT NOT NULL,
+     updated    TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS plans_ideas_user (
+     id         TEXT PRIMARY KEY,
+     source     TEXT NOT NULL,
+     json       TEXT,
+     status     TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created    TEXT NOT NULL,
+     decided_by TEXT,
+     decided_at TEXT
+   );
+   CREATE TABLE IF NOT EXISTS plans_maintenance_user (
+     id         TEXT PRIMARY KEY,
+     source     TEXT NOT NULL,
+     json       TEXT NOT NULL,
+     status     TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created    TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS plans_maintenance_log (
+     task_id   TEXT NOT NULL,
+     done_date TEXT NOT NULL,
+     note      TEXT,
+     done_by   TEXT NOT NULL,
+     at        TEXT NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS plans_maintenance_log_task ON plans_maintenance_log (task_id, done_date);`,
 ];
 
 export function openDb(path: string): DatabaseSync {

@@ -237,11 +237,36 @@ export function insidePolygon(p: Pt, poly: Pt[]): boolean {
 
 // ---------------------------------------------------------------- orientation
 
-/** Plan vector of a compass bearing (degrees clockwise from north), given meta.northDeg. y points down. */
+/**
+ * Plan vector (+y up) of a compass bearing (degrees clockwise from north), given meta.northDeg =
+ * degrees clockwise from plan +y to true north.
+ */
 export function bearingVector(northDeg: number, bearing: number): Pt {
   const r = ((northDeg + bearing) * Math.PI) / 180;
-  return [Math.sin(r), -Math.cos(r)];
+  return [Math.sin(r), Math.cos(r)];
 }
+
+/**
+ * Plan (x, y, level z) in mm → three.js world (x, y, z) in metres: x → x, z → y (up), y → −z.
+ * That keeps the model non-mirrored (plan +y = away from a camera on the default +z side).
+ */
+export function planToWorld(p: Pt, z: number): [number, number, number] {
+  return [p[0] / 1000, z / 1000, -p[1] / 1000];
+}
+/**
+ * The 3D meshes are built in a local frame (x, z, y) — plan y → local +z — and the root group is scaled
+ * by PLAN_TO_WORLD_SCALE so local +z becomes world −z (three.js flips face winding for negative scale).
+ */
+export const PLAN_TO_WORLD_SCALE: [number, number, number] = [1, 1, -1];
+
+/**
+ * 2D SVG: plan +y is drawn UP. Screen = (vx + s·x, vy − s·y). Bounds in plan mm → the rectangle to
+ * fit in the flipped space (y' = −y).
+ */
+export function flippedRect(minX: number, minY: number, maxX: number, maxY: number): [number, number, number, number] {
+  return [minX, -maxY, maxX, -minY];
+}
+export const planToScreen = (p: Pt, view: { x: number; y: number; s: number }): Pt => [view.x + view.s * p[0], view.y - view.s * p[1]];
 
 /** Grid axes sorted by coordinate (for axis lines and dimension chains). */
 export function sortedAxes(axes: Record<string, number>): [string, number][] {

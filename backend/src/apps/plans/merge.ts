@@ -7,10 +7,10 @@ import type { House, Level } from './types.js';
  * FILE_ORDER, then the rest alphabetically:
  * - meta, grid.x, grid.y, buildups, specs: keys merged (later file wins)
  * - levels: by id — arrays (walls, openings, rooms, stairs, fixtures) appended, other fields replaced
- * - roofs, variants: appended; site: arrays appended, other fields replaced
+ * - roofs, variants, ideas, maintenance: appended; site: arrays appended, other fields replaced
  */
 
-export const FILE_ORDER = ['house.json', 'site.json', 'ground.json', 'upper.json', 'roofs.json', 'variants.json'];
+export const FILE_ORDER = ['house.json', 'site.json', 'ground.json', 'upper.json', 'roofs.json', 'ideas.json', 'maintenance.json', 'variants.json'];
 
 export function orderFiles(names: string[]): string[] {
   const rank = (n: string) => {
@@ -81,6 +81,8 @@ export function mergePart(acc: House, part: unknown, file: string): void {
         break;
       case 'roofs':
       case 'variants':
+      case 'ideas':
+      case 'maintenance':
         if (!Array.isArray(v)) throw new Error(`bad_file:${file}`);
         a[k] = [...((a[k] as unknown[]) ?? []), ...v];
         break;

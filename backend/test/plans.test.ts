@@ -262,8 +262,8 @@ test('MCP plans tools: listed only when configured; find, room, element, propose
   const { app } = setup();
   const list = (await rpc(app, 'tools/list')).body.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[];
   const plans = list.filter((t) => t.name.startsWith('plans_'));
-  assert.deepEqual(plans.map((t) => t.name), ['plans_list_rooms', 'plans_get_room', 'plans_get_element', 'plans_find', 'plans_list_variants', 'plans_propose_variant']);
-  assert.deepEqual(plans.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['plans_propose_variant']);
+  assert.deepEqual(plans.map((t) => t.name), ['plans_list_rooms', 'plans_get_room', 'plans_get_element', 'plans_find', 'plans_list_variants', 'plans_propose_variant', 'plans_list_ideas', 'plans_list_pain_points', 'plans_list_maintenance', 'plans_propose_idea', 'plans_propose_maintenance_task']);
+  assert.deepEqual(plans.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['plans_propose_variant', 'plans_propose_idea', 'plans_propose_maintenance_task']);
   assert.ok(plans.every((t) => !t.annotations.destructiveHint));
   assert.match((await rpc(app, 'initialize', {})).body.result.instructions, /PROPOSED/);
 

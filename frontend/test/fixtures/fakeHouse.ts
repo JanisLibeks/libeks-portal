@@ -1,4 +1,4 @@
-import type { Drawing, House } from '../../src/apps/plans/schema';
+import type { Drawing, House, Idea, PainPoint, TaskView } from '../../src/apps/plans/schema';
 
 /**
  * An INVENTED two-room box house for tests and local development (`npm run dev`, open /apps/plans?demo).
@@ -85,4 +85,27 @@ export const FAKE_DRAWINGS: Drawing[] = [
   { id: 'd-plan', title: 'Plāns', sheet: 'T1', kind: 'plan', rotate: 0, size: 1000, mime: 'image/jpeg' },
   { id: 'd-section', title: 'Griezums', sheet: 'T2', kind: 'section', rotate: 90, size: 1000, mime: 'image/jpeg' },
   { id: 'd-facade', title: 'Fasāde', sheet: 'T3', kind: 'facade', rotate: 0, size: 1000, mime: 'image/jpeg' },
+];
+
+// Invented suggestions / pain points / maintenance for ?demo and tests.
+export const FAKE_PAIN_POINTS: PainPoint[] = [
+  { id: 'p-1', title: 'Virtuvē ziemā vēss', season: 'winter', priority: 1, where: ['r2'], status: 'open', created: '2026-01-10T10:00:00Z' },
+  { id: 'p-2', title: 'Logs čīkst', priority: 3, status: 'solved', created: '2026-01-05T10:00:00Z' },
+];
+
+export const FAKE_IDEAS: Idea[] = [
+  {
+    id: 'seal', title: 'Logu blīves', category: 'heat', effort: 'easy', costPro: [80, 150], saving: '~5 %', why: 'Vecas blīves.', how: ['Nomaini blīves'],
+    diy: { level: 'easy', cost: [20, 40], hours: [2, 3], tools: ['nazis'], steps: ['Izvelc veco', 'Ieliec jauno'], safety: ['Strādā no iekšpuses'] },
+    painPoints: ['p-1'], targets: ['W-1', 'w1'], status: 'idea', source: 'repo',
+  },
+  { id: 'pump', title: 'Siltumsūknis', category: 'heat', effort: 'big', costPro: [6000, 9000], why: 'Lētāka apkure.', how: ['Montāža'], diy: { level: 'pro-only', cost: [0, 0], hours: [0, 0], tools: [], steps: [] }, status: 'idea', source: 'repo' },
+  { id: 'ai-1', title: 'Aizkari virtuvē', category: 'comfort', effort: 'easy', costPro: [100, 200], why: 'Vēss pie loga.', how: ['Uzkar'], painPoints: ['p-1'], status: 'proposed', source: 'ai' },
+];
+
+export const FAKE_TASKS: TaskView[] = [
+  { id: 'gutters', title: 'Notekas', area: 'roof', every: 6, season: 'autumn', who: 'diy', minutes: 60, steps: ['Iztīri'], source: 'ai', origin: 'repo', status: 'active', lastDone: '2025-10-01', nextDue: '2026-04-01', due: true, overdue: true, history: [{ date: '2025-10-01', by: 'demo' }] },
+  { id: 'smoke', title: 'Dūmu detektori', area: 'safety', every: 6, who: 'diy', steps: ['Testa poga'], source: 'ai', origin: 'repo', status: 'active', nextDue: null, due: true, overdue: false, history: [] },
+  { id: 'm-1', title: 'Saunas lāvas', area: 'interior', every: 12, who: 'diy', steps: [], source: 'user', origin: 'own', status: 'active', lastDone: '2026-05-01', nextDue: '2027-05-01', due: false, overdue: false, history: [{ date: '2026-05-01', by: 'demo' }] },
+  { id: 'ai-m', title: 'CO detektors', area: 'safety', every: 12, who: 'diy', steps: ['Uzstādi'], source: 'ai', origin: 'own', status: 'proposed', nextDue: null, due: false, overdue: false, history: [] },
 ];

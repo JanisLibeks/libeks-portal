@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { t } from '../../i18n/lv';
-import { centroid, houseBounds, m2, openingSpans, sortedAxes, wallFrame, wallOutline, wallPoint } from './geometry';
+import { centroid, flippedRect, houseBounds, m2, openingSpans, sortedAxes, wallFrame, wallOutline, wallPoint } from './geometry';
 import type { House, Level, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 import { usePanZoom } from './usePanZoom';
@@ -39,6 +39,7 @@ export function Plan2D({
   sel,
   onSelect,
   fitKey,
+  highlight = [],
 }: {
   house: House;
   /** a level id, or 'site' */
@@ -49,6 +50,8 @@ export function Plan2D({
   onSelect: (s: Selection | null) => void;
   /** change to re-fit the view */
   fitKey: number;
+  /** element ids (or their spec / build-up ids) to highlight, e.g. an idea's targets */
+  highlight?: string[];
 }) {
   const level = house.levels.find((l) => l.id === levelId);
   const isSite = levelId === 'site';
@@ -58,12 +61,15 @@ export function Plan2D({
   const b = useMemo(() => houseBounds(house, isSite ? undefined : level), [house, level, isSite]);
   useEffect(() => {
     const pad = showDims && !isSite ? 2500 : 600;
-    fit(b.minX - pad, b.minY - pad, b.maxX + 600, b.maxY + 600);
+    // plan +y is drawn up: dimension chains sit above (max y) and left (min x)
+    fit(...flippedRect(b.minX - pad, b.minY - 600, b.maxX + 600, b.maxY + pad));
   }, [b, fit, fitKey, showDims, isSite]);
 
   const px = (n: number) => n / view.s; // n screen pixels in mm
-  const isSel = (kind: Selection['kind'], id: string) => sel?.kind === kind && sel.id === id;
-  const selStroke = (kind: Selection['kind'], id: string) => (isSel(kind, id) ? { stroke: C.accent, strokeWidth: px(3) } : {});
+  const hl = useMemo(() => new Set(highlight), [highlight]);
+  // selected, or highlighted by its own id or a referenced spec / build-up id (alt)
+  const isSel = (kind: Selection['kind'], id: string, ...alt: string[]) => (sel?.kind === kind && sel.id === id) || hl.has(id) || alt.some((a) => hl.has(a));
+  const selStroke = (kind: Selection['kind'], id: string, ...alt: string[]) => (isSel(kind, id, ...alt) ? { stroke: C.accent, strokeWidth: px(3) } : {});
 
   // The site view shows the ground floor walls for context
   const ctxLevel = isSite ? [...house.levels].sort((a, b2) => a.z - b2.z)[0] : level;
@@ -77,7 +83,7 @@ export function Plan2D({
       aria-label={t.plans.tapHint}
     >
       <svg width={size.w} height={size.h} className="absolute inset-0">
-        <g transform={`translate(${view.x} ${view.y}) scale(${view.s})`}>
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.s} ${-view.s})`}>
           {isSite && <Site house={house} px={px} isSel={isSel} selStroke={selStroke} />}
           {!isSite && level && (
             <>
@@ -108,12 +114,12 @@ export function Plan2D({
               const fs = px(12);
               return (
                 <g key={r.id} pointerEvents="none" textAnchor="middle" fill="var(--color-text)">
-                  <text x={cx} y={cy - fs * 0.2} fontSize={fs}>
+                  <UText x={cx} y={cy} dy={-fs * 0.2} fontSize={fs}>
                     {r.name}
-                  </text>
-                  <text x={cx} y={cy + fs * 1.1} fontSize={fs * 0.85} fill={C.muted} fontFamily="ui-monospace, monospace">
+                  </UText>
+                  <UText x={cx} y={cy} dy={fs * 1.1} fontSize={fs * 0.85} fill={C.muted} fontFamily="ui-monospace, monospace">
                     {m2(r.area)} m²
-                  </text>
+                  </UText>
                 </g>
               );
             })}
@@ -124,7 +130,19 @@ export function Plan2D({
   );
 }
 
-type Helpers = { px: (n: number) => number; isSel: (k: Selection['kind'], id: string) => boolean; selStroke: (k: Selection['kind'], id: string) => object };
+/**
+ * Text that stays upright inside the y-flipped plan group. (x, y) = plan mm; dy = offset in screen
+ * direction (down positive, in the same units as fontSize); rotate = degrees, screen sense.
+ */
+function UText({ x, y, dy = 0, rotate, children, ...rest }: { x: number; y: number; dy?: number; rotate?: number; children: React.ReactNode } & Omit<React.SVGProps<SVGTextElement>, 'x' | 'y' | 'dy' | 'rotate'>) {
+  return (
+    <text transform={`translate(${x} ${y}) scale(1 -1)${rotate ? ` rotate(${rotate})` : ''}`} x={0} y={dy} {...rest}>
+      {children}
+    </text>
+  );
+}
+
+type Helpers = { px: (n: number) => number; isSel: (k: Selection['kind'], id: string, ...alt: string[]) => boolean; selStroke: (k: Selection['kind'], id: string, ...alt: string[]) => object };
 
 function Walls({ house, level, faded, px, selStroke }: { house: House; level: Level; faded: boolean } & Helpers) {
   return (
@@ -135,7 +153,7 @@ function Walls({ house, level, faded, px, selStroke }: { house: House; level: Le
           data-sel={faded ? undefined : `wall:${w.id}`}
           points={pts(wallOutline(w))}
           fill={w.exterior ? C.wallExt : C.wallInt}
-          {...selStroke('wall', w.id)}
+          {...selStroke('wall', w.id, w.buildup)}
         />
       ))}
       {!faded && level.walls.map((w) => <WallOpenings key={w.id} house={house} level={level} wall={w} px={px} selStroke={selStroke} />)}
@@ -176,7 +194,7 @@ function WallOpenings({ house, level, wall, px, selStroke }: { house: House; lev
         }
         return (
           <g key={o.id} data-sel={`opening:${o.id}`}>
-            <polygon points={pts(gap)} fill={C.bg} stroke={C.accent} strokeWidth={px(0.8)} {...selStroke('opening', o.id)} />
+            <polygon points={pts(gap)} fill={C.bg} stroke={C.accent} strokeWidth={px(0.8)} {...selStroke('opening', o.id, o.spec)} />
             {symbol}
           </g>
         );
@@ -203,15 +221,15 @@ function StairLines({ poly, steps, w }: { poly: Pt[]; steps: number; w: number }
   );
 }
 
-/** Grid axes with bubbles + dimension chains above and to the left, like the drawings. */
+/** Grid axes with bubbles + dimension chains above (max plan y, drawn up) and to the left, like the drawings. */
 function Dims({ house, px, b }: { house: House; px: Helpers['px']; b: { minX: number; minY: number; maxX: number; maxY: number } }) {
   const xs = sortedAxes(house.grid.x);
   const ys = sortedAxes(house.grid.y);
   const r = px(11);
   const fs = px(11);
-  const top = b.minY - 1200;
+  const top = b.maxY + 1200;
   const left = b.minX - 1200;
-  const chainY = b.minY - 500;
+  const chainY = b.maxY + 500;
   const chainX = b.minX - 500;
   const dash = `${px(8)} ${px(3)} ${px(2)} ${px(3)}`;
   const sw = px(0.8);
@@ -219,20 +237,20 @@ function Dims({ house, px, b }: { house: House; px: Helpers['px']; b: { minX: nu
     <g pointerEvents="none" fontFamily="ui-monospace, monospace" fill={C.muted}>
       {xs.map(([k, x]) => (
         <g key={`x${k}`}>
-          <line x1={x} y1={top} x2={x} y2={b.maxY + 300} stroke={C.line} strokeWidth={sw} strokeDasharray={dash} />
-          <circle cx={x} cy={top - r} r={r} fill={C.bg} stroke={C.muted} strokeWidth={sw} />
-          <text x={x} y={top - r + fs * 0.35} fontSize={fs} textAnchor="middle" fill="var(--color-text)">
+          <line x1={x} y1={top} x2={x} y2={b.minY - 300} stroke={C.line} strokeWidth={sw} strokeDasharray={dash} />
+          <circle cx={x} cy={top + r} r={r} fill={C.bg} stroke={C.muted} strokeWidth={sw} />
+          <UText x={x} y={top + r} dy={fs * 0.35} fontSize={fs} textAnchor="middle" fill="var(--color-text)">
             {k}
-          </text>
+          </UText>
         </g>
       ))}
       {ys.map(([k, y]) => (
         <g key={`y${k}`}>
           <line x1={left} y1={y} x2={b.maxX + 300} y2={y} stroke={C.line} strokeWidth={sw} strokeDasharray={dash} />
           <circle cx={left - r} cy={y} r={r} fill={C.bg} stroke={C.muted} strokeWidth={sw} />
-          <text x={left - r} y={y + fs * 0.35} fontSize={fs} textAnchor="middle" fill="var(--color-text)">
+          <UText x={left - r} y={y} dy={fs * 0.35} fontSize={fs} textAnchor="middle" fill="var(--color-text)">
             {k}
-          </text>
+          </UText>
         </g>
       ))}
       <Chain axes={xs} fixed={chainY} horizontal px={px} />
@@ -255,11 +273,12 @@ function Chain({ axes, fixed, horizontal, px }: { axes: [string, number][]; fixe
     const u = axes[i - 1]![1];
     const [x1, y1] = P(u, fixed);
     out.push(<line key={`l${i}`} x1={x1} y1={y1} x2={x} y2={y} stroke={C.muted} strokeWidth={sw} />);
-    const [tx, ty] = P((u + v) / 2, fixed - fs * 0.4);
+    // value above a horizontal chain (screen up), left of a vertical one (reads bottom to top)
+    const [tx, ty] = horizontal ? P((u + v) / 2, fixed) : P((u + v) / 2, fixed - fs * 0.4);
     out.push(
-      <text key={`v${i}`} x={tx} y={ty} fontSize={fs} textAnchor="middle" transform={horizontal ? undefined : `rotate(-90 ${tx} ${ty})`}>
+      <UText key={`v${i}`} x={tx} y={ty} dy={horizontal ? -fs * 0.4 : 0} rotate={horizontal ? undefined : -90} fontSize={fs} textAnchor="middle">
         {Math.round(v - u)}
-      </text>,
+      </UText>,
     );
   }
   return <>{out}</>;

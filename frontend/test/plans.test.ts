@@ -135,15 +135,19 @@ describe('roofs', () => {
 });
 
 describe('orientation', () => {
-  it('points north up when northDeg is 0 and turns clockwise', () => {
+  it('points north to plan +y (drawn up) when northDeg is 0 and turns clockwise', () => {
     const n = bearingVector(0, 0);
     expect(n[0]).toBeCloseTo(0);
-    expect(n[1]).toBeCloseTo(-1);
+    expect(n[1]).toBeCloseTo(1);
     const e = bearingVector(0, 90);
     expect(e[0]).toBeCloseTo(1);
     expect(e[1]).toBeCloseTo(0);
     const r = bearingVector(90, 0);
     expect(r[0]).toBeCloseTo(1);
+    // northDeg 17: north is 17° clockwise from plan +y, i.e. slightly toward +x
+    const n17 = bearingVector(17, 0);
+    expect(n17[0]).toBeCloseTo(Math.sin((17 * Math.PI) / 180));
+    expect(n17[1]).toBeCloseTo(Math.cos((17 * Math.PI) / 180));
   });
 });
 

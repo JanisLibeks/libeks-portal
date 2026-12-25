@@ -2,7 +2,8 @@
 // and reaches the browser through GET /api/plans/house). Keep in step with the private repo's house/schema.ts.
 //
 // Units: millimetres. Plan coordinates: x grows from axis 1 toward axis 9,
-// y grows from axis A toward axis G (so a drawing with axis 1 left and A at the top).
+// y grows from axis A toward axis G. Draw with +x right and +y UP (axis G at the top) — the real,
+// non-mirrored view. In three.js: x → x, y → −z, z (level) → y.
 // z = level in mm relative to ±0.000 (ground floor finish).
 // Text shown to the user is Latvian.
 
@@ -12,7 +13,7 @@ export type Pt = [Mm, Mm];
 export interface House {
   meta: {
     project: string;          // drawing set reference
-    northDeg: number;         // where true north points: degrees clockwise from plan "up" (−y, toward axis A)
+    northDeg: number;         // where true north points: degrees clockwise from plan +y (toward axis G) in the +y-up view
     notes?: string[];
   };
   grid: { x: Record<string, Mm>; y: Record<string, Mm> }; // axis label → coordinate, e.g. x["1"]=0, y["A"]=0
@@ -22,6 +23,8 @@ export interface House {
   roofs: Roof[];
   site?: Site;
   variants?: Variant[];                // design variants; as-built is the data without overrides
+  ideas?: Idea[];                      // from house/ideas.json (statuses: use GET /api/plans/ideas)
+  maintenance?: MaintenanceTask[];     // from house/maintenance.json
 }
 
 export interface Layer { name: string; thickness?: Mm; material: string; note?: string }
@@ -143,3 +146,67 @@ export interface Drawing {
 
 /** Design variant list: GET /api/plans/variants?status= → { variants: Variant[] }. */
 export interface VariantList { variants: Variant[] }
+
+// ---------------------------------------------------------------- Ieteikumi / Problēmas / Apkope
+
+/** Suggestion. Costs are rough EUR estimates. GET /api/plans/ideas → { ideas: Idea[] }. */
+export interface Idea {
+  id: string;
+  title: string;
+  category: 'heat' | 'design' | 'comfort' | 'maintenance';
+  effort: 'easy' | 'medium' | 'big';      // easy = weekend, medium = days, big = project
+  costPro: [number, number];               // EUR min–max with a contractor
+  saving?: string;
+  why: string;
+  how: string[];
+  diy?: {
+    level: 'easy' | 'handy' | 'skilled' | 'pro-only'; // pro-only = don't DIY (gas, refrigerant, permits)
+    cost: [number, number];                // EUR materials + tool rental
+    hours: [number, number];
+    tools: string[];
+    steps: string[];
+    safety?: string[];
+  };
+  painPoints?: string[];                   // PainPoint ids this idea addresses
+  targets?: string[];                      // element ids to highlight in 2D/3D
+  status: 'proposed' | 'idea' | 'planned' | 'done' | 'rejected'; // proposed = AI proposal waiting for the owner
+  source?: 'repo' | 'user' | 'ai';
+}
+
+/** The owner's own problem. GET /api/plans/pain-points → { painPoints: PainPoint[] }. */
+export interface PainPoint {
+  id: string;
+  title: string;
+  detail?: string;
+  where?: string[];                        // room / element ids
+  season?: 'winter' | 'summer' | 'all';
+  priority: 1 | 2 | 3;                     // 1 = most annoying
+  status: 'open' | 'solved';
+  created: string;
+}
+
+/** Maintenance task (suggested ones from the house data have source "ai"). */
+export interface MaintenanceTask {
+  id: string;
+  title: string;
+  area: 'heating' | 'water' | 'roof' | 'facade' | 'windows' | 'garage' | 'garden' | 'safety' | 'electric' | 'interior';
+  every: number;                           // months between runs
+  season?: 'spring' | 'summer' | 'autumn' | 'winter';
+  who: 'diy' | 'pro';
+  minutes?: number;
+  costPro?: [number, number];
+  steps: string[];
+  targets?: string[];
+  source: 'ai' | 'user';
+  lastDone?: string;
+}
+
+/** GET /api/plans/maintenance → { tasks: TaskView[] } */
+export interface TaskView extends MaintenanceTask {
+  origin: 'repo' | 'own';                  // repo = suggested in the house data (cannot be deleted)
+  status: 'active' | 'proposed' | 'rejected';
+  nextDue: string | null;                  // null = never done
+  due: boolean;                            // never done or due within 30 days
+  overdue: boolean;
+  history: { date: string; note?: string; by: string }[];
+}

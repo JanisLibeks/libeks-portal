@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { bearingVector, gableProfile, houseBounds, openingSpans, roofHeightAt, roofPlanes, wallFrame, wallPieces } from './geometry';
+import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, gableProfile, houseBounds, openingSpans, roofHeightAt, roofPlanes, wallFrame, wallPieces } from './geometry';
 import type { House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
@@ -272,6 +272,8 @@ export default function House3D({
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
 
     const build = buildHouse(house);
+    // meshes are built with plan y → local +z; the root mirror makes it world −z (not mirrored)
+    build.group.scale.set(...PLAN_TO_WORLD_SCALE);
     scene.add(build.group);
 
     const b = houseBounds(house);
@@ -281,7 +283,8 @@ export default function House3D({
       const ys = pts.map((p) => p[1]);
       return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
     })() : b;
-    const center = new THREE.Vector3(((levelsOnly.minX + levelsOnly.maxX) / 2) * M, 2.5, ((levelsOnly.minY + levelsOnly.maxY) / 2) * M);
+    const [cx, , cz] = planToWorld([(levelsOnly.minX + levelsOnly.maxX) / 2, (levelsOnly.minY + levelsOnly.maxY) / 2], 0);
+    const center = new THREE.Vector3(cx, 2.5, cz);
     const span = Math.max(levelsOnly.maxX - levelsOnly.minX, levelsOnly.maxY - levelsOnly.minY) * M;
 
     scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.1));
@@ -290,7 +293,8 @@ export default function House3D({
     const [sx, sy] = bearingVector(house.meta.northDeg, 215);
     const elev = (40 * Math.PI) / 180;
     const dist = span * 2 + 20;
-    sun.position.set(center.x + sx * Math.cos(elev) * dist, Math.sin(elev) * dist, center.z + sy * Math.cos(elev) * dist);
+    // plan vector (sx, sy) → world (sx, ·, −sy)
+    sun.position.set(center.x + sx * Math.cos(elev) * dist, Math.sin(elev) * dist, center.z - sy * Math.cos(elev) * dist);
     sun.target.position.copy(center);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
