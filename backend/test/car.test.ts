@@ -197,7 +197,7 @@ test('MCP: needs the MCP Access JWT of an admin', async () => {
   assert.equal(ok.statusCode, 200);
   assert.deepEqual(
     ok.json().result.tools.map((t: { name: string }) => t.name),
-    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_app_sessions', 'get_app_log'],
+    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'],
   );
 });
 
@@ -303,4 +303,62 @@ test('app logs: kept out of car lists, served by list_app_sessions / get_app_log
   assert.match(trace.note, /failed/);
   assert.equal((await call('get_app_log', { session_id: 'log-a', grep: '/(/' })).structuredContent['error'], 'bad_grep');
   assert.equal((await call('get_app_log', { session_id: 's1' })).isError, true); // a scan is not an app log
+});
+
+const bookEntry = (id: string, at: number, x: Record<string, unknown> = {}) => ({
+  schema: 1,
+  id: `book-${id}`,
+  kind: 'book-entry',
+  carId: 'e38',
+  createdAt: at,
+  updatedAt: at,
+  title: String(x['title'] ?? id),
+  summary: '',
+  app: { version: '0.28.0', demo: false },
+  data: { entry: { id, carId: 'e38', date: at, createdAt: at, category: 'maintenance', title: id, parts: [], attachments: [], ...x }, total: x['total'] ?? 0 },
+});
+
+test('service book: synced entries, MCP history / entry / costs, kept out of the diagnostics lists', async () => {
+  const { app, db } = setup();
+  const token = await newDevice(app);
+  const y = new Date().getFullYear();
+  const jan = new Date(y, 0, 15).getTime();
+  const lastYear = new Date(y - 1, 5, 1).getTime();
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/car/sync',
+    headers: await syncHeaders(token),
+    payload: {
+      records: [
+        scan('s1', 1000, []),
+        bookEntry('coolant', lastYear, { title: 'Coolant flush', km: 228000, notes: 'BMW blue 50/50', parts: [{ name: 'Coolant', number: '83192211191', qty: 2, price: 15 }], total: 30 }),
+        bookEntry('oil', jan, { title: 'Oil + filter', km: 231000, total: 80.5 }),
+        bookEntry('scan-auto', jan + 1, { title: 'Scan · No faults', category: 'diagnostics', auto: { kind: 'scan' } }),
+        bookEntry('hidden', jan + 2, { title: 'Hidden', hidden: true, total: 999 }),
+      ],
+    },
+  });
+  assert.deepEqual(res.json().rejected, []);
+
+  const call = async (name: string, args: Record<string, unknown>) =>
+    ((await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db)) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
+  const list = (await call('list_service_history', { car_id: 'e38' })).structuredContent['entries'] as { id: string; automatic: string | null }[];
+  assert.deepEqual(list.map((e) => e.id), ['book-scan-auto', 'book-oil', 'book-coolant']);
+  const manual = (await call('list_service_history', { car_id: 'e38', automatic: false })).structuredContent['entries'] as unknown[];
+  assert.equal(manual.length, 2);
+  const found = (await call('list_service_history', { car_id: 'e38', query: '83192211191' })).structuredContent['entries'] as { id: string; km: number }[];
+  assert.deepEqual(found.map((e) => [e.id, e.km]), [['book-coolant', 228000]]);
+  assert.equal((await call('get_service_entry', { car_id: 'e38', entry_id: 'coolant' })).structuredContent['notes'], 'BMW blue 50/50');
+  assert.equal((await call('get_service_entry', { car_id: 'e91', entry_id: 'coolant' })).isError, true);
+  const costs = (await call('costs_summary', { car_id: 'e38' })).structuredContent;
+  assert.equal(costs['allTime'], 110.5);
+  assert.equal(costs['thisYear'], 80.5);
+  assert.equal(costs['lastKm'], 231000);
+
+  // The diagnostics history and the car list keep showing diagnostics only.
+  const hist = (await call('get_history', { car_id: 'e38' })).structuredContent['entries'] as { kind: string }[];
+  assert.deepEqual(hist.map((e) => e.kind), ['scan']);
+  const cars = (await call('list_cars', {})).structuredContent['cars'] as { records: number; chassis?: string }[];
+  assert.equal(cars[0]!.records, 1);
+  assert.equal(cars[0]!.chassis, 'E38');
 });

@@ -332,7 +332,12 @@ Records stay in the app's SQLite database on the Pi (`/data`). Example (demo) re
 hidden from every view. Kind `app-log` is the phone app's own diagnostic log of one app session (engine.log
 and the trace blocks of failed jobs, see `backend/src/apps/car/appLogs.ts`): it is not car history, so the
 car list, record counts and history lists skip it unless `kind=app-log` is asked for. carId `app` = no car
-selected in that session.
+selected in that session. Kind `book-entry` (app 0.28.0+) is one entry of the phone's **service book**: id
+`book-<entry id>`, `data.entry` = the entry (date, km, category, title, who did it, parts with part numbers and
+prices, labour, notes, linked faults, automatic-entry details / coding changes, attachments with ~240 px previews —
+full-size photos stay on the phone), `data.total` = cost in EUR. The phone re-sends an entry when it changes (same
+id, newest wins); an entry deleted on the phone stays here. Like `app-log` it is skipped by the car list, record
+counts and history lists unless asked for (`kind=book-entry`); see `backend/src/apps/car/book.ts`.
 
 ### `POST /api/car/sync` — phone upload
 Not a portal-user request. Authentication:
@@ -376,6 +381,9 @@ One server for several apps (`backend/src/mcp/server.ts`, a small tool registry)
 `list_app_sessions {car_id?, with_errors?, limit?}` (the phone app's own sessions: version, car, protocol, jobs
 run/failed, distinct errors), `get_app_log {session_id, part?: engine|trace, grep?, context?, offset?, limit?}`
 (engine.log lines, or the EdiabasLib trace blocks of failed jobs; grep = text or /regex/).
+Service book: `list_service_history {car_id, category?, query?, automatic?, include_hidden?, limit?}` (newest first;
+query = words in title, notes, parts, part numbers, shop), `get_service_entry {car_id, entry_id}`,
+`costs_summary {car_id}` (EUR all time / this year / per year / per category, highest km; hidden entries left out).
 There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
 
 **Libeks Budget** (money coach; listed only while the budget proxy is configured, i.e. `budget_shared_key` set).

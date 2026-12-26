@@ -3,6 +3,7 @@ import { getRecord, listRecords, RECORD_KINDS, recordsOf, type RecordKind } from
 import { handleMcpMessage, type McpTool } from '../../mcp/server.js';
 import { explainFault, faultHistory, listCars, liveRecordings, scanView } from './summary.js';
 import { appLog, appSessions } from './appLogs.js';
+import { costsSummary, serviceEntry, serviceHistory } from './book.js';
 
 /**
  * MCP tools for the synced Libeks Car history (served by the portal MCP server, mcp/server.ts).
@@ -18,7 +19,8 @@ export { MCP_PATH } from '../../mcp/server.js';
 export const CAR_INSTRUCTIONS =
   'Libeks Car: read-only access to diagnostics the phone app synced (BMW E38 / E91). Nothing here can change a car. ' +
   'Start with list_cars. Fault texts are as stored by the app; label your own interpretation as such. ' +
-  'For problems with the app itself (failed jobs, connection, cable): list_app_sessions, then get_app_log.';
+  'For problems with the app itself (failed jobs, connection, cable): list_app_sessions, then get_app_log. ' +
+  'Service book (work done, parts, km, costs, as entered by the owner plus automatic diagnostic entries): list_service_history, get_service_entry, costs_summary.';
 
 const carArg = { car_id: { type: 'string', description: 'Car id from list_cars, e.g. "e38" or "e91".' } };
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -119,6 +121,48 @@ export const TOOLS: McpTool[] = [
 ];
 
 TOOLS.push(
+  {
+    name: 'list_service_history',
+    title: 'Service book',
+    description:
+      'Service book entries of a car, newest first: date, km, category (repair, maintenance, part, inspection, tyres, coding, diagnostics, other), title, who did it, total cost (EUR), whether the app made it automatically (scan, faults-cleared, service, coding, fa, mileage). Use query for words in titles, notes, part numbers or shops, e.g. "coolant".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ...carArg,
+        category: { type: 'string', enum: ['repair', 'maintenance', 'part', 'inspection', 'tyres', 'coding', 'diagnostics', 'other'] },
+        query: { type: 'string', description: 'Words that must all appear (title, notes, parts, part numbers, shop).' },
+        automatic: { type: 'boolean', description: 'Include automatic entries (default true).' },
+        include_hidden: { type: 'boolean', description: 'Include entries the owner hid (default false).' },
+        limit: { type: 'number', minimum: 1, maximum: 500 },
+      },
+      required: ['car_id'],
+      additionalProperties: false,
+    },
+    run: (a, { db }) => ({
+      entries: serviceHistory(db, s(a['car_id']), {
+        category: s(a['category']) || undefined,
+        query: s(a['query']) || undefined,
+        automatic: a['automatic'] !== false,
+        includeHidden: a['include_hidden'] === true,
+        limit: n(a['limit'], 50),
+      }),
+    }),
+  },
+  {
+    name: 'get_service_entry',
+    title: 'Service book entry',
+    description: 'One service book entry in full: parts with part numbers, brands and prices, labour, notes, faults it fixed, coding changes (before → after), attachment captions.',
+    inputSchema: { type: 'object', properties: { ...carArg, entry_id: { type: 'string', description: 'id from list_service_history.' } }, required: ['car_id', 'entry_id'], additionalProperties: false },
+    run: (a, { db }) => serviceEntry(db, s(a['car_id']), s(a['entry_id'])) ?? { error: 'not_found' },
+  },
+  {
+    name: 'costs_summary',
+    title: 'Service costs',
+    description: 'Money spent on a car from its service book (EUR): all time, this year, per year, per category, plus the highest km recorded. Hidden entries are left out.',
+    inputSchema: { type: 'object', properties: carArg, required: ['car_id'], additionalProperties: false },
+    run: (a, { db }) => costsSummary(db, s(a['car_id'])),
+  },
   {
     name: 'list_app_sessions',
     title: 'App sessions (diagnostic logs)',
