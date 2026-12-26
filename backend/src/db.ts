@@ -187,6 +187,37 @@ const MIGRATIONS: string[] = [
      key   TEXT PRIMARY KEY,
      value TEXT NOT NULL
    );`,
+  // Plāns Skati: the panorama manifest from the private repo (files cached on disk), render jobs for design
+  // variants (results on disk under <cacheDir>/renders/<job id>/) and the PC render worker (token hash only).
+  `CREATE TABLE IF NOT EXISTS plans_panoramas (
+     id         INTEGER PRIMARY KEY CHECK (id = 1),
+     json       TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS plans_render_jobs (
+     id          TEXT PRIMARY KEY,
+     hash        TEXT NOT NULL UNIQUE,
+     view_id     TEXT NOT NULL,
+     time        TEXT NOT NULL,
+     variant_id  TEXT,
+     overrides   TEXT NOT NULL,
+     status      TEXT NOT NULL,
+     error       TEXT,
+     files       TEXT NOT NULL DEFAULT '{}',
+     meta        TEXT,
+     created_by  TEXT NOT NULL,
+     created_at  TEXT NOT NULL,
+     started_at  TEXT,
+     finished_at TEXT
+   );
+   CREATE INDEX IF NOT EXISTS plans_render_jobs_status ON plans_render_jobs (status, created_at);
+   CREATE TABLE IF NOT EXISTS plans_render_worker (
+     id           INTEGER PRIMARY KEY CHECK (id = 1),
+     token_hash   TEXT NOT NULL,
+     created_by   TEXT NOT NULL,
+     created_at   TEXT NOT NULL,
+     last_seen_at TEXT
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

@@ -20,6 +20,9 @@ import type { Layer, Fixture, House, Pt, Variant } from './schema';
  * New piece (target "level:<id>"):
  *   addFixture  JSON {"id","kind","name","x","y","w","d","h"?,"turn"?,"z"?,"color"?,"category"?,"link"?}
  *
+ * Render targets (Skati; here only their colour shows): "material:<room>/<floor|wall>" (library id or #hex →
+ * floorColor / wallColor), "furniture:<id>" color / hidden, "kitchen:<id>" front → that fixture's colour.
+ *
  * Extra insulation outside (target "buildup:<id>"):
  *   addOutside  mm, or JSON {"mm", "layers"?: [{name, thickness?, material}], "at"?: index}
  *               every exterior wall with this build-up grows outward by mm (the inside face stays put,
@@ -41,6 +44,10 @@ export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> |
       addFixture(h, o.target.slice(6), String(o.value));
       continue;
     }
+    if (o.target.startsWith('material:') || o.target.startsWith('furniture:') || o.target.startsWith('kitchen')) {
+      renderTarget(h, o.target, o.field, o.value);
+      continue;
+    }
     const target = findTarget(h, o.target);
     if (target) setPath(target, o.field, o.value);
   }
@@ -48,6 +55,35 @@ export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> |
 }
 
 const nums = (s: string) => s.split(',').map((x) => Number(x.trim()));
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** A library id or #rrggbb → the colour to show in 2D/3D. */
+export function swatchOf(h: House, value: string | number): string | null {
+  if (typeof value !== 'string') return null;
+  if (HEX.test(value)) return value;
+  return h.materialLibrary?.find((m) => m.id === value)?.swatch ?? null;
+}
+
+function renderTarget(h: House, target: string, field: string, value: string | number) {
+  if (target.startsWith('material:')) {
+    const [roomId, surface] = target.slice(9).split('/');
+    const room = h.levels.flatMap((l) => l.rooms).find((r) => r.id === roomId);
+    const c = swatchOf(h, value);
+    if (!room || !c) return;
+    if (surface === 'wall') room.wallColor = c;
+    else if (surface === 'floor') room.floorColor = c;
+    return;
+  }
+  const id = target.startsWith('furniture:') ? target.slice(10) : target.startsWith('kitchen:') ? target.slice(8) : null;
+  if (!id) return;
+  const hit = findFixture(h, id);
+  if (!hit) return;
+  if (field === 'hidden' && value) hit.list.splice(hit.i, 1);
+  else if (field === 'color' || field === 'front') {
+    const c = swatchOf(h, value);
+    if (c) hit.list[hit.i]!.color = c;
+  }
+}
 
 /** Turn a polygon by deg (counter-clockwise) around c, then move c to `to`. */
 export function placePolygon(poly: Pt[], c: Pt, to: Pt, deg: number): Pt[] {
