@@ -6,10 +6,14 @@ import type { DatabaseSync } from 'node:sqlite';
  * Read-only for everything except the phone's upload; nothing here can change a car.
  */
 
-export const RECORD_KINDS = ['scan', 'faults', 'live', 'mileage', 'coding-backup', 'note', 'app-log'] as const;
+export const RECORD_KINDS = ['scan', 'faults', 'live', 'mileage', 'coding-backup', 'note', 'app-log', 'book-entry'] as const;
 /** The phone app's own diagnostic log of one app session (appLogs.ts) — not car history: lists skip it unless asked for. */
 export const APP_LOG = 'app-log';
 export type RecordKind = (typeof RECORD_KINDS)[number];
+/** One entry of the phone app's service book (book.ts): work, parts, costs, small photo previews. */
+export const BOOK_ENTRY = 'book-entry';
+/** Kinds that history lists, counts and "last record" skip unless asked for by name. */
+export const NOT_HISTORY = `kind NOT IN ('${APP_LOG}', '${BOOK_ENTRY}')`;
 
 /** Biggest single record accepted (a long live recording is the largest kind). */
 export const MAX_RECORD_BYTES = 1024 * 1024;
@@ -142,7 +146,7 @@ export function listRecords(db: DatabaseSync, q: ListQuery = {}): CarRecordRow[]
   const args: (string | number)[] = [];
   if (q.carId) (where.push('car_id = ?'), args.push(q.carId));
   if (q.kind) (where.push('kind = ?'), args.push(q.kind));
-  else where.push(`kind != '${APP_LOG}'`);
+  else where.push(NOT_HISTORY);
   if (!q.demo) where.push('demo = 0');
   const limit = Math.min(Math.max(1, Math.floor(q.limit ?? 50)), 500);
   const sql = `SELECT id, car_id, kind, created_at, title, summary, demo FROM car_records ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ${limit}`;
