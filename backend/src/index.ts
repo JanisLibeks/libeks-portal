@@ -59,6 +59,7 @@ const deps = {
   mcpAud: settings.mcpAud,
   docsGithub: settings.docsGithub,
   plansGithub: settings.plansGithub,
+  foto: { ...settings.foto, cloudflare: { apiToken: settings.cloudflare.apiToken, accountId: settings.cloudflare.accountId }, watch: true },
   version: pkg.version,
   logger: true,
 };

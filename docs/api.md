@@ -403,6 +403,49 @@ All budget tools are `readOnlyHint: true` except `propose_plan_change` (`readOnl
 "treneris · no Claude"). Nothing in the plan changes until the user accepts it in the budget app; unknown
 line names are rejected with the list of valid ones.
 
+**Libeks Foto** (listed only while `foto_immich_url` + `foto_immich_api_key` are set; `readOnlyHint: true`):
+`foto_status` (PC on/off + since when, counts, last phone backup, phones) and `foto_search {query, limit?}` (CLIP smart
+search: id, file, takenAt, type, place; tool error `pc_offline` while the PC is off). No tool deletes, moves or edits photos.
+
+## Foto app — Libeks Foto (Immich on the home PC; admins only)
+Phones back up into Immich on the home PC (`foto_public_url`, default `https://photos.libeks.eu`, behind a Cloudflare
+Access app with a Service Auth policy; on the home Wi-Fi straight to `foto_immich_url`). The portal only watches and
+manages access; it never changes photos or albums. Admins only (a grant does not open it); not on the kiosk port.
+Everything degrades: with `foto_immich_url` empty the tile says "Nav iestatīts"; without `foto_immich_api_key` only
+on/off is known; without `cloudflare_api_token` + `cloudflare_account_id` phones cannot be added here.
+
+Options: `foto_immich_url` (LAN URL of Immich), `foto_immich_api_key` (Immich key with `asset.read`,
+`asset.statistics`, `album.read`, `session.read`), `foto_public_url`, `foto_access_group_id` (Access group whose
+include list the portal keeps equal to the phone tokens; the photo app's Service Auth policy includes this group),
+`foto_pc_mac` (experimental Wake-on-LAN through HA `wake_on_lan.send_magic_packet`). The Cloudflare API token
+needs **Access: Service Tokens – Edit** (+ Access groups edit for the group).
+
+The PC is pinged (`GET /api/server/ping`, 3 s timeout) every 60 s and on a status request when the last check is
+older than 20 s. State is kept in SQLite (`foto_state`): `online`, `checkedAt`, `lastSeenAt`, `offlineSince`
+(first failed check after the PC was last seen) and the last known numbers, so the tile shows them while the PC is off.
+
+### `GET /api/apps/foto/status`
+`{ configured: { immich, apiKey, devices, groupSync, wake }, pc: { online: bool|null, checkedAt, lastSeenAt, offlineSince },
+known: { at, version, photos, videos, lastUpload: { at, file } | null, sessions: [{ deviceType, deviceOS, lastActiveAt }] } | null,
+devices: <count>, publicUrl }`. `lastUpload` = newest phone upload (Immich `createdAt`; external-library files skipped).
+
+### Phones: `GET /api/apps/foto/devices` · `POST /api/apps/foto/devices` `{ name }` · `POST /api/apps/foto/devices/:id/delete`
+List: `{ configured, devices: [{ id, name, clientId, createdAt, createdBy, expiresAt, lastSeenRemoteAt }], sessions, lastUpload, knownAt }`
+(`lastSeenRemoteAt` = Cloudflare's `last_seen_at` of the token, i.e. the last upload over the internet).
+Add (name 1–40 letters/digits/space `._'-`, unique): creates the Access service token "Libeks Foto: <name>" (1 year)
+and answers ONCE, `cache-control: no-store`:
+`{ device, setup: { serverUrl, localUrl, headers: [{ name: "CF-Access-Client-Id", value }, { name: "CF-Access-Client-Secret", value }] }, warning?: "group_sync_failed" }`.
+The secret is never stored. Errors: `400 bad_name`, `409 name_taken | not_configured`, `502 cloudflare_forbidden` (missing
+permission) / `cloudflare_failed`. Delete = deletes the token (404 at Cloudflare counts as done) and updates the group.
+Both are in the audit log (`app = foto`, `device_add` / `device_revoke`).
+
+### `GET /api/apps/foto/albums`
+Albums made by the sorter (name prefix `Šķirots: `): `{ online, at, albums: [{ id, name, count, url }] }`, biggest first;
+the last list is cached and returned while the PC is off.
+
+### `POST /api/apps/foto/wake` (experimental)
+Sends a Wake-on-LAN packet through HA (`409 not_configured` without `foto_pc_mac`). Over Wi-Fi this rarely works.
+
 ## Shēmas app — private pages (admins only)
 
 HTML pages an admin uploads (e.g. architecture diagrams made with Archify). They are stored only in the

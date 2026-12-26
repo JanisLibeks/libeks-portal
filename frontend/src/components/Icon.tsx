@@ -51,6 +51,7 @@ const PATHS: Record<string, string> = {
   wallet:'M4 7a2 2 0 0 1 2-2h11v3M4 7v11a2 2 0 0 0 2 2h14V8H6a2 2 0 0 1-2-1zM16 14h.01',
   trash:'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   plan: 'M3 4h18v16H3zM3 12h8v8M11 4v5M15 12h6M15 12v3',
+  photo: 'M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
 };
 

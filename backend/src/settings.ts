@@ -46,6 +46,11 @@ export interface Settings {
   docsGithub: { repo: string; token: string };
   /** Plāns house data + drawings from a private GitHub repo; repo "" = app off. Images cached in cacheDir. */
   plansGithub: { repo: string; token: string; cacheDir: string };
+  /**
+   * Libeks Foto (Immich on the home PC). immichUrl '' = not set up (the tile says so). Phones are Access service
+   * tokens made with the cloudflare API token; accessGroupId '' = no group sync; pcMac '' = no Wake-on-LAN button.
+   */
+  foto: { immichUrl: string; apiKey: string; publicUrl: string; accessGroupId: string; pcMac: string };
   /** Local wall-display listener (home network only); key '' = off. */
   kiosk: { key: string; port: number; staticDir: string };
   /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
@@ -82,6 +87,11 @@ interface AddonOptions {
   docs_github_token?: string;
   plans_github_repo?: string;
   plans_github_token?: string;
+  foto_immich_url?: string;
+  foto_immich_api_key?: string;
+  foto_public_url?: string;
+  foto_access_group_id?: string;
+  foto_pc_mac?: string;
 }
 
 export type NotifyOn = 'all' | 'secure' | 'none';
@@ -159,6 +169,13 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
       repo: pick(o.plans_github_repo, env.PLANS_GITHUB_REPO, '').trim(),
       token: pick(o.plans_github_token, env.PLANS_GITHUB_TOKEN, '').trim(),
       cacheDir: join(dataDir, 'plans'),
+    },
+    foto: {
+      immichUrl: pick(o.foto_immich_url, env.FOTO_IMMICH_URL, '').replace(/\/+$/, ''),
+      apiKey: pick(o.foto_immich_api_key, env.FOTO_IMMICH_API_KEY, ''),
+      publicUrl: (pick(o.foto_public_url, env.FOTO_PUBLIC_URL, '') || 'https://photos.libeks.eu').replace(/\/+$/, ''),
+      accessGroupId: pick(o.foto_access_group_id, env.FOTO_ACCESS_GROUP_ID, ''),
+      pcMac: pick(o.foto_pc_mac, env.FOTO_PC_MAC, ''),
     },
     kiosk: {
       key: pick(o.kiosk_key, env.KIOSK_KEY, ''),

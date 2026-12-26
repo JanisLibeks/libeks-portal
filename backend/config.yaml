@@ -1,5 +1,5 @@
 name: Libeks Portal
-version: "0.15.2"
+version: "0.16.0"
 slug: libeks_portal
 description: Backend for the libeks.eu portal (permissions + Home Assistant remote control + budget proxy)
 url: https://github.com/JanisLibeks/libeks-portal
@@ -49,6 +49,11 @@ options:
   docs_github_token: ""
   plans_github_repo: ""
   plans_github_token: ""
+  foto_immich_url: ""
+  foto_immich_api_key: ""
+  foto_public_url: ""
+  foto_access_group_id: ""
+  foto_pc_mac: ""
 schema:
   access_team_domain: str?
   access_portal_aud: str?
@@ -100,3 +105,14 @@ schema:
   # Contents read-only. Drawing images are cached in /data/plans.
   plans_github_repo: str?
   plans_github_token: password?
+  # Foto (Libeks Foto = Immich on the home PC). foto_immich_url: Immich on the LAN, e.g. http://<PC address>:2283
+  # (empty = the tile shows "Nav iestatīts"). API key: an Immich key with asset.read, asset.statistics, album.read,
+  # session.read. foto_public_url: hostname the phones use (default https://photos.libeks.eu).
+  # Phones = Cloudflare Access service tokens (cloudflare_api_token also needs "Access: Service Tokens - Edit");
+  # foto_access_group_id: Access group the photo app policy includes (kept = the phone tokens; empty = no sync).
+  # foto_pc_mac: EXPERIMENTAL "Ieslēgt PC" button (HA wake_on_lan; rarely works over Wi-Fi).
+  foto_immich_url: str?
+  foto_immich_api_key: password?
+  foto_public_url: str?
+  foto_access_group_id: str?
+  foto_pc_mac: str?

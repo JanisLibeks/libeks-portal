@@ -3,6 +3,7 @@ import { apiGet } from '../../api/client';
 import { useHaEntities } from '../../api/queries';
 import type { HaEntity, Me } from '../../api/types';
 import type { CarSummary } from '../../apps/car/api';
+import { pcTone, STATUS_KEY, type FotoStatus, type PcTone } from '../../apps/foto/api';
 import { daysUntil, dashboard, insideAverage, parseHaTime, WEATHER_TEXT } from '../../apps/ha/dashboard';
 
 /**
@@ -42,6 +43,8 @@ export interface LauncherSummary {
   /** leftToday in euros */
   budget?: { leftToday: number; periodPct: number };
   car?: { name: string; faults: number; lastScanAt: number | null };
+  /** Libeks Foto: PC on/off (admins) */
+  foto?: { tone: PcTone; offlineSince: string | null; lastUploadAt: string | null };
   approvals: number;
 }
 
@@ -62,6 +65,14 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
     enabled: !blocked && has(me, 'car'),
     queryFn: ({ signal }) => apiGet<{ cars: CarSummary[]; devices: number }>('/api/apps/car/summary', signal),
     staleTime: 5 * 60_000,
+    retry: false,
+  });
+  const foto = useQuery({
+    queryKey: STATUS_KEY,
+    enabled: !blocked && has(me, 'foto'),
+    queryFn: ({ signal }) => apiGet<FotoStatus>('/api/apps/foto/status', signal),
+    staleTime: 20_000,
+    refetchInterval: 60_000,
     retry: false,
   });
   const approvals = useQuery({
@@ -111,6 +122,10 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
       faults: firstCar.openFaults.length,
       lastScanAt: firstCar.lastScan?.at ?? null,
     };
+  }
+
+  if (foto.data) {
+    out.foto = { tone: pcTone(foto.data), offlineSince: foto.data.pc.offlineSince, lastUploadAt: foto.data.known?.lastUpload?.at ?? null };
   }
 
   return out;

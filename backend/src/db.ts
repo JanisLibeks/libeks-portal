@@ -172,6 +172,21 @@ const MIGRATIONS: string[] = [
      at        TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS plans_maintenance_log_task ON plans_maintenance_log (task_id, done_date);`,
+  // Libeks Foto: phones allowed to back up (one Cloudflare Access service token each; the secret is never
+  // stored) and the PC state (last seen / offline since, last known numbers) so the tile survives restarts.
+  `CREATE TABLE IF NOT EXISTS foto_devices (
+     id         INTEGER PRIMARY KEY AUTOINCREMENT,
+     name       TEXT NOT NULL,
+     token_id   TEXT NOT NULL UNIQUE,
+     client_id  TEXT NOT NULL,
+     expires_at TEXT,
+     created_by TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE IF NOT EXISTS foto_state (
+     key   TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

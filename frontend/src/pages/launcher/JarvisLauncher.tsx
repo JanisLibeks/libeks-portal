@@ -9,6 +9,7 @@ import { GuestBanner } from '../../components/GuestBanner';
 import { t } from '../../i18n/lv';
 import { greetingName, isPortalRoute } from '../profile';
 import { eur, useLauncherSummary, type LauncherSummary } from './summary';
+import { when } from '../../apps/foto/api';
 
 /**
  * HUD launcher ("JARVIS"): the apps sit as glowing orbs on a multi-ring dial with live readouts in
@@ -17,7 +18,7 @@ import { eur, useLauncherSummary, type LauncherSummary } from './summary';
  */
 
 /** One colour per app, shared by its orb, its arc on the dial and its "today" card. */
-const APP_COLOR: Record<string, string> = { ha: '#39d0ff', budget: '#46f0b0', car: '#ffb347', docs: '#8b9dff', plans: '#ff8fb1' };
+const APP_COLOR: Record<string, string> = { ha: '#39d0ff', budget: '#46f0b0', car: '#ffb347', docs: '#8b9dff', plans: '#ff8fb1', foto: '#46f0b0' };
 const colorOf = (id: string) => APP_COLOR[id] ?? '#39d0ff';
 const rgba = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);
@@ -68,6 +69,13 @@ function appLine(id: string, s: LauncherSummary): { title?: string; sub?: string
   }
   if (id === 'docs') return { sub: t.launcher.docs };
   if (id === 'plans') return { sub: t.launcher.plans };
+  if (id === 'foto' && s.foto) {
+    const f = s.foto;
+    if (f.tone === 'unset') return { title: t.launcher.fotoUnset, short: t.launcher.fotoUnset };
+    const upload = f.lastUploadAt ? t.launcher.fotoUpload(when(f.lastUploadAt, new Date())) : undefined;
+    if (f.tone === 'off') return { title: t.launcher.fotoOff(when(f.offlineSince, new Date())), sub: upload, short: t.launcher.fotoOffShort };
+    if (f.tone === 'on') return { title: t.launcher.fotoOn, sub: upload, short: t.launcher.fotoOn };
+  }
   return {};
 }
 

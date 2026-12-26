@@ -32,6 +32,11 @@ import { PlansSync, type PlansSyncConfig } from './apps/plans/sync.js';
 import { registerPlansRoutes } from './apps/plans/routes.js';
 import { PLANS_INSTRUCTIONS, PLANS_TOOLS } from './apps/plans/mcp.js';
 import { NOBODY_HOME, OPEN_WHEN_OFF, RemoteSwitch } from './remote.js';
+import { ImmichClient } from './apps/foto/immich.js';
+import { CloudflareServiceTokens, type FotoTokenApi } from './apps/foto/cloudflare.js';
+import { FotoService } from './apps/foto/service.js';
+import { registerFotoRoutes } from './apps/foto/routes.js';
+import { FOTO_INSTRUCTIONS, fotoTools } from './apps/foto/mcp.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -101,12 +106,47 @@ export interface AppDeps {
   docsGithub?: DocsSyncConfig & { fetchImpl?: typeof fetch };
   /** Plāns: house data + drawings from a private GitHub repo (app off while repo is empty) */
   plansGithub?: PlansSyncConfig & { fetchImpl?: typeof fetch };
+  /**
+   * Libeks Foto (Immich on the home PC). immichUrl '' = not set up; phones need cloudflare token + account.
+   * watch = ping the PC every minute (index.ts); tokens / fetchImpl / intervalMs are for tests.
+   */
+  foto?: {
+    immichUrl: string;
+    apiKey: string;
+    publicUrl: string;
+    accessGroupId: string;
+    pcMac: string;
+    cloudflare?: { apiToken: string; accountId: string };
+    watch?: boolean;
+    tokens?: FotoTokenApi;
+    fetchImpl?: typeof fetch;
+    intervalMs?: number;
+  };
   /** "is this client on the home network?" (remote.ts HomeNetwork; default: never) */
   homeNetwork?: { isHome(ip: string | undefined): boolean };
   /** how long the remote switch state is cached (default 3 s; tests 0) */
   remoteSwitchTtlMs?: number;
   version: string;
   logger?: boolean;
+}
+
+/** Libeks Foto service from the app options (everything optional: unset parts degrade to "Nav iestatīts"). */
+function fotoService(deps: AppDeps, log: FastifyInstance['log'], now: () => Date): FotoService {
+  const f = deps.foto;
+  const cf = f?.cloudflare;
+  const tokens = f?.tokens ?? (cf?.apiToken && cf.accountId ? new CloudflareServiceTokens({ apiToken: cf.apiToken, accountId: cf.accountId, groupId: f?.accessGroupId ?? '' }, f?.fetchImpl) : null);
+  const mac = f?.pcMac ?? '';
+  return new FotoService({
+    db: deps.db,
+    immich: f?.immichUrl ? new ImmichClient(f.immichUrl, f.apiKey, f.fetchImpl) : null,
+    tokens,
+    publicUrl: f?.publicUrl || 'https://photos.libeks.eu',
+    localUrl: f?.immichUrl ?? '',
+    wake: mac ? async () => void (await deps.ha.callService('wake_on_lan', 'send_magic_packet', { mac })) : null,
+    log: { warn: (o, m) => log.warn(o, m) },
+    now,
+    intervalMs: f?.intervalMs,
+  });
 }
 
 /** HA entity aliases through the WebSocket API, when the live connection supports commands. */
@@ -435,6 +475,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (!deps.kiosk) {
     registerCarSyncRoute(app, { db: deps.db, now });
     registerCarRoutes(app, { db: deps.db, now });
+    const foto = fotoService(deps, app.log, now);
+    if (deps.foto?.watch) {
+      app.addHook('onReady', async () => foto.start());
+      app.addHook('onClose', async () => foto.stop());
+    }
+    registerFotoRoutes(app, { db: deps.db, foto });
     if (mcpEnabled) {
       // budget tools only while the budget proxy is configured (same switch as the /budget route)
       // plans tools only while the Plāns repo is configured
@@ -447,6 +493,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       if (plansEnabled) {
         tools.push(...PLANS_TOOLS);
         instructions.push(PLANS_INSTRUCTIONS);
+      }
+      // foto tools only once Immich is set up (URL + key)
+      if (foto.configured.apiKey) {
+        tools.push(...fotoTools(foto));
+        instructions.push(FOTO_INSTRUCTIONS);
       }
       const server = { tools, instructions: instructions.join('\n\n') };
       registerMcpRoute(app, { db: deps.db, server, now });
