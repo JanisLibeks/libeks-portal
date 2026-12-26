@@ -215,6 +215,12 @@ describe('toClientResponse / proxy', () => {
     expect((await proxy(req('/api/plans/drawings'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
     expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
     expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60', 304))).status).toBe(502);
+    // Skati panorama files and render results (content-addressed) are cached too; their lists are not
+    const long = 'private, max-age=31536000, immutable';
+    expect((await proxy(req(`/api/plans/pano/${'a'.repeat(40)}.webp`), env, img(long))).headers.get('cache-control')).toBe(long);
+    expect((await proxy(req('/api/plans/renders/r-0123456789ab/pano.webp'), env, img(long))).headers.get('cache-control')).toBe(long);
+    expect((await proxy(req('/api/plans/renders'), env, img(long))).headers.get('cache-control')).toBe('no-store');
+    expect((await proxy(req('/api/plans/panoramas'), env, img(long))).headers.get('cache-control')).toBe('no-store');
   });
 
   it('returns 502 ha_unavailable when upstream is unreachable', async () => {

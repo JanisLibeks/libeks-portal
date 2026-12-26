@@ -20,6 +20,8 @@ export interface House {
   roofs: Roof[];
   site?: Site;
   variants?: Variant[];
+  /** finishes design variants can pick (house/materials.json in the private repo) */
+  materialLibrary?: LibraryMaterial[];
   ideas?: Idea[];
   maintenance?: MaintenanceTask[];
 }
@@ -152,7 +154,25 @@ export interface Site {
   plants?: { kind: 'tree' | 'hedge' | 'shrub'; at: Pt[]; height: Mm }[];
 }
 
+/**
+ * One change on top of the as-built data. Render targets (Skati renders; 2D/3D show the colour):
+ *   material:<room id>/<floor|wall|ceiling>  field "material", value = materialLibrary id or #rrggbb
+ *   furniture:<fixture id>                   field "asset" | "color" | "hidden" | "yaw"
+ *   kitchen                                  field "worktop" | "fronts" (library id) | "handle" | "plinth" | "worktop_mm"
+ *   kitchen:<fixture id>                     field "front" (library id or #rrggbb) | "finish" (matt | gloss | wood)
+ */
 export interface Override { target: string; field: string; value: string | number }
+
+/** A finish design variants can pick by id. */
+export interface LibraryMaterial {
+  id: string;
+  kind: 'floor' | 'wall' | 'tile' | 'worktop' | 'front';
+  name: string;
+  swatch: string;
+  render?: Record<string, string | number>;
+  source: string;
+  license: string;
+}
 
 export interface Variant {
   id: string;

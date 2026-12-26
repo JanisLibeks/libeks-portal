@@ -492,7 +492,7 @@ private repository and `portal.db`, never in this repository.
 | Endpoint | Result |
 |---|---|
 | `GET /api/plans/house` | the merged `House` (schema: `backend/src/apps/plans/types.ts`), `variants` = the repo's variants then the stored ones (newest first, no emails); 404 `no_house` before the first sync |
-| `GET /api/plans/status` | `{ updatedAt, sync }`; `sync` = `{ configured, running, lastAt, ok, error, houseUpdated, drawings, downloaded, missing }` |
+| `GET /api/plans/status` | `{ updatedAt, sync }`; `sync` = `{ configured, running, lastAt, ok, error, houseUpdated, drawings, downloaded, missing, panoramas }` |
 | `POST /api/plans/refresh` | admins only: runs the GitHub sync now → `{ sync }`; 409 `sync_not_configured` |
 | `GET /api/plans/drawings` | `{ drawings: [{ id, title, sheet, kind, rotate, size, mime }] }` in drawings.json order; `kind` = plan \| section \| facade \| site \| schedule \| buildup; `rotate` = 0/90/180/270 (degrees clockwise to show it upright) |
 | `GET /api/plans/drawings/:id` | the image bytes (`image/jpeg` / `png` / `webp`), `ETag` = git blob SHA (304 on `If-None-Match`), `Cache-Control: private, max-age=86400`; 404 |
@@ -510,7 +510,10 @@ fixture, stair, roof, level), `spec:<id>`, `buildup:<id>`, `style` (`facade`, `r
 Furniture operations: `fixture:<id>` + `place` `"x,y[,turn°]"`, `size` `"w,d[,h]"`, `remove`; `level:<id>` + `addFixture`
 = JSON `{ id, kind, name, x, y, w, d, h?, turn?, z?, color?, category?, link? }` (link only http/https).
 Extra insulation: `buildup:<id>` + `addOutside` = mm or JSON `{ mm, layers?, at? }`: exterior walls with that build-up
-grow outward by mm (inside face stays), the layers go into the build-up at index `at`. Variants can also come from the
+grow outward by mm (inside face stays), the layers go into the build-up at index `at`.
+Render targets (Skati renders; ids from `materialLibrary`, see below): `material:<room>/<floor|wall|ceiling>` + `material`
+= library id or `#rrggbb`; `furniture:<fixture>` + `asset` | `color` | `hidden` | `yaw`; `kitchen` + `worktop` | `fronts`
+(library id) | `handle` | `plinth` | `worktop_mm`; `kitchen:<fixture>` + `front` | `finish`. Variants can also come from the
 house repo (`house/variants.json`); accepting or rejecting one copies it into the database under the same id.
 
 **GitHub sync** (options `plans_github_repo` = `owner/name`, `plans_github_token` = fine-grained token for that
@@ -522,6 +525,13 @@ one repository, Contents read-only), 15 s after start, every hour and on `POST �
 - `house/drawings.json` = `[{ id, title, sheet?, file, kind, rotate? }]` (`file` = repo path of a jpg/png/webp,
   max 80 drawings, 20 MiB each). Images are cached in `/data/plans/drawings/<sha>.<ext>`, downloaded only when
   the SHA changes; unused cached images are deleted. A listed file that is not in the repo is skipped (`missing`).
+- `house/materials.json` = `{ materialLibrary: [{ id, kind: floor|wall|tile|worktop|front, name, swatch, render?, source, license }] }`
+  arrives as `House.materialLibrary`.
+- `panoramas/data.json` (Skati manifest: `{ start, renderVersion, swatches, views: [{ id, name, short, room, at, floor, eye, yaw,
+  links, exterior, exposure, rgbmRange, width, files: { beauty, light?, gloss?, albedo?, mask? }, surfaces, variants: { evening? } }] }`,
+  file paths `views/<id>[/<variant>]/<name>.(webp|png|jpg)` under `panoramas/`, max 80 views, 800 files, 30 MiB each). Files are
+  cached in `/data/plans/panoramas/<sha>.<ext>` and the stored manifest names them that way; files not in the repo are left out
+  (a set without its beauty image is dropped). No `panoramas/` folder = no panoramas. Error: `bad_panoramas`.
 - On any error (`github_bad_token`, `github_not_found`, `github_forbidden_or_rate_limited`, `github_no_house`,
   `bad_json:<file>`, `bad_file:<file>`, `bad_level:<file>`, `bad_drawings`) the stored house and drawings stay.
 
@@ -529,7 +539,28 @@ MCP (when both MCP and Plāns are on): `plans_list_rooms`, `plans_get_room` `{ i
 fixtures/stairs inside; fixtures carry `placement` = centre, width, depth, turn), `plans_get_element` `{ id }` (wall/opening/roof/build-up/spec/stair/fixture/room/site item,
 references resolved), `plans_find` `{ query }` (case and diacritics ignored), `plans_list_variants` `{ status? }`
 — read-only; `plans_propose_variant` `{ name, overrides, note? }` (`readOnlyHint: false`, not destructive) creates a
-**proposed** variant (author `ai`) that the user accepts or rejects in the app.
+**proposed** variant (author `ai`) that the user accepts or rejects in the app. `plans_list_materials` `{ kind? }` lists the
+material library (read-only).
+
+### Skati — 360° panoramas and the PC render queue (same access; viewers read only)
+
+| Request | Response |
+|---|---|
+| `GET /api/plans/panoramas` | `{ manifest \| null, updatedAt, worker }`; manifest as above with every file = `<sha>.<ext>`; `worker` = `{ configured, online, lastSeenAt, queued }` (online = polled in the last 90 s) |
+| `GET /api/plans/pano/:name` | a cached panorama file (`<40 hex>.webp\|png\|jpg`), `Cache-Control: private, max-age=31536000, immutable`; 404 |
+| `GET /api/plans/renders?variant=` | `{ jobs: [{ id, view, time, variantId, status: queued\|running\|done\|failed, error, createdAt, finishedAt, files: { beauty?, light?, gloss?, albedo?, mask? } (URLs), set: { exposure, rgbmRange, width, surfaces } \| null }], worker }` (newest 200) |
+| `POST /api/plans/renders` `{ view, time: day\|evening, variant }` | the variant's render overrides (render targets above, plus `room:` wallColor/floorColor and `fixture:` color/remove) + the manifest's `renderVersion` are hashed: an existing job with that hash → 200 `{ job, worker }` (a failed one is queued again → 201); else 201 queued. 400 `bad_view` / `bad_time` / `bad_variant` / `nothing_to_render`, 404 `variant_not_found`, 429 `queue_full` (30 open jobs), 403 viewers |
+| `GET /api/plans/renders/:id/:file` | a done job's file (`pano.webp`, `light.png`, `gloss.png`, `albedo.png`, `mask.png`); 404 |
+| `POST /api/plans/render-worker/token` | admins: 201 `{ token }` — the PC worker's token, shown once (only its SHA-256 is stored; a new one replaces the old) |
+| `POST /api/plans/render-worker/delete` | admins: `{ ok: true }`, the worker can no longer connect |
+
+**PC render worker** (`api.libeks.eu`, like the Libeks Car upload: Access service token + `Authorization: Bearer <worker token>`;
+every request marks the PC as seen):
+- `POST /api/plans/worker/poll` → `{ job: { id, hash, view, time, overrides } | null }`; the job is now `running`. Running jobs
+  older than 3 h go back to the queue first.
+- `POST /api/plans/worker/jobs/:id/files/:name` (`application/octet-stream`, ≤ 30 MiB, names as above) → `{ ok }`; 409 `bad_name` / `not_running`
+- `POST /api/plans/worker/jobs/:id/done` `{ ok, error?, set? }` → `{ job }`; 409 `missing_files` (ok without pano.webp) / `not_running`.
+Results are kept in `/data/plans/renders/<job id>/` for the newest 200 jobs.
 
 ### Ieteikumi, Problēmas, Apkope (same access; viewers read only)
 

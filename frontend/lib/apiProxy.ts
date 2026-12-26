@@ -154,14 +154,17 @@ export const DOCS_VIEW_CSP =
   "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 /**
- * Plāns drawing images (large JPEGs behind ETags) may be cached by the browser: their upstream
- * cache-control is passed through. Only these image paths — every other response stays no-store.
+ * Plāns drawing images (large JPEGs behind ETags) and Skati panorama files (content-addressed: a cached
+ * panorama /api/plans/pano/<sha>.<ext>, a render result /api/plans/renders/<job>/<file>) may be cached by the
+ * browser: their upstream cache-control is passed through. Only these image paths — every other response stays no-store.
  * A shared-cache directive (public / s-maxage) is never passed on: the images are private.
  */
 export const PLANS_DRAWING_PREFIX = '/api/plans/drawings/';
 
+const PLANS_PANO = /^\/api\/plans\/(pano\/[0-9a-f]{40}\.(webp|png|jpe?g)|renders\/r-[0-9a-f]{12}\/[a-z]+\.(webp|png))$/;
+
 export function isPlansDrawingImage(pathname: string): boolean {
-  return pathname.startsWith(PLANS_DRAWING_PREFIX) && pathname.length > PLANS_DRAWING_PREFIX.length;
+  return (pathname.startsWith(PLANS_DRAWING_PREFIX) && pathname.length > PLANS_DRAWING_PREFIX.length) || PLANS_PANO.test(pathname);
 }
 
 /** Turns the upstream response into the response for the browser. */

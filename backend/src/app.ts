@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AccessVerifier, Identity } from './auth/access.js';
@@ -30,6 +31,7 @@ import { BUDGET_INSTRUCTIONS, budgetTools } from './apps/budget/mcp.js';
 import { MCP_PATH, registerMcpRoute, type McpTool } from './mcp/server.js';
 import { PlansSync, type PlansSyncConfig } from './apps/plans/sync.js';
 import { registerPlansRoutes } from './apps/plans/routes.js';
+import { registerRenderWorkerRoutes, RENDER_WORKER_PREFIX, RenderQueue } from './apps/plans/renders.js';
 import { PLANS_INSTRUCTIONS, PLANS_TOOLS } from './apps/plans/mcp.js';
 import { NOBODY_HOME, OPEN_WHEN_OFF, RemoteSwitch } from './remote.js';
 import { ImmichClient } from './apps/foto/immich.js';
@@ -43,6 +45,8 @@ declare module 'fastify' {
     user: User | null;
     /** Libeks Car phone that authenticated a sync upload (device id). */
     carDevice: number | null;
+    /** Plāns PC render worker (Access service JWT + worker token checked) */
+    renderWorker: boolean;
     /** the client's public IP as Cloudflare saw it (Worker header or cf-connecting-ip), if known */
     clientIp: string | undefined;
   }
@@ -174,10 +178,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const now = deps.now ?? (() => new Date());
   const budgetEnabled = Boolean(deps.budget?.sharedKey && deps.budget.url) && !deps.kiosk;
   const plansEnabled = Boolean(deps.plansGithub?.repo) && !deps.kiosk;
+  const renderQueue = plansEnabled ? new RenderQueue(deps.db, join(deps.plansGithub!.cacheDir, 'renders'), now) : null;
   const apps = enabledApps({ budget: budgetEnabled, plans: plansEnabled });
 
   app.decorateRequest('user', null);
   app.decorateRequest('carDevice', null);
+  app.decorateRequest('renderWorker', false);
   app.decorateRequest('clientIp', undefined);
   const home = deps.homeNetwork ?? NOBODY_HOME;
   const remote = new RemoteSwitch(deps.ha, deps.kiosk ? '' : (deps.killSwitchEntity ?? ''), deps.remoteSwitchTtlMs);
@@ -203,6 +209,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const device = deviceForToken(deps.db, bearer(req), now());
       if (device === null) return reply.code(401).send({ error: 'bad_device_token' });
       req.carDevice = device;
+      return;
+    }
+
+    // Plāns PC render worker: Access service token (api hostname) + the worker's own token.
+    if (renderQueue && path.startsWith(RENDER_WORKER_PREFIX)) {
+      req.clientIp = header(req, 'cf-connecting-ip');
+      try {
+        if (deps.verifier) await deps.verifier.verifyService(header(req, 'cf-access-jwt-assertion'));
+        else if (!deps.devIdentityEmail) throw new Error('Cloudflare Access is not configured');
+      } catch (err) {
+        req.log.warn({ reason: (err as Error).message }, 'render worker: access check failed');
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+      if (!renderQueue.checkWorker(bearer(req))) return reply.code(401).send({ error: 'bad_worker_token' });
+      req.renderWorker = true;
       return;
     }
 
@@ -514,7 +535,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const plansSync = new PlansSync(deps.db, deps.plansGithub!, app.log, now, deps.plansGithub!.fetchImpl);
       app.addHook('onReady', async () => plansSync.start());
       app.addHook('onClose', async () => plansSync.stop());
-      registerPlansRoutes(app, { db: deps.db, now, sync: plansSync });
+      registerPlansRoutes(app, { db: deps.db, now, sync: plansSync, queue: renderQueue! });
+      registerRenderWorkerRoutes(app, { queue: renderQueue! });
     }
   }
 

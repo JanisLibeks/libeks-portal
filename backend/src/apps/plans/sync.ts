@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { GITHUB_API, REPO_RE } from '../docs/sync.js';
 import { mergeHouse, orderFiles } from './merge.js';
 import { DRAWING_ID, DRAWING_KINDS, saveDrawings, saveHouse, type Drawing } from './store.js';
+import { manifestFiles, mapFiles, MAX_PANO_FILE_BYTES, MAX_PANO_FILES, PANO_DIR, PANO_MANIFEST, parseManifest, savePanoramas } from './panoramas.js';
 
 /**
  * Keeps Plāns in step with a private GitHub repository (same model as the Shēmas sync):
@@ -11,6 +12,8 @@ import { DRAWING_ID, DRAWING_KINDS, saveDrawings, saveHouse, type Drawing } from
  *   downloaded again only when a file's git blob SHA changes
  * - `house/drawings.json` lists photographed drawings; their image files are cached on disk under
  *   `<cacheDir>/drawings/<blob sha>.<ext>` and downloaded only when the SHA changes
+ * - `panoramas/data.json` + `panoramas/views/…` (Skati, see panoramas.ts): files cached under
+ *   `<cacheDir>/panoramas/<blob sha>.<ext>`, downloaded only when the SHA changes; no panoramas folder = none
  * Runs 15 s after start, every hour and on "Sinhronizēt". On any error nothing stored is changed or deleted.
  * The token (fine-grained, one repo, Contents read-only) is only sent to api.github.com and never logged.
  */
@@ -50,6 +53,8 @@ export interface PlansSyncStatus {
   downloaded: number;
   /** drawings whose image file is not in the repo (skipped) */
   missing: number;
+  /** views with panoramas */
+  panoramas: number;
 }
 
 interface Listed { name: string; path: string; sha: string; size: number; type: string }
@@ -83,6 +88,7 @@ export class PlansSync {
       drawings: 0,
       downloaded: 0,
       missing: 0,
+      panoramas: 0,
     };
     const row = db.prepare('SELECT files_key FROM plans_house WHERE id = 1').get() as { files_key: string } | undefined;
     this.houseKey = row?.files_key ?? null;
@@ -94,6 +100,10 @@ export class PlansSync {
 
   get drawingsDir(): string {
     return join(this.config.cacheDir, 'drawings');
+  }
+
+  get panoramasDir(): string {
+    return join(this.config.cacheDir, 'panoramas');
   }
 
   getStatus(): PlansSyncStatus {
@@ -225,7 +235,60 @@ export class PlansSync {
     const keep = new Set(drawings.map((d) => `${d.sha}.${extOf(d.file)}`));
     for (const name of readdirSync(this.drawingsDir)) if (!keep.has(name)) rmSync(join(this.drawingsDir, name), { force: true });
 
-    return { houseUpdated, drawings: drawings.length, downloaded, missing };
+    const pano = await this.syncPanoramas();
+    return { houseUpdated, drawings: drawings.length, downloaded: downloaded + pano.downloaded, missing, panoramas: pano.views };
+  }
+
+  /** Skati: manifest + files. A missing panoramas folder means "no panoramas" (not an error). */
+  private async syncPanoramas(): Promise<{ views: number; downloaded: number }> {
+    let top: Listed[];
+    try {
+      top = await this.list(PANO_DIR);
+    } catch (err) {
+      if ((err as Error).message !== 'github_not_found') throw err;
+      top = [];
+    }
+    const mf = top.find((f) => f.name === PANO_MANIFEST);
+    mkdirSync(this.panoramasDir, { recursive: true });
+    if (!mf) {
+      savePanoramas(this.db, null, this.now().toISOString());
+      for (const name of readdirSync(this.panoramasDir)) rmSync(join(this.panoramasDir, name), { force: true });
+      return { views: 0, downloaded: 0 };
+    }
+    const manifest = parseManifest(await this.json(`${PANO_DIR}/${PANO_MANIFEST}`));
+    const paths = manifestFiles(manifest);
+    if (paths.length > MAX_PANO_FILES) throw new Error('too_many_files');
+    // 1) find every file (one listing per folder), 2) download what is not cached, 3) then store the manifest
+    const dirs = new Map<string, Listed[]>();
+    const served = new Map<string, string>();
+    let downloaded = 0;
+    for (const p of paths) {
+      const dir = `${PANO_DIR}/${p.slice(0, p.lastIndexOf('/'))}`;
+      if (!dirs.has(dir)) {
+        try {
+          dirs.set(dir, await this.list(dir));
+        } catch (err) {
+          if ((err as Error).message !== 'github_not_found') throw err;
+          dirs.set(dir, []);
+        }
+      }
+      const f = dirs.get(dir)!.find((x) => x.path === `${PANO_DIR}/${p}`);
+      if (!f || f.size > MAX_PANO_FILE_BYTES || f.size === 0) continue;
+      const name = `${f.sha}.${extOf(p)}`;
+      const cached = join(this.panoramasDir, name);
+      if (!existsSync(cached)) {
+        const bytes = Buffer.from(await (await this.raw(`${PANO_DIR}/${p}`)).arrayBuffer());
+        if (bytes.length === 0 || bytes.length > MAX_PANO_FILE_BYTES) continue;
+        writeFileSync(cached, bytes);
+        downloaded++;
+      }
+      served.set(p, name);
+    }
+    const stored = mapFiles(manifest, (p) => served.get(p));
+    savePanoramas(this.db, stored, this.now().toISOString());
+    const keep = new Set(served.values());
+    for (const name of readdirSync(this.panoramasDir)) if (!keep.has(name)) rmSync(join(this.panoramasDir, name), { force: true });
+    return { views: stored.views.length, downloaded };
   }
 }
 

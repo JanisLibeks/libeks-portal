@@ -26,6 +26,7 @@ export interface House {
   roofs: Roof[];
   site?: Site;
   variants?: Variant[];                // design variants; as-built is the data without overrides
+  materialLibrary?: LibraryMaterial[]; // finishes variants can pick (house/materials.json)
   ideas?: Idea[];                      // from house/ideas.json (statuses: use GET /api/plans/ideas)
   maintenance?: MaintenanceTask[];     // from house/maintenance.json
 }
@@ -158,8 +159,29 @@ export interface Variant {
   status: 'proposed' | 'accepted' | 'rejected';
   author: 'user' | 'ai';
   created: string;                     // ISO date
-  overrides: { target: string; field: string; value: string | number }[]; // e.g. {target:"roof:main", field:"covering", value:"…"}
+  overrides: Override[];
   note?: string;
+}
+
+/**
+ * One change on top of the as-built data, e.g. {target:"roof:main", field:"covering", value:"…"}.
+ * Render targets (Skati renders; 2D/3D show the colour):
+ *   material:<room id>/<floor|wall|ceiling>  field "material", value = materialLibrary id or #rrggbb
+ *   furniture:<fixture id>                   field "asset" | "color" | "hidden" | "yaw"
+ *   kitchen                                  field "worktop" | "fronts" (library id) | "handle" | "plinth" | "worktop_mm"
+ *   kitchen:<fixture id>                     field "front" (library id or #rrggbb) | "finish" (matt | gloss | wood)
+ */
+export interface Override { target: string; field: string; value: string | number }
+
+/** A finish design variants can pick by id. */
+export interface LibraryMaterial {
+  id: string;
+  kind: 'floor' | 'wall' | 'tile' | 'worktop' | 'front';
+  name: string;
+  swatch: string;
+  render?: Record<string, string | number>;
+  source: string;
+  license: string;
 }
 
 /** A photographed drawing sheet: GET /api/plans/drawings → { drawings: Drawing[] }; image bytes from /api/plans/drawings/:id. */

@@ -17,6 +17,7 @@ import {
 } from './store.js';
 import type { Variant } from './types.js';
 import { registerCareRoutes } from './careRoutes.js';
+import { registerSkatiRoutes, type RenderQueue } from './renders.js';
 
 /**
  * "Plāns": the house as built (2D/3D viewer data), photographed drawings and design variants.
@@ -28,6 +29,7 @@ export interface PlansRouteDeps {
   db: DatabaseSync;
   now: () => Date;
   sync?: PlansSync;
+  queue?: RenderQueue;
 }
 
 const STATUSES = new Set(['proposed', 'accepted', 'rejected']);
@@ -97,6 +99,7 @@ export function registerPlansRoutes(app: FastifyInstance, deps: PlansRouteDeps):
     });
 
     registerCareRoutes(scope, { db, now: deps.now, canEdit });
+    if (deps.queue) registerSkatiRoutes(scope, { db, queue: deps.queue, panoramasDir: deps.sync?.panoramasDir ?? null, canEdit });
 
     for (const [action, status] of [['accept', 'accepted'], ['reject', 'rejected']] as const) {
       scope.post<{ Params: { id: string } }>(`/api/plans/variants/:id/${action}`, async (req, reply) => {

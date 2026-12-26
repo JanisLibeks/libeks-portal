@@ -20,8 +20,10 @@ import type { Selection } from './selection';
 
 // three.js (~0.5 MB) only loads when the 3D view is opened
 const House3D = lazy(() => import('./House3D'));
+// the panorama viewer only loads when Skati is opened
+const Skati = lazy(() => import('./Skati'));
 
-type Tab = '2d' | '3d' | 'drawings' | 'ideas' | 'pains' | 'maint';
+type Tab = '2d' | '3d' | 'skati' | 'drawings' | 'ideas' | 'pains' | 'maint';
 
 /** Plāns: the house in 2D and 3D; tap anything to see what it is and how it is built. */
 export function PlansPage() {
@@ -29,7 +31,7 @@ export function PlansPage() {
   const house = useHouse();
   const [tab, setTab] = useState<Tab>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    return (['2d', '3d', 'drawings', 'ideas', 'pains', 'maint'] as const).find((x) => x === t) ?? '2d';
+    return (['2d', '3d', 'skati', 'drawings', 'ideas', 'pains', 'maint'] as const).find((x) => x === t) ?? '2d';
   });
   const [drawingId, setDrawingId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<string[]>([]);
@@ -60,6 +62,7 @@ export function PlansPage() {
           options={[
             ['2d', p.view2d],
             ['3d', p.view3d],
+            ['skati', p.viewSkati],
             ['drawings', p.drawings],
             ['ideas', p.ideasTab],
             ['pains', p.painsTab],
@@ -75,6 +78,10 @@ export function PlansPage() {
         <PainPoints house={house.data} />
       ) : tab === 'maint' ? (
         <Maintenance />
+      ) : tab === 'skati' && house.data ? (
+        <Suspense fallback={<Skeleton className="h-[60dvh]" />}>
+          <Skati house={house.data} />
+        </Suspense>
       ) : house.isPending ? (
         <Skeleton className="h-[60dvh]" />
       ) : house.isError ? (
@@ -84,7 +91,7 @@ export function PlansPage() {
           <ErrorState error={house.error} onRetry={() => void house.refetch()} />
         )
       ) : (
-        <Viewer house={house.data} mode={tab} onShowDrawing={showDrawing} highlight={highlight} onClearHighlight={() => setHighlight([])} />
+        <Viewer house={house.data} mode={tab === '3d' ? '3d' : '2d'} onShowDrawing={showDrawing} highlight={highlight} onClearHighlight={() => setHighlight([])} />
       )}
     </div>
   );

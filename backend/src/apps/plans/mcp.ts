@@ -189,6 +189,20 @@ export const PLANS_TOOLS: McpTool[] = [
     },
   },
   {
+    name: 'plans_list_materials',
+    title: 'Material library',
+    description:
+      'Finishes a design variant can use (CC0 texture sets): id, kind floor/wall/tile/worktop/front, Latvian name, swatch colour. ' +
+      'Use the id in plans_propose_variant: {target:"material:<room id>/floor|wall|ceiling", field:"material", value:id} or {target:"kitchen", field:"worktop"|"fronts", value:id}.',
+    inputSchema: { type: 'object', properties: { kind: { type: 'string', enum: ['floor', 'wall', 'tile', 'worktop', 'front'] } }, additionalProperties: false },
+    run: (a, ctx) => {
+      const h = house(ctx.db);
+      if (!h) return NO_HOUSE;
+      const all = (h.materialLibrary ?? []).map(({ id, kind, name, swatch, source, license }) => ({ id, kind, name, swatch, source, license }));
+      return { materials: typeof a['kind'] === 'string' ? all.filter((m) => m.kind === a['kind']) : all };
+    },
+  },
+  {
     name: 'plans_propose_variant',
     title: 'Propose a design variant',
     description:
@@ -202,6 +216,9 @@ export const PLANS_TOOLS: McpTool[] = [
       '{target:"fixture:<id>", field:"size", value:"w,d" or "w,d,h"} sets width × depth (× height) mm, same centre and direction; ' +
       '{target:"fixture:<id>", field:"remove", value:1}; and a new piece: {target:"level:<levelId>", field:"addFixture", value:"<JSON>"} with JSON ' +
       '{"id","kind","name","x","y","w","d","h","turn"?,"z"?,"color"?,"category":"furniture"|"appliance"|"electronics","link"?}. ' +
+      'Finishes and kitchen (these also re-render the 360° Skati views on the home PC): {target:"material:<room id>/floor|wall|ceiling", field:"material", value:<plans_list_materials id or #rrggbb>} ' +
+      '(wall tiles: a kind "tile" id on …/wall); {target:"kitchen", field:"worktop"|"fronts", value:<id>}, {target:"kitchen", field:"handle", value:"bar"|"none"}, ' +
+      '{target:"kitchen:<kitchen fixture id>", field:"front", value:<id or #rrggbb>}; furniture look: {target:"furniture:<fixture id>", field:"color"|"hidden"|"asset", value}. ' +
       'Extra insulation outside: {target:"buildup:<id>", field:"addOutside", value:mm or JSON {"mm","layers"?:[{name,thickness?,material}],"at"?}} ' +
       'grows every exterior wall with that build-up outward by mm (inside face stays) and inserts the layers at index at. ' +
       'To replace a piece with a product the user links: read the product page for its real width, depth and height, remove the old piece ' +
