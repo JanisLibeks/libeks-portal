@@ -245,20 +245,18 @@ export class FotoService {
     if (!this.d.tokens) throw new FotoError(409, 'not_configured');
     const row = this.listRows().find((r) => r.id === id);
     if (!row) throw new FotoError(404, 'not_found');
+    // Cloudflare refuses to delete a service token that an Access group still includes, so take it out of
+    // the group first (that alone already locks the phone out), then delete the token itself.
+    await this.syncGroup(id);
     await this.d.tokens.remove(row.tokenId);
     this.d.db.prepare('DELETE FROM foto_devices WHERE id = ?').run(id);
     this.cfSeen = undefined;
-    try {
-      await this.syncGroup();
-    } catch (err) {
-      // the token itself is gone, so the phone is locked out anyway
-      this.d.log.warn({ reason: (err as Error).message }, 'foto: access group sync failed');
-    }
     return { name: row.name };
   }
 
-  private async syncGroup(): Promise<void> {
-    if (this.d.tokens?.groupSync) await this.d.tokens.setGroupTokens(this.listRows().map((r) => r.tokenId));
+  private async syncGroup(withoutId?: number): Promise<void> {
+    if (!this.d.tokens?.groupSync) return;
+    await this.d.tokens.setGroupTokens(this.listRows().filter((r) => r.id !== withoutId).map((r) => r.tokenId));
   }
 
   /** Albums made by the sorter (read-only list with links into Immich). */

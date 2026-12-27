@@ -71,6 +71,8 @@ class FakeTokens implements FotoTokenApi {
     return t;
   }
   async remove(id: string) {
+    // like Cloudflare: a token still referenced by the Access group cannot be deleted
+    if (this.group?.includes(id)) throw new TokenApiError('Cloudflare API DELETE failed (400)', 400);
     this.tokens.delete(id);
   }
   async list() {
