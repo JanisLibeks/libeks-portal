@@ -352,13 +352,32 @@ upserted by `id`. Response `{ "accepted": string[], "rejected": { id, error }[] 
 (`bad_id`, `bad_car`, `bad_kind`, `bad_time`, `bad_title`, `bad_summary`, `too_large`).
 
 ### `GET /api/apps/car/summary`
-`{ cars: [{ carId, chassis?, model?, year?, appVersion?, records, lastSyncAt, lastScan, mileage, openFaults }], devices }`
+`{ cars: [{ carId, chassis?, model?, year?, appVersion?, records, bookEntries, lastSyncAt, lastScan, mileage, openFaults }], devices }`
+— a car with only service book entries is listed too (`records` 0);
 — `lastScan` = `{ recordId, at, modulesAnswered, modulesTotal, faultCount, activeCount }`;
 `mileage` = `{ recordId, at, verdict, clusterKm, highestKm, reasons }`; `openFaults` = faults of the last scan.
 
 ### `GET /api/apps/car/records?car=&kind=&limit=` · `GET /api/apps/car/records/:id` · `GET /api/apps/car/cars/:car/faults`
 History rows (newest first, limit ≤ 500); one full record (+ `scan` view for scans); faults across the
 last 20 scans with `seenInScans`, `firstSeen`, `lastSeen`, `inLastScan`.
+
+### `GET /api/apps/car/cars/:car/feed?kind=&limit=&offset=` — history feed of the Auto page
+History records (with the record's `note`) plus the service book's automatic entries that have no record of their
+own (`service` = service functions / component tests, `faults-cleared`, `coding` / `fa` = coding written), newest
+first: `{ items: [{ id, kind, from: 'record'|'book', at, title, summary, note?, ok?, details? }], more }` (limit ≤ 200).
+`kind` filter: `scan`, `faults`, `live`, `mileage`, `coding` (backups + coding changes), `note`, `service`,
+`faults-cleared`; anything else 400 `bad_kind`. Hidden book entries are left out.
+
+### `GET /api/apps/car/cars/:car/book` — service book ("Servisa grāmata")
+`{ entries, costs, km }`: visible entries newest first (`{ id, date, km, category, title, notes?, doneBy?, shop?, parts[],
+labour?, partsCost, total, fixesFaults[], auto: { kind, ok?, details[], changes[] } | null, attachments: [{ id, kind,
+caption?, w?, h?, preview: boolean }], appVersion? }` — no image data); `costs` = `costs_summary` + `parts`, `labour`,
+`other` (EUR, split like the phone app); `km` = `[{ date, km, source: 'book'|'mileage', title }]` oldest first (book
+entries' km + mileage checks' cluster km). Reminders and CBS data are not synced by the phone, so they are not here.
+
+### `GET /api/apps/car/cars/:car/book/:id/attachments/:att` — photo / receipt preview
+The small preview the phone synced, as image bytes (`image/jpeg|png|webp` only, `cache-control: private, max-age=86400`);
+404 when there is none.
 
 ### Devices: `GET /api/apps/car/devices` · `POST /api/apps/car/devices` `{ name }` → `201 { device, token }` · `POST /api/apps/car/devices/:id/delete`
 

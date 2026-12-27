@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import { createDevice, getRecord, listDevices, listRecords, MAX_RECORDS_PER_SYNC, RECORD_KINDS, recordProblem, revokeDevice, saveRecord, type PhoneRecord, type RecordKind } from './store.js';
-import { faultHistory, listCars, scanView } from './summary.js';
+import { faultHistory, FEED_FILTERS, historyFeed, listCars, scanView } from './summary.js';
+import { bookPage, bookPreview } from './book.js';
 
 export const CAR_SYNC_PATH = '/api/car/sync';
 /** One sync request: up to MAX_RECORDS_PER_SYNC records (each ≤ 1 MiB, normally a few KiB). */
@@ -75,6 +76,26 @@ export function registerCarRoutes(app: FastifyInstance, deps: CarRouteDeps): voi
     });
 
     scope.get<{ Params: { car: string } }>('/api/apps/car/cars/:car/faults', async (req) => ({ faults: faultHistory(deps.db, req.params.car) }));
+
+    // History feed: diagnostics records + the book's automatic service / coding / cleared-fault entries.
+    scope.get<{ Params: { car: string }; Querystring: { kind?: string; limit?: string; offset?: string } }>('/api/apps/car/cars/:car/feed', async (req, reply) => {
+      const kind = req.query.kind;
+      if (kind && !(FEED_FILTERS as readonly string[]).includes(kind)) return reply.code(400).send({ error: 'bad_kind' });
+      return historyFeed(deps.db, req.params.car, { kind, limit: Number(req.query.limit) || 30, offset: Number(req.query.offset) || 0 });
+    });
+
+    // ---- service book (read-only; reminders are not synced by the phone)
+    scope.get<{ Params: { car: string } }>('/api/apps/car/cars/:car/book', async (req) => bookPage(deps.db, req.params.car, deps.now()));
+
+    scope.get<{ Params: { car: string; id: string; att: string } }>('/api/apps/car/cars/:car/book/:id/attachments/:att', async (req, reply) => {
+      const img = bookPreview(deps.db, req.params.car, req.params.id, req.params.att);
+      if (!img) return reply.code(404).send({ error: 'not_found' });
+      return reply
+        .header('content-type', img.mime)
+        .header('cache-control', 'private, max-age=86400')
+        .header('x-content-type-options', 'nosniff')
+        .send(img.bytes);
+    });
 
     // ---- devices (phones allowed to upload)
     scope.get('/api/apps/car/devices', async () => ({ devices: listDevices(deps.db) }));

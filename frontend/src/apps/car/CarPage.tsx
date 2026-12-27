@@ -5,7 +5,9 @@ import { ErrorState, Skeleton } from '../../components/States';
 import { t } from '../../i18n/lv';
 import { useTheme } from '../../theme/theme';
 import { CarHud } from './CarHud';
-import { useCarDeviceMutations, useCarDevices, useCarHistory, useCarSummary, type CarSummary } from './api';
+import { useCarDeviceMutations, useCarDevices, useCarSummary, type CarSummary } from './api';
+import { CarBook } from './CarBook';
+import { CarFeed } from './CarFeed';
 import { carName, faultTone, km, mileageTone, OPEN_ON_PHONE_URL, when, type Tone } from './view';
 
 const TONE: Record<Tone, string> = {
@@ -64,7 +66,7 @@ function CarClassic() {
 
 function CarCard({ car }: { car: CarSummary }) {
   const c = t.car;
-  const [showHistory, setShowHistory] = useState(false);
+  const [open, setOpen] = useState<'book' | 'history' | null>(null);
   const ft = faultTone(car);
   const mt = mileageTone(car.mileage?.verdict);
   return (
@@ -135,35 +137,21 @@ function CarCard({ car }: { car: CarSummary }) {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setShowHistory((v) => !v)}
-        aria-expanded={showHistory}
-        className="tap flex h-11 w-full items-center justify-between rounded-xl border border-line px-3 text-sm active:border-accent"
-      >
-        {c.history} ({car.records})
-        <Icon name={showHistory ? 'up' : 'down'} className="size-4" />
-      </button>
-      {showHistory && <History carId={car.carId} />}
-    </section>
-  );
-}
-
-function History({ carId }: { carId: string }) {
-  const q = useCarHistory(carId);
-  if (q.isPending) return <Skeleton className="h-24" />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  return (
-    <ul className="divide-y divide-line rounded-xl border border-line text-sm">
-      {q.data.records.map((r) => (
-        <li key={r.id} className="px-3 py-2.5">
-          <p className="font-medium">{r.title}</p>
-          <p className="text-xs text-muted">
-            {when(r.createdAt)} · {r.summary}
-          </p>
-        </li>
+      {(['book', 'history'] as const).map((id) => (
+        <div key={id} className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setOpen((v) => (v === id ? null : id))}
+            aria-expanded={open === id}
+            className="tap flex h-11 w-full items-center justify-between rounded-xl border border-line px-3 text-sm active:border-accent"
+          >
+            {c.tabs[id]} ({id === 'book' ? (car.bookEntries ?? 0) : car.records})
+            <Icon name={open === id ? 'up' : 'down'} className="size-4" />
+          </button>
+          {open === id && (id === 'book' ? <CarBook car={car} /> : <CarFeed carId={car.carId} />)}
+        </div>
       ))}
-    </ul>
+    </section>
   );
 }
 

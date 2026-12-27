@@ -362,3 +362,123 @@ test('service book: synced entries, MCP history / entry / costs, kept out of the
   assert.equal(cars[0]!.records, 1);
   assert.equal(cars[0]!.chassis, 'E38');
 });
+
+test('Auto page: service book view, photo previews, km line and the history feed', async () => {
+  const { app } = setup();
+  const token = await newDevice(app);
+  const y = new Date().getFullYear();
+  const jan = new Date(y, 0, 15).getTime();
+  const lastYear = new Date(y - 1, 5, 1).getTime();
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
+  const mileage = (id: string, at: number, km: number) => ({
+    schema: 1,
+    id,
+    kind: 'mileage',
+    carId: 'e38',
+    createdAt: at,
+    title: 'Mileage check',
+    summary: `consistent · ${km} km`,
+    app: { version: '0.30.0', demo: false },
+    data: { analysis: { verdict: 'consistent', clusterKm: km, highestKm: km, reasons: [] }, readings: [] },
+  });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/car/sync',
+    headers: await syncHeaders(token),
+    payload: {
+      records: [
+        { ...scan('s1', lastYear - 10, []), note: 'Before the coolant job' },
+        mileage('m1', jan - 5, 230990),
+        bookEntry('coolant', lastYear, {
+          title: 'Coolant flush',
+          km: 228000,
+          doneBy: 'shop',
+          shop: 'Garage',
+          notes: 'BMW blue 50/50',
+          parts: [{ name: 'Coolant', number: '83192211191', qty: 2, price: 15 }],
+          labour: 40,
+          total: 70,
+          fixesFaults: [{ key: 'IHKA|0x10', title: 'Water valve', moduleId: 'IHKA' }],
+          attachments: [
+            { id: 'a1', file: 'p.jpg', kind: 'receipt', mime: 'image/jpeg', bytes: 100, addedAt: lastYear, caption: 'Bill', preview: `data:image/jpeg;base64,${jpeg}` },
+            { id: 'a2', file: 'q.jpg', kind: 'photo', mime: 'image/jpeg', bytes: 100, addedAt: lastYear, preview: 'data:text/html;base64,PGI+' },
+          ],
+        }),
+        bookEntry('oil', jan, { title: 'Oil + filter', km: 231000, total: 80.5 }),
+        bookEntry('cbs', jan + 1, { title: 'Service indicator reset', auto: { kind: 'service', ok: true, details: ['Choice: Oil service', 'Done'] } }),
+        bookEntry('code', jan + 2, { title: 'Coding · Light module', category: 'coding', auto: { kind: 'coding', ok: true, details: ['Written'], changes: [{ moduleId: 'LCM', keyword: 'TFL', from: 'nicht_aktiv', to: 'aktiv' }] } }),
+        bookEntry('scan-auto', jan + 3, { title: 'Scan · No faults', category: 'diagnostics', auto: { kind: 'scan' } }),
+        bookEntry('hidden', jan + 4, { title: 'Hidden', hidden: true, total: 999, auto: { kind: 'service' } }),
+      ],
+    },
+  });
+  assert.deepEqual(res.json().rejected, []);
+  const admin = await userHeaders('admin@example.com');
+  for (const url of ['/api/apps/car/cars/e38/book', '/api/apps/car/cars/e38/feed', '/api/apps/car/cars/e38/book/book-coolant/attachments/a1'])
+    assert.equal((await app.inject({ url, headers: await userHeaders('user@example.com') })).statusCode, 403, url);
+
+  const page = (await app.inject({ url: '/api/apps/car/cars/e38/book', headers: admin })).json();
+  assert.deepEqual(
+    page.entries.map((e: { id: string }) => e.id),
+    ['book-scan-auto', 'book-code', 'book-cbs', 'book-oil', 'book-coolant'],
+  );
+  const coolant = page.entries.find((e: { id: string }) => e.id === 'book-coolant');
+  assert.equal(coolant.total, 70);
+  assert.equal(coolant.partsCost, 30);
+  assert.equal(coolant.doneBy, 'shop');
+  assert.deepEqual(coolant.parts[0], { name: 'Coolant', number: '83192211191', qty: 2, price: 15 });
+  assert.deepEqual(coolant.fixesFaults, [{ title: 'Water valve', moduleId: 'IHKA' }]);
+  assert.deepEqual(
+    coolant.attachments.map((a: { id: string; kind: string; preview: boolean }) => [a.id, a.kind, a.preview]),
+    [['a1', 'receipt', true], ['a2', 'photo', false]],
+  );
+  assert.equal(JSON.stringify(page).includes('base64'), false); // previews are served one by one
+  assert.deepEqual(page.entries.find((e: { id: string }) => e.id === 'book-code').auto.changes, [{ moduleId: 'LCM', keyword: 'TFL', from: 'nicht_aktiv', to: 'aktiv' }]);
+  assert.equal(page.costs.allTime, 150.5);
+  assert.equal(page.costs.thisYear, 80.5);
+  assert.deepEqual([page.costs.parts, page.costs.labour, page.costs.other], [30, 40, 80.5]);
+  assert.deepEqual(
+    page.km.map((p: { km: number; source: string }) => [p.km, p.source]),
+    [[228000, 'book'], [230990, 'mileage'], [231000, 'book']],
+  );
+
+  const img = await app.inject({ url: '/api/apps/car/cars/e38/book/book-coolant/attachments/a1', headers: admin });
+  assert.equal(img.statusCode, 200);
+  assert.equal(img.headers['content-type'], 'image/jpeg');
+  assert.deepEqual(img.rawPayload, Buffer.from(jpeg, 'base64'));
+  // Not a plain image (or another car) → nothing.
+  assert.equal((await app.inject({ url: '/api/apps/car/cars/e38/book/book-coolant/attachments/a2', headers: admin })).statusCode, 404);
+  assert.equal((await app.inject({ url: '/api/apps/car/cars/e91/book/book-coolant/attachments/a1', headers: admin })).statusCode, 404);
+
+  // Feed: history records + the book's service / coding entries (not its scan copies or hidden entries).
+  const feed = (await app.inject({ url: '/api/apps/car/cars/e38/feed', headers: admin })).json();
+  assert.deepEqual(
+    feed.items.map((i: { id: string; kind: string }) => [i.id, i.kind]),
+    [['book-code', 'coding'], ['book-cbs', 'service'], ['m1', 'mileage'], ['s1', 'scan']],
+  );
+  assert.equal(feed.items[0].details[0], 'LCM TFL: nicht_aktiv → aktiv');
+  assert.equal(feed.items[1].summary, 'Choice: Oil service');
+  assert.equal(feed.items[3].note, 'Before the coolant job');
+  assert.equal(feed.more, false);
+  const only = async (kind: string) => (await app.inject({ url: `/api/apps/car/cars/e38/feed?kind=${kind}`, headers: admin })).json().items.map((i: { id: string }) => i.id);
+  assert.deepEqual(await only('service'), ['book-cbs']);
+  assert.deepEqual(await only('coding'), ['book-code']);
+  assert.deepEqual(await only('scan'), ['s1']);
+  const paged = (await app.inject({ url: '/api/apps/car/cars/e38/feed?limit=2&offset=1', headers: admin })).json();
+  assert.deepEqual([paged.items.map((i: { id: string }) => i.id), paged.more], [['book-cbs', 'm1'], true]);
+  assert.equal((await app.inject({ url: '/api/apps/car/cars/e38/feed?kind=app-log', headers: admin })).statusCode, 400);
+
+  const sum = (await app.inject({ url: '/api/apps/car/summary', headers: admin })).json();
+  assert.equal(sum.cars[0].bookEntries, 6);
+});
+
+test('a car with only service book entries is listed', async () => {
+  const { app } = setup();
+  const token = await newDevice(app);
+  await app.inject({ method: 'POST', url: '/api/car/sync', headers: await syncHeaders(token), payload: { records: [{ ...bookEntry('oil', 5000), carId: 'e91', app: { version: '0.30.0', demo: false, car: { chassis: 'E91' } } }] } });
+  const cars = (await app.inject({ url: '/api/apps/car/summary', headers: await userHeaders('admin@example.com') })).json().cars;
+  assert.deepEqual(
+    cars.map((c: { carId: string; records: number; bookEntries: number; lastSyncAt: number; chassis: string }) => [c.carId, c.records, c.bookEntries, c.lastSyncAt, c.chassis]),
+    [['e91', 0, 1, 5000, 'E91']],
+  );
+});

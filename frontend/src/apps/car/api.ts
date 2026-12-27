@@ -42,15 +42,8 @@ export interface CarSummary {
   lastScan: CarScan | null;
   mileage: CarMileage | null;
   openFaults: CarFault[];
-}
-
-export interface CarRecordRow {
-  id: string;
-  carId: string;
-  kind: string;
-  createdAt: number;
-  title: string;
-  summary: string;
+  /** Service book entries synced from the phone (0.28.0+). */
+  bookEntries?: number;
 }
 
 export interface CarDevice {
@@ -66,12 +59,6 @@ const DEVICES_KEY = ['car', 'devices'] as const;
 
 export const useCarSummary = () =>
   useQuery({ queryKey: SUMMARY_KEY, queryFn: ({ signal }) => apiGet<{ cars: CarSummary[]; devices: number }>('/api/apps/car/summary', signal) });
-
-export const useCarHistory = (carId: string) =>
-  useQuery({
-    queryKey: ['car', 'records', carId],
-    queryFn: ({ signal }) => apiGet<{ records: CarRecordRow[] }>(`/api/apps/car/records?car=${encodeURIComponent(carId)}&limit=20`, signal),
-  });
 
 export const useCarDevices = () =>
   useQuery({ queryKey: DEVICES_KEY, queryFn: ({ signal }) => apiGet<{ devices: CarDevice[] }>('/api/apps/car/devices', signal) });
@@ -90,3 +77,88 @@ export function useCarDeviceMutations() {
     }),
   };
 }
+
+// ---- history feed (records + the service book's automatic service / coding entries)
+
+export interface FeedItem {
+  id: string;
+  kind: string;
+  from: 'record' | 'book';
+  at: number;
+  title: string;
+  summary: string;
+  note?: string;
+  ok?: boolean;
+  details?: string[];
+}
+
+export const useCarFeed = (carId: string, kind: string | null, limit: number) =>
+  useQuery({
+    queryKey: ['car', 'feed', carId, kind, limit],
+    queryFn: ({ signal }) =>
+      apiGet<{ items: FeedItem[]; more: boolean }>(`/api/apps/car/cars/${encodeURIComponent(carId)}/feed?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`, signal),
+    placeholderData: (prev) => prev,
+  });
+
+// ---- service book (synced from the phone, read-only)
+
+export interface BookPart {
+  name: string;
+  number?: string;
+  brand?: string;
+  qty: number;
+  price?: number;
+  shop?: string;
+}
+
+export interface BookEntry {
+  id: string;
+  date: number;
+  km: number | null;
+  category: string;
+  title: string;
+  notes?: string;
+  doneBy?: string;
+  shop?: string;
+  parts: BookPart[];
+  labour?: number;
+  partsCost: number;
+  total: number;
+  fixesFaults: { title: string; moduleId: string }[];
+  auto: { kind: string; ok?: boolean; details: string[]; changes: { moduleId: string; keyword: string; from: string; to: string }[] } | null;
+  attachments: { id: string; kind: 'photo' | 'receipt'; caption?: string; w?: number; h?: number; preview: boolean }[];
+  appVersion?: string;
+}
+
+export interface BookCosts {
+  currency: 'EUR';
+  allTime: number;
+  thisYear: number;
+  perYear: { year: number; total: number }[];
+  perCategory: { category: string; total: number }[];
+  entriesWithCost: number;
+  lastKm: number | null;
+  parts: number;
+  labour: number;
+  other: number;
+}
+
+export interface KmPoint {
+  date: number;
+  km: number;
+  source: 'book' | 'mileage';
+  title: string;
+}
+
+export interface BookPage {
+  entries: BookEntry[];
+  costs: BookCosts;
+  km: KmPoint[];
+}
+
+export const useCarBook = (carId: string) =>
+  useQuery({ queryKey: ['car', 'book', carId], queryFn: ({ signal }) => apiGet<BookPage>(`/api/apps/car/cars/${encodeURIComponent(carId)}/book`, signal) });
+
+/** Small preview image of a photo / receipt (the full-size file stays on the phone). */
+export const bookPreviewUrl = (carId: string, entryId: string, attachmentId: string) =>
+  `/api/apps/car/cars/${encodeURIComponent(carId)}/book/${encodeURIComponent(entryId)}/attachments/${encodeURIComponent(attachmentId)}`;

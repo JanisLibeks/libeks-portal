@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { NOT_HISTORY, recordsOf, type PhoneRecord } from './store.js';
+import { BOOK_ENTRY, NOT_HISTORY, recordsOf, type PhoneRecord } from './store.js';
+import { bookCounts } from './book.js';
 
 /**
  * Read-only views over synced Libeks Car records, shared by the Auto tile API and the MCP tools.
@@ -57,6 +58,8 @@ export interface CarView {
   lastScan: ScanView | null;
   mileage: MileageView | null;
   appVersion?: string;
+  /** Service book entries synced (kind 'book-entry', counted apart from `records`). */
+  bookEntries: number;
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -123,18 +126,23 @@ export function mileageView(rec: PhoneRecord): MileageView {
   };
 }
 
-/** Every car that has synced (non-demo) records, with its last scan and mileage check. */
+/** Every car that has synced (non-demo) records or service book entries, with its last scan and mileage check. */
 export function listCars(db: DatabaseSync): CarView[] {
   const rows = db
     .prepare(`SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE demo = 0 AND ${NOT_HISTORY} GROUP BY car_id ORDER BY car_id`)
     .all() as { car_id: string; n: number; last: number | null }[];
+  const book = bookCounts(db);
+  for (const carId of book.keys()) if (!rows.some((r) => r.car_id === carId)) rows.push({ car_id: carId, n: 0, last: null });
+  rows.sort((a, b) => a.car_id.localeCompare(b.car_id));
   return rows.map((r) => {
-    const latest = db
-      .prepare(`SELECT body FROM car_records WHERE car_id = ? AND demo = 0 AND ${NOT_HISTORY} ORDER BY created_at DESC LIMIT 1`)
-      .get(r.car_id) as { body: string } | undefined;
+    const latest = (db.prepare(`SELECT body FROM car_records WHERE car_id = ? AND demo = 0 AND ${NOT_HISTORY} ORDER BY created_at DESC LIMIT 1`).get(r.car_id) ??
+      db.prepare(`SELECT body FROM car_records WHERE car_id = ? AND demo = 0 AND kind = '${BOOK_ENTRY}' ORDER BY received_at DESC LIMIT 1`).get(r.car_id)) as
+      | { body: string }
+      | undefined;
     const app = latest ? (JSON.parse(latest.body) as PhoneRecord).app : undefined;
     const scan = recordsOf(db, r.car_id, 'scan', 1)[0];
     const mileage = recordsOf(db, r.car_id, 'mileage', 1)[0];
+    const b = book.get(r.car_id);
     return {
       carId: r.car_id,
       ...(app?.car?.chassis ? { chassis: app.car.chassis } : {}),
@@ -142,11 +150,100 @@ export function listCars(db: DatabaseSync): CarView[] {
       ...(app?.car?.year ? { year: app.car.year } : {}),
       ...(app?.version ? { appVersion: app.version } : {}),
       records: r.n,
-      lastSyncAt: r.last,
+      lastSyncAt: r.last ?? b?.last ?? null,
       lastScan: scan ? scanView(scan) : null,
       mileage: mileage ? mileageView(mileage) : null,
+      bookEntries: b?.n ?? 0,
     };
   });
+}
+
+/** One row of the car's history feed on the Auto page. */
+export interface FeedItem {
+  id: string;
+  /** A history kind, or for automatic service book entries: 'service' | 'faults-cleared' | 'coding' | 'fa'. */
+  kind: string;
+  /** A history record, or an automatic service book entry. */
+  from: 'record' | 'book';
+  at: number;
+  title: string;
+  summary: string;
+  note?: string;
+  ok?: boolean;
+  details?: string[];
+}
+
+/** Automatic book entries that have no history record of their own (service functions, cleared faults, coding writes). */
+export const FEED_BOOK_KINDS = ['service', 'faults-cleared', 'coding', 'fa'] as const;
+/** Feed filters: a history kind, or one of the book-only kinds ('coding' = backups + coding changes). */
+export const FEED_FILTERS = ['scan', 'faults', 'live', 'mileage', 'coding', 'note', 'service', 'faults-cleared'] as const;
+
+/**
+ * The Auto page's history feed: diagnostics records plus the service book's automatic entries for
+ * service functions, cleared faults and coding changes (those exist only in the book), newest first.
+ */
+export function historyFeed(db: DatabaseSync, carId: string, opts: { limit?: number; offset?: number; kind?: string } = {}): { items: FeedItem[]; more: boolean } {
+  const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 30)), 200);
+  const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), 5000);
+  const take = limit + offset + 1;
+  const f = opts.kind;
+  // Which history kinds and which book auto kinds this filter covers.
+  const recKinds = !f ? null : f === 'coding' ? ['coding-backup'] : f === 'service' || f === 'faults-cleared' ? [] : [f];
+  const autoKinds = !f ? [...FEED_BOOK_KINDS] : f === 'coding' ? ['coding', 'fa'] : f === 'service' || f === 'faults-cleared' ? [f] : [];
+  const recs =
+    recKinds?.length === 0
+      ? []
+      : (db
+          .prepare(
+            `SELECT id, kind, created_at, title, summary, json_extract(body, '$.note') AS note FROM car_records
+             WHERE car_id = ? AND demo = 0 AND ${NOT_HISTORY} ${recKinds ? `AND kind IN (${recKinds.map(() => '?').join(', ')})` : ''}
+             ORDER BY created_at DESC LIMIT ${take}`,
+          )
+          .all(carId, ...(recKinds ?? [])) as { id: string; kind: string; created_at: number; title: string; summary: string; note: unknown }[]);
+  const bookRows =
+    autoKinds.length === 0
+      ? []
+      : (db
+          .prepare(
+            `SELECT id, created_at, title, json_extract(body, '$.data.entry') AS entry FROM car_records
+             WHERE car_id = ? AND demo = 0 AND kind = '${BOOK_ENTRY}'
+               AND json_extract(body, '$.data.entry.auto.kind') IN (${autoKinds.map(() => '?').join(', ')})
+               AND coalesce(json_extract(body, '$.data.entry.hidden'), 0) = 0
+             ORDER BY created_at DESC LIMIT ${take}`,
+          )
+          .all(carId, ...autoKinds) as { id: string; created_at: number; title: string; entry: string }[]);
+  const items: FeedItem[] = [
+    ...recs.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      from: 'record' as const,
+      at: r.created_at,
+      title: r.title,
+      summary: r.summary,
+      ...(typeof r.note === 'string' && r.note.trim() ? { note: r.note } : {}),
+    })),
+    ...bookRows.map((r) => {
+      const e = obj(JSON.parse(r.entry) as unknown);
+      const auto = obj(e['auto']);
+      const details = arr(auto['details']).filter((d): d is string => typeof d === 'string');
+      const changes = arr(auto['changes'])
+        .map(obj)
+        .map((c) => `${str(c['moduleId']) ?? ''} ${str(c['keyword']) ?? ''}: ${str(c['from']) ?? ''} → ${str(c['to']) ?? ''}`);
+      const rest = [...details.slice(1), ...changes];
+      return {
+        id: r.id,
+        kind: str(auto['kind']) ?? 'service',
+        from: 'book' as const,
+        at: num(e['date']) ?? r.created_at,
+        title: str(e['title']) || r.title,
+        summary: details[0] ?? '',
+        ...(str(e['notes']) ? { note: str(e['notes'])! } : {}),
+        ...(typeof auto['ok'] === 'boolean' ? { ok: auto['ok'] } : {}),
+        ...(rest.length ? { details: rest } : {}),
+      };
+    }),
+  ].sort((a, b) => b.at - a.at);
+  return { items: items.slice(offset, offset + limit), more: items.length > offset + limit };
 }
 
 export interface FaultHistory extends FaultView {

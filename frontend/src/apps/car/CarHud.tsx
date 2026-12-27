@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Icon } from '../../components/Icon';
 import { Arc, Chip, HUD, HudPageHead, hudPanel, hudPill, rgba, Segments, Ticks } from '../../components/hud/rings';
 import { ErrorState, Skeleton } from '../../components/States';
 import { t } from '../../i18n/lv';
-import { useCarHistory, useCarSummary, type CarSummary } from './api';
+import { useCarSummary, type CarSummary } from './api';
+import { CarBook } from './CarBook';
+import { CarFeed } from './CarFeed';
 import { DevicesSection } from './CarPage';
 import { carName, faultTone, km, mileageTone, OPEN_ON_PHONE_URL, when, type Tone } from './view';
 
@@ -82,29 +84,6 @@ function MileageDial({ car }: { car: CarSummary }) {
   );
 }
 
-const KIND_COLOR: Record<string, string> = { scan: HUD.amber, live: HUD.violet, mileage: HUD.green };
-
-function HistoryList({ carId }: { carId: string }) {
-  const q = useCarHistory(carId);
-  if (q.isPending) return <Skeleton className="h-32" />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  return (
-    <ul className="text-sm">
-      {q.data.records.map((r, i) => (
-        <li key={r.id} className={`flex items-start gap-3 py-2.5 ${i ? 'border-t border-line/50' : ''}`}>
-          <span className="mt-1.5 size-1.5 shrink-0 rounded-full" style={{ background: KIND_COLOR[r.kind] ?? HUD.cyan, boxShadow: `0 0 8px ${KIND_COLOR[r.kind] ?? HUD.cyan}` }} aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block">{r.title}</span>
-            <span className="block truncate font-mono text-[11px] text-muted">
-              {when(r.createdAt)} · {r.summary}
-            </span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Faults({ car }: { car: CarSummary }) {
   const c = t.car;
   const scan = car.lastScan;
@@ -140,12 +119,26 @@ function Faults({ car }: { car: CarSummary }) {
   );
 }
 
+const TABS = ['overview', 'book', 'history'] as const;
+type Tab = (typeof TABS)[number];
+
 export function CarHud() {
   const c = t.car;
   const summary = useCarSummary();
   const cars = summary.data?.cars ?? [];
-  const [picked, setPicked] = useState<string | null>(null);
-  const car = cars.find((x) => x.carId === picked) ?? cars[0];
+  const [params, setParams] = useSearchParams();
+  const car = cars.find((x) => x.carId === params.get('car')) ?? cars[0];
+  const tab = TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'overview';
+  const go = (next: { car?: string; tab?: Tab }) =>
+    setParams(
+      (p) => {
+        const q = new URLSearchParams(p);
+        if (next.car) q.set('car', next.car);
+        if (next.tab) (next.tab === 'overview' ? q.delete('tab') : q.set('tab', next.tab));
+        return q;
+      },
+      { replace: true },
+    );
 
   const head = (
     <HudPageHead
@@ -185,61 +178,89 @@ export function CarHud() {
           <DevicesSection />
         </>
       ) : (
-        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[260px_minmax(0,1fr)_360px] lg:items-start lg:gap-6">
-          <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-1" role="radiogroup" aria-label={c.title}>
-              {cars.map((x) => {
-                const on = x.carId === car.carId;
-                return (
-                  <button
-                    key={x.carId}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => setPicked(x.carId)}
-                    className={`tap rounded-[18px] border px-4 py-3 text-left ${on ? 'border-accent bg-accent-soft shadow-[0_0_24px_rgb(57_208_255/0.18)]' : 'border-line bg-surface opacity-75'}`}
-                  >
-                    <span className="flex items-center gap-2 text-[17px]">
-                      <span className="size-2 rounded-full" style={{ background: on ? HUD.cyan : HUD.muted, boxShadow: on ? `0 0 10px ${HUD.cyan}` : undefined }} aria-hidden />
-                      <span className="truncate">{carName(x)}</span>
-                    </span>
-                    <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">{c.synced(when(x.lastSyncAt))}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="hidden lg:block">
-              <DevicesSection />
-            </div>
+        <>
+          <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap" role="radiogroup" aria-label={c.title}>
+            {cars.map((x) => {
+              const on = x.carId === car.carId;
+              return (
+                <button
+                  key={x.carId}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => go({ car: x.carId })}
+                  className={`tap rounded-[18px] border px-4 py-3 text-left sm:min-w-60 ${on ? 'border-accent bg-accent-soft shadow-[0_0_24px_rgb(57_208_255/0.18)]' : 'border-line bg-surface opacity-75'}`}
+                >
+                  <span className="flex items-center gap-2 text-[17px]">
+                    <span className="size-2 rounded-full" style={{ background: on ? HUD.cyan : HUD.muted, boxShadow: on ? `0 0 10px ${HUD.cyan}` : undefined }} aria-hidden />
+                    <span className="truncate">{carName(x)}</span>
+                  </span>
+                  <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">{c.synced(when(x.lastSyncAt))}</span>
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-col items-center gap-3">
-            <MileageDial car={car} />
-            <p className="hud-label flex flex-wrap justify-center gap-x-5 gap-y-1 text-[9px] text-muted">
-              <span>
-                <span style={{ color: HUD.green }}>●</span> {c.legendAnswered}
-              </span>
-              <span>
-                <span style={{ color: HUD.red }}>●</span> {c.legendSilent}
-              </span>
-              <span>
-                <span style={{ color: HUD.cyan }}>●</span> km
-              </span>
-              {car.appVersion && <span>{c.appVersion(car.appVersion)}</span>}
-            </p>
+
+          <div className={`${hudPanel} grid grid-cols-3 gap-1 p-1`} role="tablist" aria-label={c.tabsLabel}>
+            {TABS.map((id) => {
+              const on = tab === id;
+              const n = id === 'book' ? (car.bookEntries ?? 0) : id === 'history' ? car.records : null;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => go({ tab: id })}
+                  className={`tap flex min-h-11 items-center justify-center gap-1.5 rounded-[16px] px-2 text-sm leading-tight ${on ? 'bg-accent-soft text-text shadow-[0_0_18px_rgb(57_208_255/0.18)]' : 'text-muted'}`}
+                >
+                  <span className="text-center">{c.tabs[id]}</span>
+                  {n != null && n > 0 && <span className="font-mono text-[10px] text-muted">{n}</span>}
+                </button>
+              );
+            })}
           </div>
-          <div className="flex flex-col gap-4">
-            <Faults car={car} />
-            <section className={`${hudPanel} px-4 py-3`} aria-labelledby="car-history">
-              <h2 id="car-history" className="hud-label mb-1 text-[10px] text-accent">
+
+          {tab === 'overview' && (
+            <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-6">
+              <div className="flex flex-col items-center gap-3">
+                <MileageDial car={car} />
+                <p className="hud-label flex flex-wrap justify-center gap-x-5 gap-y-1 text-[9px] text-muted">
+                  <span>
+                    <span style={{ color: HUD.green }}>●</span> {c.legendAnswered}
+                  </span>
+                  <span>
+                    <span style={{ color: HUD.red }}>●</span> {c.legendSilent}
+                  </span>
+                  <span>
+                    <span style={{ color: HUD.cyan }}>●</span> km
+                  </span>
+                  {car.appVersion && <span>{c.appVersion(car.appVersion)}</span>}
+                </p>
+              </div>
+              <div className="flex flex-col gap-4">
+                <Faults car={car} />
+                <section className={`${hudPanel} px-4 py-3`} aria-labelledby="car-history">
+                  <h2 id="car-history" className="hud-label mb-1 text-[10px] text-accent">
+                    {c.history} · {car.records}
+                  </h2>
+                  <CarFeed key={car.carId} carId={car.carId} preview={8} onAll={() => go({ tab: 'history' })} />
+                </section>
+                <DevicesSection />
+              </div>
+            </div>
+          )}
+          {tab === 'book' && <CarBook key={car.carId} car={car} />}
+          {tab === 'history' && (
+            <section className={`${hudPanel} flex flex-col gap-2 px-4 py-3`} aria-labelledby="car-history-all">
+              <h2 id="car-history-all" className="hud-label text-[10px] text-accent">
                 {c.history} · {car.records}
               </h2>
-              <HistoryList carId={car.carId} />
+              <p className="text-sm text-muted">{c.feed.intro}</p>
+              <CarFeed key={car.carId} carId={car.carId} />
             </section>
-          </div>
-          <div className="lg:hidden">
-            <DevicesSection />
-          </div>
-        </div>
+          )}
+        </>
       )}
     </div>
   );
