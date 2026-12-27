@@ -71,6 +71,8 @@ export interface Level {
   rooms: Room[];
   stairs?: Stair[];
   fixtures?: Fixture[];                // fireplace, boiler, sauna stove, bath, kitchen … ("what is where")
+  /** Openings in this level's floor slab (stairwell): the ceiling of the level below is cut there. */
+  voids?: { id: string; name?: string; polygon: Pt[]; note?: string }[];
 }
 
 export interface Wall {
@@ -95,6 +97,9 @@ export interface Opening {
   offset: Mm;                          // from wall.a to the opening's centre along the wall
   sill: Mm;                            // above level z (doors 0)
   swing?: 'in-left' | 'in-right' | 'out-left' | 'out-right' | 'slide';
+  /** Wall end the door hinge is at ('a' = toward wall.a, 'b' = toward wall.b), read from the drawing's swing arc. Overrides the
+   *  spec's hinge for this door; the handle and the light switch go on the other (latch) side. */
+  hingeEnd?: 'a' | 'b';
 }
 
 export interface Room {
@@ -119,7 +124,9 @@ export interface Stair { id: string; polygon: Pt[]; from: Mm; to: Mm; steps: num
   /** Optional explicit tread outlines, bottom to top; tread i sits at from + (to − from)·(i+1)/steps. */
   treads?: Pt[][];
   /** Balustrade lines along the open sides (handrail 900 mm above the treads under it). */
-  rails?: Pt[][] }
+  rails?: Pt[][];
+  /** Stringer lines (plan), one per straight run; the beam slopes from the tread at its start to the tread at its end. */
+  stringers?: Pt[][] }
 export interface Fixture { id: string; kind: string; name: string; polygon: Pt[]; z?: Mm; height?: Mm; note?: string;
   /** What it is for the interior layers: built-ins stay with the house, furniture/appliances/electronics move. */
   category?: 'built-in' | 'furniture' | 'appliance' | 'electronics';

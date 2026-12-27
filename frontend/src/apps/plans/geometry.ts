@@ -98,6 +98,12 @@ export function wallOutline(w: Wall): Pt[] {
 /** An opening along its wall: u0..u1 along the centreline, z0..z1 above the wall base. */
 export interface OpeningSpan { opening: Opening; spec: OpeningSpec; u0: number; u1: number; z0: number; z1: number }
 
+/** True when the door hinge is at the wall.b end of the opening: the opening's own hingeEnd (read from the drawing) wins over
+ *  the spec's hinge side (u grows from wall.a, so spec hinge "right" = the b end, as before). */
+export function hingeAtB(o: Opening, spec: OpeningSpec): boolean {
+  return o.hingeEnd ? o.hingeEnd === 'b' : spec.hinge === 'right';
+}
+
 export function openingSpans(wall: Wall, openings: Opening[], specs: Record<string, OpeningSpec>): OpeningSpan[] {
   const spans: OpeningSpan[] = [];
   for (const o of openings) {

@@ -6,6 +6,7 @@ import {
   clipHalfPlane,
   cutWall,
   gableProfile,
+  hingeAtB,
   insidePolygon,
   roofHeightAt,
   roofPitch,
@@ -180,5 +181,15 @@ describe('info sheet details', () => {
 describe('drawings', () => {
   it('groups sheets by kind in a fixed order', () => {
     expect(groupDrawings(FAKE_DRAWINGS).map(([k]) => k)).toEqual(['plan', 'section', 'facade']);
+  });
+});
+
+describe('door hinge side', () => {
+  const spec = { id: 'D-1', kind: 'door', width: 900, height: 2100, hinge: 'right' } as never;
+  const o = { id: 'o', spec: 'D-1', wall: 'w', offset: 0, sill: 0, swing: 'in-left' } as const;
+  it('uses the opening hingeEnd (from the drawing) over the spec hinge', () => {
+    expect(hingeAtB(o, spec)).toBe(true);
+    expect(hingeAtB({ ...o, hingeEnd: 'a' }, spec)).toBe(false);
+    expect(hingeAtB({ ...o, hingeEnd: 'b' }, { ...(spec as object), hinge: 'left' } as never)).toBe(true);
   });
 });

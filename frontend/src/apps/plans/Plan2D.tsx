@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { t } from '../../i18n/lv';
-import { centroid, flippedRect, houseBounds, m2, openingSpans, sortedAxes, wallFrame, wallOutline, wallPoint } from './geometry';
+import { centroid, flippedRect, hingeAtB, houseBounds, m2, openingSpans, sortedAxes, wallFrame, wallOutline, wallPoint } from './geometry';
 import type { House, Level, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 import { usePanZoom } from './usePanZoom';
@@ -216,8 +216,9 @@ function WallOpenings({ house, level, wall, px, selStroke }: { house: House; lev
         const isDoor = spec.kind === 'door' || spec.kind === 'garage-door';
         let symbol: React.ReactNode;
         if (isDoor && o.swing && o.swing !== 'slide' && spec.kind === 'door') {
-          const hingeU = spec.hinge === 'right' ? u1 : u0;
-          const freeU = spec.hinge === 'right' ? u0 : u1;
+          const atB = hingeAtB(o, spec);
+          const hingeU = atB ? u1 : u0;
+          const freeU = atB ? u0 : u1;
           const side = o.swing.startsWith('in') ? 1 : -1;
           const hinge = wallPoint(wall, hingeU, side * t2);
           const free = wallPoint(wall, freeU, side * t2);
