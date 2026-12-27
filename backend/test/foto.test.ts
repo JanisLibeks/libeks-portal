@@ -303,7 +303,7 @@ test('Cloudflare client: token create, group include list, 404 on delete is fine
   await cf.setGroupTokens(['T2', 'T1', 'T1']);
   assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ service_token: { token_id: 'T1' } }, { service_token: { token_id: 'T2' } }]);
   await cf.setGroupTokens([]);
-  assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ email_domain: { domain: 'nobody.invalid' } }]);
+  assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ ip: { ip: '192.0.2.1/32' } }]); // Service Auth refuses identity rules
   await cf.remove('T1'); // 404 = already gone
   const err = await cf.list().catch((e: Error) => e);
   assert.ok(err instanceof TokenApiError);

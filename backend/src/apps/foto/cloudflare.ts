@@ -1,4 +1,9 @@
-import { NOBODY_RULE } from '../../guests/cloudflare.js';
+/**
+ * Access groups need at least one include rule. The photo app's policy is Service Auth, which refuses
+ * groups with identity rules (email, email domain), so the empty-group placeholder is an IP rule for a
+ * reserved documentation address (TEST-NET-1) that never reaches Cloudflare.
+ */
+export const NO_DEVICE_RULE = { ip: { ip: '192.0.2.1/32' } } as const;
 
 /**
  * Cloudflare Access service tokens = the phones that may reach the photo hostname. One token per phone; the
@@ -105,7 +110,7 @@ export class CloudflareServiceTokens implements FotoTokenApi {
     const unique = [...new Set(tokenIds)].sort();
     await this.call('PUT', path, {
       name: current?.name ?? 'Foto ierīces',
-      include: unique.length ? unique.map((token_id) => ({ service_token: { token_id } })) : [NOBODY_RULE],
+      include: unique.length ? unique.map((token_id) => ({ service_token: { token_id } })) : [NO_DEVICE_RULE],
       exclude: current?.exclude ?? [],
       require: current?.require ?? [],
     });
