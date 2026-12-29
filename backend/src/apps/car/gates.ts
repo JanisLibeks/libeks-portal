@@ -221,9 +221,14 @@ export function verifyPayload(payload: string, signatureB64: unknown, key: KeyOb
   }
 }
 
-/** The single action a car tile runs: open (cover), run (script), press (button). */
-export function carActionFor(entityId: string): string | null {
+/**
+ * The single action a car tile runs: open (cover), run (script), press (button), pulse (gate relay = a switch).
+ * Relays get the same `toggle` as the portal's own gate button, and only when marked secure (label portal-secure):
+ * lights and plugs are switches too and never become car tiles.
+ */
+export function carActionFor(entityId: string, policy: Pick<EntityPolicy, 'secure'>): string | null {
   const domain = entityId.split('.')[0];
+  if (domain === 'switch') return policy.secure.has(entityId) ? 'toggle' : null;
   return domain === 'cover' ? 'open' : domain === 'script' ? 'turn_on' : domain === 'button' ? 'press' : null;
 }
 
@@ -289,7 +294,7 @@ export function registerCarGateRoutes(app: FastifyInstance, deps: CarGateDeps): 
     const gates = [];
     for (const g of getGrants(deps.db, device.id)) {
       if (!policy.allowed.has(g.entityId)) continue;
-      const action = carActionFor(g.entityId);
+      const action = carActionFor(g.entityId, policy);
       if (!action) continue;
       gates.push({ entityId: g.entityId, name: nameOf(await deps.ha.getState(g.entityId), g.entityId), rule: g.rule, action });
     }
@@ -301,7 +306,7 @@ export function registerCarGateRoutes(app: FastifyInstance, deps: CarGateDeps): 
     if (!device) return reply.code(401).send({ error: 'bad_device_token' });
     const entityId = typeof req.body?.entityId === 'string' ? req.body.entityId : '';
     const grant = getKeys(deps.db, device.id)?.approvedAt ? getGrants(deps.db, device.id).find((g) => g.entityId === entityId) : undefined;
-    const action = carActionFor(entityId);
+    const action = carActionFor(entityId, await deps.policy());
     if (!grant || !action) return reply.code(403).send({ error: 'not_granted' });
     return { ...challenges.issue(device.id, entityId, action), rule: grant.rule, action };
   });
@@ -355,7 +360,8 @@ export function registerCarGateRoutes(app: FastifyInstance, deps: CarGateDeps): 
     }
 
     const policy = await deps.policy();
-    if (!policy.allowed.has(entityId)) return fail(403, 'forbidden');
+    // Also when the label changed after the challenge was given.
+    if (!policy.allowed.has(entityId) || carActionFor(entityId, policy) !== c.action) return fail(403, 'forbidden');
     let call;
     try {
       call = toServiceCall(entityId, c.action);
@@ -399,7 +405,7 @@ export function registerCarGateAdminRoutes(app: FastifyInstance, deps: CarGateDe
           };
         }),
         // what can be granted: exposed entities a car tile can run
-        candidates: [...policy.allowed].filter((id) => carActionFor(id) !== null).sort(),
+        candidates: [...policy.allowed].filter((id) => carActionFor(id, policy) !== null).sort(),
         rules: GATE_RULES,
       };
     });
@@ -419,7 +425,7 @@ export function registerCarGateAdminRoutes(app: FastifyInstance, deps: CarGateDe
       for (const g of raw as { entityId?: unknown; rule?: unknown }[]) {
         const entityId = typeof g?.entityId === 'string' ? g.entityId : '';
         const rule = g?.rule as GateRule;
-        if (!policy.allowed.has(entityId) || !carActionFor(entityId) || !GATE_RULES.includes(rule) || grants.some((x) => x.entityId === entityId)) {
+        if (!policy.allowed.has(entityId) || !carActionFor(entityId, policy) || !GATE_RULES.includes(rule) || grants.some((x) => x.entityId === entityId)) {
           return reply.code(400).send({ error: 'invalid_grants', entityId });
         }
         grants.push({ entityId, rule });

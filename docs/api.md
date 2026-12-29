@@ -393,7 +393,8 @@ P-256 keys made in its Android Keystore: `plain` and `bio` (usable only right af
 - `POST /api/car/gates/register` `{ plainKey, bioKey }` (base64 SubjectPublicKeyInfo) → `201 { status: "pending", fingerprint }`.
   Same keys again → `200` with the current status. **New keys drop the approval and all grants.** 400 `invalid_keys`.
 - `GET /api/car/gates` → `{ status: "none" | "pending" | "approved", fingerprint?, gates: [{ entityId, name, rule, action }] }`
-  (only entities still exposed to the portal; `action` = `open` for covers, `turn_on` for scripts, `press` for buttons).
+  (only entities still exposed to the portal; `action` = `open` for covers, `turn_on` for scripts, `press` for buttons,
+  `toggle` for gate relays = switches with the `portal-secure` label; other switches cannot be granted).
 - `POST /api/car/gates/challenge` `{ entityId }` → `{ challengeId, nonce, expiresAt, rule, action }` (one use, 60 s); 403 `not_granted`.
 - `POST /api/car/gates/action` `{ payload, signature }`: `payload` = the exact JSON text that was signed
   (SHA256withECDSA, DER, base64): `{ v: 1, challengeId, nonce, entityId, action, lat?, lon?, accuracy?, fixAt? }`.

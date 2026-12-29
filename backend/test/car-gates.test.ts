@@ -13,9 +13,12 @@ import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
 // Gates from Android Auto (user decisions 2026-12-29): Pagalma + Ciemata near home, garage with the fingerprint key.
 const HOME = { lat: 56.95, lon: 24.1 };
-const PAGALMS = 'cover.pagalma_varti';
+// As in Home Assistant: the yard and garage gates are relays (switches), the village gate is a script.
+const PAGALMS = 'switch.pagalma_varti';
 const CIEMATS = 'script.ciemata_varti';
-const GARAZA = 'cover.garazas_varti';
+const GARAZA = 'switch.garazas_varti';
+const LAMP = 'switch.lamp';
+const BLIND = 'cover.blind';
 const HIDDEN = 'cover.not_exposed';
 
 let privateKey: CryptoKey;
@@ -40,9 +43,9 @@ function setup(opts: { remoteOff?: boolean; noHome?: boolean; webauthn?: boolean
   const calls: { domain: string; service: string; data: Record<string, unknown> }[] = [];
   const states: Record<string, HaState> = {
     'zone.home': { entity_id: 'zone.home', state: '0', attributes: opts.noHome ? {} : { latitude: HOME.lat, longitude: HOME.lon } } as HaState,
-    [PAGALMS]: { entity_id: PAGALMS, state: 'closed', attributes: { friendly_name: 'Pagalma vārti', device_class: 'gate' } } as HaState,
+    [PAGALMS]: { entity_id: PAGALMS, state: 'off', attributes: { friendly_name: 'Pagalma vārti' } } as HaState,
     [CIEMATS]: { entity_id: CIEMATS, state: 'off', attributes: { friendly_name: 'Ciemata vārti' } } as HaState,
-    [GARAZA]: { entity_id: GARAZA, state: 'closed', attributes: { friendly_name: 'Garāžas vārti', device_class: 'garage' } } as HaState,
+    [GARAZA]: { entity_id: GARAZA, state: 'off', attributes: { friendly_name: 'Garāžas vārti' } } as HaState,
     'input_boolean.portal_remote_access': { entity_id: 'input_boolean.portal_remote_access', state: opts.remoteOff ? 'off' : 'on', attributes: {} } as HaState,
   };
   const ha: HaApi = {
@@ -60,7 +63,8 @@ function setup(opts: { remoteOff?: boolean; noHome?: boolean; webauthn?: boolean
     db,
     verifier,
     ha,
-    haEntities: [PAGALMS, CIEMATS, GARAZA],
+    haEntities: [PAGALMS, CIEMATS, GARAZA, LAMP, BLIND],
+    haSecureEntities: [PAGALMS, CIEMATS, GARAZA],
     killSwitchEntity: 'input_boolean.portal_remote_access',
     remoteSwitchTtlMs: 0,
     webauthn: opts.webauthn ? { rpId: 'libeks.eu', origin: 'https://libeks.eu', crypto: fakeCrypto } : undefined,
@@ -144,8 +148,8 @@ test('register → pending until an admin approves the shown fingerprint; then t
   assert.deepEqual(
     list.gates.map((g: { entityId: string; name: string; rule: string; action: string }) => [g.entityId, g.name, g.rule, g.action]),
     [
-      [GARAZA, 'Garāžas vārti', 'fingerprint', 'open'],
-      [PAGALMS, 'Pagalma vārti', 'near-home', 'open'],
+      [GARAZA, 'Garāžas vārti', 'fingerprint', 'toggle'],
+      [PAGALMS, 'Pagalma vārti', 'near-home', 'toggle'],
     ],
   );
 });
@@ -167,7 +171,7 @@ test('near home + plain key opens Pagalma and runs the Ciemata script', async ()
   const c = await act(s, CIEMATS, plain.privateKey, near);
   assert.equal(c.statusCode, 200, c.body);
   assert.deepEqual(s.calls, [
-    { domain: 'cover', service: 'open_cover', data: { entity_id: PAGALMS } },
+    { domain: 'switch', service: 'toggle', data: { entity_id: PAGALMS } },
     { domain: 'script', service: 'turn_on', data: { entity_id: CIEMATS } },
   ]);
   const log = s.db.prepare("SELECT result FROM audit_log WHERE app = 'ha' ORDER BY id").all() as { result: string }[];
@@ -203,7 +207,7 @@ test('garage needs the fingerprint key: the plain key is refused even at home', 
   assert.equal(ok.statusCode, 200, ok.body);
   // and the fingerprint key does not open a near-home gate (each rule has its own key)
   assert.equal((await act(s, PAGALMS, bio.privateKey, near)).json().error, 'bad_signature');
-  assert.deepEqual(s.calls, [{ domain: 'cover', service: 'open_cover', data: { entity_id: GARAZA } }]);
+  assert.deepEqual(s.calls, [{ domain: 'switch', service: 'toggle', data: { entity_id: GARAZA } }]);
 });
 
 test('signatures and challenges: other keys, edited payloads, reuse and other entities are refused', async () => {
@@ -302,4 +306,14 @@ test('with passkeys on, approving a phone needs the admin fingerprint bound to t
   const audit = s.db.prepare("SELECT action, result FROM audit_log WHERE app = 'car' ORDER BY id").all() as { action: string; result: string }[];
   assert.deepEqual(audit.map((a) => a.action), ['gate_keys_registered', 'grant_car_gates']);
   assert.equal(audit[1]!.result, `${GARAZA}=fingerprint`);
+});
+
+test('gate relays only with the secure mark: a lamp (also a switch) is neither offered nor accepted', async () => {
+  const s = setup();
+  const keys = { plainKey: spki(ecKeys().publicKey), bioKey: spki(ecKeys().publicKey) };
+  const fingerprint = (await s.app.inject({ method: 'POST', url: '/api/car/gates/register', headers: await phone(s.token), payload: keys })).json().fingerprint;
+  const list = (await s.app.inject({ method: 'GET', url: '/api/apps/car/gates', headers: await admin() })).json();
+  assert.deepEqual(list.candidates, [BLIND, CIEMATS, GARAZA, PAGALMS].sort());
+  const lamp = await s.app.inject({ method: 'POST', url: `/api/apps/car/devices/${s.deviceId}/gates`, headers: await admin(), payload: { fingerprint, grants: [{ entityId: LAMP, rule: 'near-home' }] } });
+  assert.equal(lamp.statusCode, 400);
 });
