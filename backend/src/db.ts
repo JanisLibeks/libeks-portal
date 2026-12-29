@@ -218,6 +218,23 @@ const MIGRATIONS: string[] = [
      created_at   TEXT NOT NULL,
      last_seen_at TEXT
    );`,
+  // Gates from Android Auto (apps/car/gates.ts): a car-sync phone's two Keystore keys + what an admin approved.
+  `CREATE TABLE IF NOT EXISTS car_gate_keys (
+     device_id     INTEGER PRIMARY KEY REFERENCES car_devices(id) ON DELETE CASCADE,
+     plain_key     TEXT NOT NULL,
+     bio_key       TEXT NOT NULL,
+     registered_at TEXT NOT NULL,
+     approved_at   TEXT,
+     approved_by   TEXT
+   );
+   CREATE TABLE IF NOT EXISTS car_gate_grants (
+     device_id  INTEGER NOT NULL REFERENCES car_devices(id) ON DELETE CASCADE,
+     entity_id  TEXT NOT NULL,
+     rule       TEXT NOT NULL CHECK (rule IN ('near-home', 'fingerprint')),
+     granted_by TEXT NOT NULL,
+     granted_at TEXT NOT NULL,
+     PRIMARY KEY (device_id, entity_id)
+   );`,
 ];
 
 export function openDb(path: string): DatabaseSync {

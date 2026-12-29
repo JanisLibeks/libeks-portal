@@ -32,6 +32,8 @@ export interface Settings {
   notifyOn: NotifyOn;
   /** Whose actions notify: guests only (default), everyone except admins, or everyone. */
   notifyFrom: NotifyFrom;
+  /** Android Auto gates (apps/car/gates.ts): near-home radius around HA's zone.home, metres. */
+  carGateRadiusM: number;
   /** WebAuthn relying party (passkeys are bound to this domain) and the page origin. */
   webauthn: { rpId: string; origin: string };
   /** Optional Cloudflare Access sync for guests ('' = off). */
@@ -73,6 +75,7 @@ interface AddonOptions {
   notify_service?: string;
   notify_on?: string;
   notify_from?: string;
+  car_gate_radius_m?: number;
   webauthn_rp_id?: string;
   webauthn_origin?: string;
   cloudflare_api_token?: string;
@@ -146,6 +149,7 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
     notifyFrom: parseNotifyFrom(o.notify_from ?? env.NOTIFY_FROM),
+    carGateRadiusM: radiusM(o.car_gate_radius_m ?? env.CAR_GATE_RADIUS_M),
     webauthn: {
       rpId: pick(o.webauthn_rp_id || undefined, env.WEBAUTHN_RP_ID, 'libeks.eu'),
       origin: pick(o.webauthn_origin || undefined, env.WEBAUTHN_ORIGIN, 'https://libeks.eu').replace(/\/+$/, ''),
@@ -208,4 +212,10 @@ export function parseNotifyFrom(v: string | undefined): NotifyFrom {
 export function normalizeTeamDomain(team: string): string {
   const url = team.startsWith('http') ? team : `https://${team}`;
   return url.replace(/\/+$/, '');
+}
+
+/** 50–5000 m; anything else (or empty) = 500 m. */
+function radiusM(v: unknown): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 50 && n <= 5000 ? n : 500;
 }
