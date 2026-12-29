@@ -8,6 +8,7 @@ import { CarHud } from './CarHud';
 import { useCarDeviceMutations, useCarDevices, useCarSummary, type CarSummary } from './api';
 import { CarBook } from './CarBook';
 import { CarFeed } from './CarFeed';
+import { GatesSection } from './GatesSection';
 import { carName, faultTone, km, mileageTone, OPEN_ON_PHONE_URL, when, type Tone } from './view';
 
 const TONE: Record<Tone, string> = {
@@ -235,6 +236,7 @@ export function DevicesSection() {
           ))}
         </ul>
       )}
+      <GatesSection />
     </section>
   );
 }
