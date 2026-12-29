@@ -182,6 +182,8 @@ empty = HA persistent notification), e.g. "Jānis: Virtuve — ieslēgt". Two fi
 `everyone`). A failed notification never fails the action.
 POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
 
+`car_gate_radius_m` (50–5000, default 500) = how close to HA's `zone.home` a phone must be for `near-home` gates from Android Auto.
+
 ### `GET /api/apps/ha/stream` (requires app `ha`) — live updates
 Server-Sent Events (`content-type: text/event-stream`). The backend keeps one WebSocket connection to
 Home Assistant (`subscribe_events: state_changed`) and forwards changes of **allowed entities only**.
@@ -382,6 +384,35 @@ The small preview the phone synced, as image bytes (`image/jpeg|png|webp` only, 
 ### Devices: `GET /api/apps/car/devices` · `POST /api/apps/car/devices` `{ name }` → `201 { device, token }` · `POST /api/apps/car/devices/:id/delete`
 
 The `car` app is admin-only: it is never listed for other users and cannot be granted (400 `invalid_apps`).
+
+### Gates from Android Auto (Libeks Car) — `/api/car/gates*`
+The phone's Android Auto tiles never talk to Home Assistant. Same credentials as `/api/car/sync` (Access service
+token + `Authorization: Bearer <device token>`); the remote-access switch applies as everywhere. Each phone has two
+P-256 keys made in its Android Keystore: `plain` and `bio` (usable only right after a fingerprint on the phone).
+
+- `POST /api/car/gates/register` `{ plainKey, bioKey }` (base64 SubjectPublicKeyInfo) → `201 { status: "pending", fingerprint }`.
+  Same keys again → `200` with the current status. **New keys drop the approval and all grants.** 400 `invalid_keys`.
+- `GET /api/car/gates` → `{ status: "none" | "pending" | "approved", fingerprint?, gates: [{ entityId, name, rule, action }] }`
+  (only entities still exposed to the portal; `action` = `open` for covers, `turn_on` for scripts, `press` for buttons).
+- `POST /api/car/gates/challenge` `{ entityId }` → `{ challengeId, nonce, expiresAt, rule, action }` (one use, 60 s); 403 `not_granted`.
+- `POST /api/car/gates/action` `{ payload, signature }`: `payload` = the exact JSON text that was signed
+  (SHA256withECDSA, DER, base64): `{ v: 1, challengeId, nonce, entityId, action, lat?, lon?, accuracy?, fixAt? }`.
+  - rule `near-home`: signed with the **plain** key; `lat`/`lon`/`accuracy` (m)/`fixAt` (ms epoch) required; fix ≤ 60 s old,
+    accuracy ≤ 100 m, within `car_gate_radius_m` (default 500) of HA's `zone.home`.
+  - rule `fingerprint`: signed with the **bio** key; no location needed.
+  - → `{ ok: true, entityId, name, distanceM? }`. Errors: 400 `bad_payload` / `location_required`, 403 `bad_challenge` /
+    `not_granted` / `bad_signature` / `location_stale` / `location_inaccurate` / `not_near_home` (+ `distanceM`, `radiusM`) /
+    `forbidden`, 404 `not_found`, 429 `rate_limited` (6 a minute per phone), 503 `home_unknown`. Any attempt uses up the
+    challenge. Every attempt is audited (`app = ha`, result `… (auto:<device>)`); a run notifies like a secure action.
+
+Admins (portal user):
+- `GET /api/apps/car/gates` → `{ devices: [{ id, name, status, fingerprint, registeredAt, approvedAt, approvedBy, grants }], candidates, rules }`.
+- `POST /api/apps/car/devices/:id/gates` `{ fingerprint, grants: [{ entityId, rule: "near-home" | "fingerprint" }], stepUp }` —
+  replaces the grants. `fingerprint` must equal the one the phone shows (409 `fingerprint_mismatch`; 409 `no_keys`).
+  With passkeys on, `stepUp` = the admin's fingerprint from `/api/webauthn/stepup/options`
+  `{ entityId: "cardevice:<id>", action: "grant_car_gates" }`. 400 `invalid_grants` (not exposed / no car action / unknown rule).
+- `POST /api/apps/car/devices/:id/gates/delete` → revokes the approval and all grants (keys stay; approve again to restore).
+  Revoking the device token (`/api/apps/car/devices/:id/delete`) stops everything.
 
 ### MCP server: `POST /mcp` (Streamable HTTP, JSON responses)
 On only when the option `access_mcp_aud` is set. Meant for its own hostname routed through the tunnel and

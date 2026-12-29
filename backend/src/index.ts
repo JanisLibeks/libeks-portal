@@ -41,6 +41,7 @@ const deps = {
   notifyService: settings.notifyService,
   notifyOn: settings.notifyOn,
   notifyFrom: settings.notifyFrom,
+  carGateRadiusM: settings.carGateRadiusM,
   haEvents: haWs,
   webauthn: settings.webauthn,
   accessSync: cloudflareConfigured({
