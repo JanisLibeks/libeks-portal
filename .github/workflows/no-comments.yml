@@ -1,0 +1,29 @@
+name: No code comments
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-comments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        working-directory: .github/no-comments
+      - run: npm test
+        working-directory: .github/no-comments
+      - run: node .github/no-comments/check.mjs "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request && 'HEAD^1' || github.event.before }}

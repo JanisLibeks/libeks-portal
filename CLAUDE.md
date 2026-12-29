@@ -25,5 +25,6 @@ cd frontend && npm ci --ignore-scripts && npm run typecheck && npm test && npm r
 - Authentication is Cloudflare Access only; the backend verifies the Access JWTs and does authorization.
 - Home Assistant is only reachable through the explicit entity whitelist / labels and allowed actions.
 - UI strings in Latvian (`frontend/src/i18n/lv.ts`), phone-first, ≥44 px touch targets.
+- No code comments: CI (`.github/no-comments`) fails on comments in new or changed lines. Reasons go to `docs/` or the commit message.
 - Few dependencies; GitHub Actions pinned to commit SHAs; Dependabot with a cooldown.
 - The Worker proxy only allows GET and POST (use `POST …/delete` style endpoints).
