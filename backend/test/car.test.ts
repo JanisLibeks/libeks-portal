@@ -183,8 +183,6 @@ test('admins cannot grant the Auto app to other users', async () => {
   assert.equal(res.statusCode, 400);
 });
 
-// ---------------------------------------------------------------- MCP
-
 const mcpHeaders = async (email: string, aud = MCP_AUD) => ({ 'cf-access-jwt-assertion': await sign(privateKey, { aud, email }) });
 
 test('MCP: needs the MCP Access JWT of an admin', async () => {
@@ -206,7 +204,7 @@ test('MCP: off without access_mcp_aud', async () => {
   ensureAdmins(db, ['admin@example.com']);
   const app = buildApp({ db, verifier, ha, haEntities: [], version: 'test' });
   const res = await app.inject({ method: 'POST', url: '/mcp', headers: await mcpHeaders('admin@example.com'), payload: { jsonrpc: '2.0', id: 1, method: 'ping' } });
-  assert.equal(res.statusCode, 401); // not a public path: falls through to the normal portal auth
+  assert.equal(res.statusCode, 401);
 });
 
 test('MCP: only the proposal tool writes and none can reach a car', async () => {
@@ -283,7 +281,6 @@ test('app logs: kept out of car lists, served by list_app_sessions / get_app_log
   const call = async (name: string, args: Record<string, unknown>) =>
     ((await handleMcp({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, db)) as { result: { structuredContent: Record<string, unknown>; isError: boolean } }).result;
 
-  // no phantom car "app", logs not in the history list or the record count
   const cars = (await call('list_cars', {})).structuredContent['cars'] as { carId: string; records: number }[];
   assert.deepEqual(cars.map((c) => [c.carId, c.records]), [['e38', 1]]);
   assert.equal(((await call('get_history', { car_id: 'e91' })).structuredContent['entries'] as unknown[]).length, 0);
@@ -303,7 +300,8 @@ test('app logs: kept out of car lists, served by list_app_sessions / get_app_log
   assert.deepEqual(trace.lines, ['2: error: ERROR_BIN_BUFFER']);
   assert.match(trace.note, /failed/);
   assert.equal((await call('get_app_log', { session_id: 'log-a', grep: '/(/' })).structuredContent['error'], 'bad_grep');
-  assert.equal((await call('get_app_log', { session_id: 's1' })).isError, true); // a scan is not an app log
+  assert.equal((await call('get_app_log', { session_id: 'log-a', grep: '/^(([^x])+)+x$/' })).structuredContent['error'], 'slow_grep');
+  assert.equal((await call('get_app_log', { session_id: 's1' })).isError, true);
 });
 
 const bookEntry = (id: string, at: number, x: Record<string, unknown> = {}) => ({
@@ -356,7 +354,6 @@ test('service book: synced entries, MCP history / entry / costs, kept out of the
   assert.equal(costs['thisYear'], 80.5);
   assert.equal(costs['lastKm'], 231000);
 
-  // The diagnostics history and the car list keep showing diagnostics only.
   const hist = (await call('get_history', { car_id: 'e38' })).structuredContent['entries'] as { kind: string }[];
   assert.deepEqual(hist.map((e) => e.kind), ['scan']);
   const cars = (await call('list_cars', {})).structuredContent['cars'] as { records: number; chassis?: string }[];
@@ -433,7 +430,7 @@ test('Auto page: service book view, photo previews, km line and the history feed
     coolant.attachments.map((a: { id: string; kind: string; preview: boolean }) => [a.id, a.kind, a.preview]),
     [['a1', 'receipt', true], ['a2', 'photo', false]],
   );
-  assert.equal(JSON.stringify(page).includes('base64'), false); // previews are served one by one
+  assert.equal(JSON.stringify(page).includes('base64'), false);
   assert.deepEqual(page.entries.find((e: { id: string }) => e.id === 'book-code').auto.changes, [{ moduleId: 'LCM', keyword: 'TFL', from: 'nicht_aktiv', to: 'aktiv' }]);
   assert.equal(page.costs.allTime, 150.5);
   assert.equal(page.costs.thisYear, 80.5);
@@ -447,11 +444,9 @@ test('Auto page: service book view, photo previews, km line and the history feed
   assert.equal(img.statusCode, 200);
   assert.equal(img.headers['content-type'], 'image/jpeg');
   assert.deepEqual(img.rawPayload, Buffer.from(jpeg, 'base64'));
-  // Not a plain image (or another car) → nothing.
   assert.equal((await app.inject({ url: '/api/apps/car/cars/e38/book/book-coolant/attachments/a2', headers: admin })).statusCode, 404);
   assert.equal((await app.inject({ url: '/api/apps/car/cars/e91/book/book-coolant/attachments/a1', headers: admin })).statusCode, 404);
 
-  // Feed: history records + the book's service / coding entries (not its scan copies or hidden entries).
   const feed = (await app.inject({ url: '/api/apps/car/cars/e38/feed', headers: admin })).json();
   assert.deepEqual(
     feed.items.map((i: { id: string; kind: string }) => [i.id, i.kind]),
