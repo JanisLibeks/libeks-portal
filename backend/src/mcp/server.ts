@@ -2,14 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { User } from '../db.js';
 
-/**
- * The portal's MCP server (Streamable HTTP, JSON responses) with a small tool registry: each app contributes
- * tools (Libeks Car history, Libeks Budget, Plāns). Authentication happens in the app's onRequest hook (Cloudflare
- * Access JWT for the MCP hostname; admins only) — this module never sees a non-admin.
- *
- * Every tool is read-only, except the `propose_*` tools, which only create PENDING items that the user accepts
- * or rejects in the app they belong to.
- */
 
 export const MCP_PATH = '/mcp';
 export const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
