@@ -15,7 +15,7 @@ export function isFingerprintCancel(err: unknown): boolean {
  * The server binds the challenge to entity + action + value, valid for 60 s and single use.
  */
 export async function fingerprintFor(
-  req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'> | { entityId: string; action: 'create_guest' | 'grant_car_gates' },
+  req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'> | { entityId: string; action: 'create_guest' },
 ): Promise<unknown> {
   const body: Record<string, unknown> = { entityId: req.entityId, action: req.action };
   if ('value' in req && req.value !== undefined) body.value = req.value;

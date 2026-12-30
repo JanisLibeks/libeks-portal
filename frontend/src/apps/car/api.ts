@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError, apiGet, apiPost } from '../../api/client';
-import { fingerprintFor } from '../../auth/fingerprint';
+import { apiGet, apiPost } from '../../api/client';
 
 /** Libeks Car history synced from the phone (read-only here). See backend/src/apps/car. */
 
@@ -79,49 +78,6 @@ export function useCarDeviceMutations() {
   };
 }
 
-// ---- gates from Android Auto (backend/src/apps/car/gates.ts)
-
-export type GateRule = 'near-home' | 'fingerprint';
-export interface GateGrant {
-  entityId: string;
-  rule: GateRule;
-}
-export interface GateDevice {
-  id: number;
-  name: string;
-  status: 'none' | 'pending' | 'approved';
-  fingerprint: string | null;
-  registeredAt: string | null;
-  approvedAt: string | null;
-  approvedBy: string | null;
-  grants: GateGrant[];
-}
-
-/** Approves exactly the keys whose code is shown; the server asks for the admin's fingerprint. */
-export async function approveGates(d: Pick<GateDevice, 'id' | 'fingerprint'>, grants: GateGrant[], sign: typeof fingerprintFor = fingerprintFor): Promise<{ grants: GateGrant[] }> {
-  const url = `/api/apps/car/devices/${d.id}/gates`;
-  const body = { fingerprint: d.fingerprint, grants };
-  try {
-    return await apiPost<{ grants: GateGrant[] }>(url, body);
-  } catch (err) {
-    if (!(err instanceof ApiError && err.status === 409 && err.code === 'stepup_required')) throw err;
-  }
-  const stepUp = await sign({ entityId: `cardevice:${d.id}`, action: 'grant_car_gates' });
-  return apiPost<{ grants: GateGrant[] }>(url, { ...body, stepUp });
-}
-
-export const useCarGates = () =>
-  useQuery({ queryKey: ['car', 'gates'], queryFn: ({ signal }) => apiGet<{ devices: GateDevice[]; candidates: string[] }>('/api/apps/car/gates', signal), retry: false });
-
-export function useCarGateMutations() {
-  const qc = useQueryClient();
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['car', 'gates'] });
-  return {
-    approve: useMutation({ mutationFn: (b: { device: GateDevice; grants: GateGrant[] }) => approveGates(b.device, b.grants), onSettled: refresh }),
-    revoke: useMutation({ mutationFn: (id: number) => apiPost<{ ok: true }>(`/api/apps/car/devices/${id}/gates/delete`, {}), onSettled: refresh }),
-  };
-}
-
 // ---- history feed (records + the service book's automatic service / coding entries)
 
 export interface FeedItem {
@@ -172,6 +128,7 @@ export interface BookEntry {
   auto: { kind: string; ok?: boolean; details: string[]; changes: { moduleId: string; keyword: string; from: string; to: string }[] } | null;
   attachments: { id: string; kind: 'photo' | 'receipt'; caption?: string; w?: number; h?: number; preview: boolean }[];
   appVersion?: string;
+  addedBy?: 'claude';
 }
 
 export interface BookCosts {

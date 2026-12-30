@@ -25,7 +25,6 @@ import { KIOSK_USER, kioskAllowed, registerKioskRoutes } from './kiosk.js';
 import { registerDocsRoutes } from './apps/docs/routes.js';
 import { DocsSync, type DocsSyncConfig } from './apps/docs/sync.js';
 import { bearer, CAR_SYNC_PATH, registerCarRoutes, registerCarSyncRoute } from './apps/car/routes.js';
-import { CAR_GATE_PATH_SET, registerCarGateAdminRoutes, registerCarGateRoutes } from './apps/car/gates.js';
 import { deviceForToken } from './apps/car/store.js';
 import { CAR_INSTRUCTIONS, TOOLS as CAR_TOOLS } from './apps/car/mcp.js';
 import { BUDGET_INSTRUCTIONS, budgetTools } from './apps/budget/mcp.js';
@@ -129,8 +128,6 @@ export interface AppDeps {
   };
   /** "is this client on the home network?" (remote.ts HomeNetwork; default: never) */
   homeNetwork?: { isHome(ip: string | undefined): boolean };
-  /** Android Auto gates: near-home radius around HA's zone.home, metres (default 500) */
-  carGateRadiusM?: number;
   /** how long the remote switch state is cached (default 3 s; tests 0) */
   remoteSwitchTtlMs?: number;
   version: string;
@@ -200,14 +197,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (PUBLIC_PATHS.has(path)) return;
 
     // Libeks Car phone upload: Access service token (api hostname) + the device's own token.
-    // Same credentials for the phone's Android Auto gate tiles (apps/car/gates.ts adds signed one-time challenges).
-    if ((path === CAR_SYNC_PATH || CAR_GATE_PATH_SET.has(path)) && !deps.kiosk) {
+    if (path === CAR_SYNC_PATH && !deps.kiosk) {
       req.clientIp = header(req, 'cf-connecting-ip');
       try {
         if (deps.verifier) await deps.verifier.verifyService(header(req, 'cf-access-jwt-assertion'));
         else if (!deps.devIdentityEmail) throw new Error('Cloudflare Access is not configured');
       } catch (err) {
-        req.log.warn({ reason: (err as Error).message, path }, 'car sync: access check failed');
+        req.log.warn({ reason: (err as Error).message }, 'car sync: access check failed');
         return reply.code(401).send({ error: 'unauthorized' });
       }
       const device = deviceForToken(deps.db, bearer(req), now());
@@ -500,9 +496,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (!deps.kiosk) {
     registerCarSyncRoute(app, { db: deps.db, now });
     registerCarRoutes(app, { db: deps.db, now });
-    const gateDeps = { db: deps.db, ha: deps.ha, policy, notifier, stepUp: webauthn, now, radiusM: deps.carGateRadiusM };
-    registerCarGateRoutes(app, gateDeps);
-    registerCarGateAdminRoutes(app, gateDeps);
     const foto = fotoService(deps, app.log, now);
     if (deps.foto?.watch) {
       app.addHook('onReady', async () => foto.start());
