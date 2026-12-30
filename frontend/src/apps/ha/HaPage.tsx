@@ -37,7 +37,6 @@ import {
   WeatherNow,
 } from './Tiles';
 
-/** Same condition as the `wall:` CSS variant (index.css): wide landscape screen. */
 const WALL_QUERY = '(min-width: 1100px) and (orientation: landscape)';
 function useIsWall(): boolean {
   const [wall, setWall] = useState(() => typeof window !== 'undefined' && window.matchMedia(WALL_QUERY).matches);
@@ -50,17 +49,11 @@ function useIsWall(): boolean {
   return wall;
 }
 
-/** The action a gate button sends (pulse switch, script, button). */
 function gateAction(e: HaEntity): HaAction | null {
   for (const a of ['toggle', 'turn_on', 'press'] as const) if (e.controls.includes(a)) return a;
   return null;
 }
 
-/**
- * The Māja page, following the design canvas: phone = concept A (one column),
- * wall display / wide landscape = concept C (three columns, one screen, no scrolling).
- */
-/** While Māja is open, installing gives the separate "Māja" app (the Worker does the same on a direct load). */
 function useMajaManifest() {
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
@@ -297,11 +290,9 @@ function Others({ p }: { p: Parts }) {
   );
 }
 
-/** Phone (concept A): header with clock + weather, chips, then lights, blinds, heating, gates, waste. */
 function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.ReactNode; liveDot: React.ReactNode; voice: boolean }) {
   const { d, now } = p;
   const hud = useTheme() === 'hud';
-  /** HUD phone: orb with the lights on both sides, then gates, blinds, heating; voice + phones last */
   const orb = hud && voice;
   return (
     <div className="flex flex-col gap-6 pb-4 hud:gap-5">
@@ -405,7 +396,6 @@ function PhoneView({ p, notices, liveDot, voice }: { p: Parts; notices: React.Re
   );
 }
 
-/** Wall display (concept C): clock/weather/waste/phones | lights + blinds | heating + gates. */
 function WallView({ p, notices, liveDot, kiosk }: { p: Parts; notices: React.ReactNode; liveDot: React.ReactNode; kiosk: boolean }) {
   const { d, now } = p;
   const col = 'flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto';
@@ -457,7 +447,6 @@ function WallView({ p, notices, liveDot, kiosk }: { p: Parts; notices: React.Rea
   );
 }
 
-/** HUD phone header (design "Gala-Maja"): time + date, outside temperature, condition · inside average. */
 function HudPhoneHeader({ d, now }: { d: Dashboard; now: Date }) {
   const outside = (d.weather?.attributes as { temperature?: number } | undefined)?.temperature;
   const inside = insideAverage(d.climate);
@@ -480,7 +469,6 @@ function HudPhoneHeader({ d, now }: { d: Dashboard; now: Date }) {
   );
 }
 
-/** Last voice command on this phone + its result (design "Gala-Maja"). */
 function LastVoicePanel({ now }: { now: Date }) {
   const last = readLastVoice(localStore(), now);
   if (!last) return null;

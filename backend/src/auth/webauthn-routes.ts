@@ -6,7 +6,6 @@ import type { DatabaseSync } from 'node:sqlite';
 const send = <T>(reply: FastifyReply, r: Result<T>, ok: (v: T) => unknown) =>
   r.ok ? ok(r.value) : reply.code(r.status).send({ error: r.code });
 
-/** Fingerprint (WebAuthn) endpoints. All of them sit behind the normal Access authentication. */
 export function registerWebAuthnRoutes(app: FastifyInstance, deps: { service: WebAuthnService; db: DatabaseSync }) {
   const { service } = deps;
 

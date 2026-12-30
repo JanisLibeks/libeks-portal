@@ -1,19 +1,4 @@
-/**
- * Access groups need at least one include rule. The photo app's policy is Service Auth, which refuses
- * groups with identity rules (email, email domain), so the empty-group placeholder is an IP rule for a
- * reserved documentation address (TEST-NET-1) that never reaches Cloudflare.
- */
 export const NO_DEVICE_RULE = { ip: { ip: '192.0.2.1/32' } } as const;
-
-/**
- * Cloudflare Access service tokens = the phones that may reach the photo hostname. One token per phone; the
- * phone's Immich app sends it as CF-Access-Client-Id / CF-Access-Client-Secret headers. Optionally the token
- * ids are kept as the include list of an Access group (the photo app's Service Auth policy includes that group),
- * so a new phone works without editing the policy.
- *
- * Needs an API token with "Access: Service Tokens - Edit" (+ "Access: ... Groups - Edit" for the group).
- * The API token and the client secrets are never logged or put into error messages.
- */
 
 export interface ServiceToken {
   id: string;
@@ -31,7 +16,6 @@ export interface FotoTokenApi {
   create(name: string): Promise<CreatedToken>;
   remove(id: string): Promise<void>;
   list(): Promise<ServiceToken[]>;
-  /** '' group = no group sync */
   setGroupTokens(tokenIds: string[]): Promise<void>;
   readonly groupSync: boolean;
 }
@@ -77,14 +61,12 @@ export class CloudflareServiceTokens implements FotoTokenApi {
     });
     const json = (await res.json().catch(() => ({}))) as CfResponse<T>;
     if (!res.ok || json.success === false) {
-      // 403 / code 10000 = the API token lacks the permission
       throw new TokenApiError(`Cloudflare API ${method} ${path.replace(/[0-9a-f-]{32,36}/g, '<id>')} failed (${res.status})`, res.status);
     }
     return json.result;
   }
 
   async create(name: string): Promise<CreatedToken> {
-    // 1 year; Cloudflare emails before it expires. Re-add the phone then (or extend it in the dashboard).
     const r = await this.call<CreatedToken>('POST', '/access/service_tokens', { name, duration: '8760h' });
     if (!r?.id || !r.client_id || !r.client_secret) throw new TokenApiError('Cloudflare API: token without id/secret', 502);
     return r;
@@ -94,7 +76,7 @@ export class CloudflareServiceTokens implements FotoTokenApi {
     try {
       await this.call('DELETE', `/access/service_tokens/${encodeURIComponent(id)}`);
     } catch (err) {
-      if (err instanceof TokenApiError && err.status === 404) return; // already gone
+      if (err instanceof TokenApiError && err.status === 404) return;
       throw err;
     }
   }

@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost } from '../../api/client';
 
-/** Libeks Car history synced from the phone (read-only here). See backend/src/apps/car. */
-
 export interface CarFault {
   moduleId: string;
   code: string;
@@ -42,7 +40,6 @@ export interface CarSummary {
   lastScan: CarScan | null;
   mileage: CarMileage | null;
   openFaults: CarFault[];
-  /** Service book entries synced from the phone (0.28.0+). */
   bookEntries?: number;
 }
 
@@ -78,8 +75,6 @@ export function useCarDeviceMutations() {
   };
 }
 
-// ---- history feed (records + the service book's automatic service / coding entries)
-
 export interface FeedItem {
   id: string;
   kind: string;
@@ -99,8 +94,6 @@ export const useCarFeed = (carId: string, kind: string | null, limit: number) =>
       apiGet<{ items: FeedItem[]; more: boolean }>(`/api/apps/car/cars/${encodeURIComponent(carId)}/feed?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`, signal),
     placeholderData: (prev) => prev,
   });
-
-// ---- service book (synced from the phone, read-only)
 
 export interface BookPart {
   name: string;
@@ -160,6 +153,5 @@ export interface BookPage {
 export const useCarBook = (carId: string) =>
   useQuery({ queryKey: ['car', 'book', carId], queryFn: ({ signal }) => apiGet<BookPage>(`/api/apps/car/cars/${encodeURIComponent(carId)}/book`, signal) });
 
-/** Small preview image of a photo / receipt (the full-size file stays on the phone). */
 export const bookPreviewUrl = (carId: string, entryId: string, attachmentId: string) =>
   `/api/apps/car/cars/${encodeURIComponent(carId)}/book/${encodeURIComponent(entryId)}/attachments/${encodeURIComponent(attachmentId)}`;

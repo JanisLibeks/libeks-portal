@@ -14,7 +14,6 @@ import { fixturePlacement } from '../src/apps/plans/mcp.js';
 import { parseDrawings } from '../src/apps/plans/sync.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
-// An invented test house (not a real one).
 const ha: HaApi = {
   ping: async () => 'ok',
   getStates: async () => [],
@@ -52,7 +51,6 @@ const FILES: Record<string, unknown> = {
     ],
     fixtures: [{ id: 'f-1', kind: 'boiler', name: 'Gāzes katls', polygon: [[200, 200], [600, 200], [600, 500], [200, 500]] }],
   },
-  // same level split across two files: arrays are appended
   'house/stairs.json': { id: 'ground', walls: [], stairs: [{ id: 's-1', polygon: [[4000, 1000], [5000, 1000], [5000, 3000], [4000, 3000]], from: 0, to: 3000, steps: 16 }] },
   'house/roofs.json': { roofs: [{ id: 'roof-main', name: 'Galvenais jumts', kind: 'gable', footprint: [[-500, -500], [6500, -500], [6500, 4500], [-500, 4500]], ridge: [[3000, -500], [3000, 4500]], eaveZ: 2700, ridgeZ: 6000, buildup: 'J-1', covering: 'Brūni betona dakstiņi' }] },
   'house/site.json': { site: { ground: -500, fences: [{ id: 'fence-1', name: 'Žogs', path: [[-3000, -3000], [9000, -3000]], height: 1600, material: 'metāls' }] } },
@@ -159,7 +157,6 @@ test('app shows up only when configured; admins and granted users only', async (
   assert.deepEqual(me.apps.map((a: { id: string }) => a.id), ['plans']);
   assert.equal((await get(app, '/api/plans/house', 'other@example.com')).statusCode, 403);
   assert.equal((await get(app, '/api/plans/house', 'owner@example.com')).json().error, 'no_house');
-  // refresh is admin only
   assert.equal((await post(app, '/api/plans/refresh', {}, 'owner@example.com')).statusCode, 403);
 });
 
@@ -203,7 +200,6 @@ test('second sync downloads nothing unchanged; a new image replaces the cached o
   const before = gh.calls.length;
   const s2 = (await refresh(app)).json().sync;
   assert.deepEqual([s2.houseUpdated, s2.downloaded], [false, 0]);
-  // only listings (house/ + pics/) and the small drawings.json
   assert.ok(gh.calls.slice(before).every((c) => !c.url.includes('plan%201.jpg') && !c.url.includes('ground.json')));
 
   gh.files.set('pics/plan 1.jpg', Buffer.from('new-bytes'));
@@ -249,7 +245,6 @@ test('variants: owners create and decide; viewers only look; decided ones stay d
   const list = (await get(app, '/api/plans/variants?status=accepted', 'viewer@example.com')).json();
   assert.deepEqual(list.variants.map((x: { id: string }) => x.id), [v.id]);
   assert.equal((await get(app, '/api/plans/variants?status=nope')).statusCode, 400);
-  // the house includes repo variants first, then stored ones, without emails
   const house = (await get(app, '/api/plans/house')).json();
   assert.deepEqual(house.variants.map((x: { id: string }) => x.id), ['v-repo', v.id]);
   assert.equal(house.variants[1].createdBy, undefined);
@@ -268,7 +263,6 @@ test('MCP plans tools: listed only when configured; find, room, element, propose
   assert.ok(plans.every((t) => !t.annotations.destructiveHint));
   assert.match((await rpc(app, 'initialize', {})).body.result.instructions, /PROPOSED/);
 
-  // before the first sync
   assert.equal((await tool(app, 'plans_list_rooms')).structuredContent.error, 'no_house');
   await refresh(app);
 
@@ -300,12 +294,10 @@ test('MCP plans tools: listed only when configured; find, room, element, propose
   assert.equal(proposed.structuredContent.variant.status, 'proposed');
   assert.equal(proposed.structuredContent.variant.author, 'ai');
   assert.equal((await tool(app, 'plans_propose_variant', { name: 'x', overrides: 'nope' })).isError, true);
-  // the as-built house is unchanged
   assert.equal((await tool(app, 'plans_get_element', { id: 'roof-main' })).structuredContent.roof.covering, 'Brūni betona dakstiņi');
   const vs = (await tool(app, 'plans_list_variants', { status: 'proposed' })).structuredContent.variants;
   assert.deepEqual(vs.map((v: { name: string }) => v.name), ['Zaļš jumts']);
 
-  // non-admins never reach the tools
   assert.equal((await rpc(app, 'tools/list', undefined, 'owner@example.com')).status, 403);
 });
 

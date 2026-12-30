@@ -73,7 +73,7 @@ describe('Skati helpers', () => {
     const from = { at: [0, 0] as [number, number], floor: 0, eye: 1600 };
     const ahead = projectDot(from, { at: [0, 4000], floor: 0 }, { yaw: 0, pitch: 0, fov: 80, aspect: 1 });
     expect(ahead!.x).toBeCloseTo(0.5);
-    expect(ahead!.y).toBeGreaterThan(0.5); // on the floor: below the horizon
+    expect(ahead!.y).toBeGreaterThan(0.5);
     expect(projectDot(from, { at: [0, -4000], floor: 0 }, { yaw: 0, pitch: 0, fov: 80, aspect: 1 })).toBeNull();
     const right = projectDot(from, { at: [4000, 4000], floor: 0 }, { yaw: 0, pitch: 0, fov: 100, aspect: 1 });
     expect(right!.x).toBeGreaterThan(0.5);

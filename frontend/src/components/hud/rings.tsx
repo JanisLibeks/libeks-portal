@@ -3,14 +3,8 @@ import { Link } from 'react-router';
 import { t } from '../../i18n/lv';
 import { Icon } from '../Icon';
 
-/**
- * Drawing parts for the HUD ("JARVIS") pages: segmented rings, tick rings, arcs and a countdown ring.
- * Angles are in degrees, 0 = top, clockwise. Colours are fixed hex values (the HUD palette), as on
- * the launcher dial, so every page reads the same.
- */
 export const HUD = { cyan: '#39d0ff', violet: '#8b9dff', amber: '#ffb347', green: '#46f0b0', red: '#ff5a5f', muted: '#7f9db0' } as const;
 
-/** rgb(... / a) from a #rrggbb colour */
 export const rgba = (hex: string, a: number) => {
   const n = parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${a})`;
@@ -21,7 +15,6 @@ const pt = (cx: number, cy: number, r: number, a: number): [number, number] => [
   cy - r * Math.cos((a * Math.PI) / 180),
 ];
 
-/** SVG path of a clockwise arc from a0 to a1 (degrees, 0 = top). */
 export function arcPath(cx: number, cy: number, r: number, a0: number, a1: number): string {
   const span = Math.min(Math.max(a1 - a0, 0), 359.99);
   const [x0, y0] = pt(cx, cy, r, a0);
@@ -29,7 +22,6 @@ export function arcPath(cx: number, cy: number, r: number, a0: number, a1: numbe
   return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${span > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
 }
 
-/** n equal segments around a circle; color(i) per segment. */
 export function Segments({ c, r, n, gap = 3, width, color, start = 0, span = 360 }: { c: number; r: number; n: number; gap?: number; width: number; color: (i: number) => string; start?: number; span?: number }) {
   if (n <= 0) return null;
   const step = span / n;
@@ -43,7 +35,6 @@ export function Segments({ c, r, n, gap = 3, width, color, start = 0, span = 360
   );
 }
 
-/** Thin tick marks (every 5th longer). */
 export function Ticks({ c, r, n, len = 3, color }: { c: number; r: number; n: number; len?: number; color: string }) {
   return (
     <g stroke={color} strokeWidth="1">
@@ -57,7 +48,6 @@ export function Ticks({ c, r, n, len = 3, color }: { c: number; r: number; n: nu
   );
 }
 
-/** Track + glowing arc for a fraction 0..1 (from `start`, over `span` degrees). */
 export function Arc({ c, r, frac, color, width, start = 0, span = 360, track = true }: { c: number; r: number; frac: number; color: string; width: number; start?: number; span?: number; track?: boolean }) {
   const f = Math.min(Math.max(frac, 0), 1);
   return (
@@ -68,7 +58,6 @@ export function Arc({ c, r, frac, color, width, start = 0, span = 360, track = t
   );
 }
 
-/** Round gauge with a centred label: countdowns (guest time left, approval timer), counters. */
 export function RingGauge({ size, frac, color, children, segments, label }: { size: number; frac: number; color: string; children: ReactNode; segments?: number; label?: string }) {
   const c = size / 2;
   const r = c - 7;
@@ -89,7 +78,6 @@ export function RingGauge({ size, frac, color, children, segments, label }: { si
   );
 }
 
-/** HUD page title row: back button, optional ring, title and a mono subline, actions on the right. */
 export function HudPageHead({ title, sub, back = '/', backLabel = t.back, ring, actions }: { title: string; sub?: ReactNode; back?: string; backLabel?: string; ring?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-3 sm:gap-4">
@@ -106,14 +94,11 @@ export function HudPageHead({ title, sub, back = '/', backLabel = t.back, ring, 
   );
 }
 
-/** Glass panel used on the HUD pages. */
 export const hudPanel = 'rounded-[20px] border border-line bg-surface shadow-[inset_0_0_40px_rgb(57_208_255/0.04)]';
-/** Pill button (outline) / primary pill. */
 export const hudPill = 'tap inline-flex h-11 items-center justify-center gap-2 rounded-full border border-line px-4 text-sm text-text active:border-accent disabled:opacity-50';
 export const hudPillSolid =
   'tap inline-flex h-11 items-center justify-center gap-2 rounded-full border border-accent/60 bg-accent-soft px-4 text-sm text-text shadow-[0_0_18px_rgb(57_208_255/0.2)] active:bg-accent/25 disabled:opacity-50';
 
-/** Small outlined status chip in the given colour. */
 export function Chip({ color, children }: { color: string; children: ReactNode }) {
   return (
     <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-mono text-[10px] tracking-[0.12em] uppercase" style={{ color, borderColor: rgba(color, 0.6) }}>

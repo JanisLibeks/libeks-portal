@@ -4,9 +4,6 @@ import { ta } from '../../i18n/lv-admin';
 import { useAudit, type Guest } from './api';
 import { formatLv } from './guestForm';
 
-/** HUD parts of the admin page: guest cards with a time-left ring, the compact audit feed. */
-
-/** "2:47" (h:mm) under a day, "3 d" from two days, "12 min" under an hour. */
 export function timeLeftLabel(ms: number): string {
   if (ms <= 0) return '0';
   const min = Math.floor(ms / 60_000);
@@ -75,7 +72,6 @@ export function GuestCardHud({ guest, now, onRevoke }: { guest: Guest; now: numb
 const resultColor = (r: string) => (r.startsWith('ok') ? HUD.green : /denied|deny|forbidden|remote_disabled/.test(r) ? HUD.red : HUD.amber);
 const clock = (ts: string) => new Date(ts.includes('T') ? ts : `${ts.replace(' ', 'T')}Z`).toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' });
 
-/** Last audit entries as a terminal-like feed (right column on wide screens). */
 export function AuditFeed({ limit = 8 }: { limit?: number }) {
   const q = useAudit();
   const entries = q.data?.entries.slice(0, limit) ?? [];

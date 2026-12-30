@@ -1,13 +1,11 @@
 import { t } from '../../i18n/lv';
 import { setTheme, THEMES, useTheme, type Theme } from '../../theme/theme';
 
-/** Small preview of each theme (fixed colours, so it looks right whichever theme is active). */
 const PREVIEW: Record<Theme, { bg: string; line: string; accent: string; text: string; radius: string; font: string }> = {
   klasisks: { bg: '#171a21', line: '#2a2f3a', accent: '#5b9cff', text: '#e8eaef', radius: '10px', font: 'inherit' },
   hud: { bg: '#04070c', line: 'rgb(57 208 255 / 0.5)', accent: '#39d0ff', text: '#d8f6ff', radius: '0', font: "'JetBrains Mono', monospace" },
 };
 
-/** Account → Izskats: classic or HUD, saved on this device only. */
 export function ThemeSection() {
   const theme = useTheme();
   return (

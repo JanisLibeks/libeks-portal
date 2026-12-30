@@ -2,11 +2,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import { BOOK_ENTRY, NOT_HISTORY, recordsOf, type PhoneRecord } from './store.js';
 import { bookCounts } from './book.js';
 
-/**
- * Read-only views over synced Libeks Car records, shared by the Auto tile API and the MCP tools.
- * The phone's record shapes are read defensively (older app versions may lack fields).
- */
-
 export interface FaultView {
   moduleId: string;
   code: string;
@@ -58,7 +53,6 @@ export interface CarView {
   lastScan: ScanView | null;
   mileage: MileageView | null;
   appVersion?: string;
-  /** Service book entries synced (kind 'book-entry', counted apart from `records`). */
   bookEntries: number;
 }
 
@@ -126,7 +120,6 @@ export function mileageView(rec: PhoneRecord): MileageView {
   };
 }
 
-/** Every car that has synced (non-demo) records or service book entries, with its last scan and mileage check. */
 export function listCars(db: DatabaseSync): CarView[] {
   const rows = db
     .prepare(`SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE demo = 0 AND ${NOT_HISTORY} GROUP BY car_id ORDER BY car_id`)
@@ -158,12 +151,9 @@ export function listCars(db: DatabaseSync): CarView[] {
   });
 }
 
-/** One row of the car's history feed on the Auto page. */
 export interface FeedItem {
   id: string;
-  /** A history kind, or for automatic service book entries: 'service' | 'faults-cleared' | 'coding' | 'fa'. */
   kind: string;
-  /** A history record, or an automatic service book entry. */
   from: 'record' | 'book';
   at: number;
   title: string;
@@ -173,21 +163,14 @@ export interface FeedItem {
   details?: string[];
 }
 
-/** Automatic book entries that have no history record of their own (service functions, cleared faults, coding writes). */
 export const FEED_BOOK_KINDS = ['service', 'faults-cleared', 'coding', 'fa'] as const;
-/** Feed filters: a history kind, or one of the book-only kinds ('coding' = backups + coding changes). */
 export const FEED_FILTERS = ['scan', 'faults', 'live', 'mileage', 'coding', 'note', 'service', 'faults-cleared'] as const;
 
-/**
- * The Auto page's history feed: diagnostics records plus the service book's automatic entries for
- * service functions, cleared faults and coding changes (those exist only in the book), newest first.
- */
 export function historyFeed(db: DatabaseSync, carId: string, opts: { limit?: number; offset?: number; kind?: string } = {}): { items: FeedItem[]; more: boolean } {
   const limit = Math.min(Math.max(1, Math.floor(opts.limit ?? 30)), 200);
   const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), 5000);
   const take = limit + offset + 1;
   const f = opts.kind;
-  // Which history kinds and which book auto kinds this filter covers.
   const recKinds = !f ? null : f === 'coding' ? ['coding-backup'] : f === 'service' || f === 'faults-cleared' ? [] : [f];
   const autoKinds = !f ? [...FEED_BOOK_KINDS] : f === 'coding' ? ['coding', 'fa'] : f === 'service' || f === 'faults-cleared' ? [f] : [];
   const recs =
@@ -247,7 +230,6 @@ export function historyFeed(db: DatabaseSync, carId: string, opts: { limit?: num
 }
 
 export interface FaultHistory extends FaultView {
-  /** In how many of the compared scans it appeared. */
   seenInScans: number;
   scansCompared: number;
   firstSeen: number;
@@ -257,7 +239,6 @@ export interface FaultHistory extends FaultView {
 
 const faultKey = (f: Pick<FaultView, 'moduleId' | 'code' | 'title'>) => `${f.moduleId}|${f.code || f.title}`;
 
-/** Faults across the last `scans` scans of a car; the newest scan's copy of each fault wins. */
 export function faultHistory(db: DatabaseSync, carId: string, scans = 20): FaultHistory[] {
   const list = recordsOf(db, carId, 'scan', scans).map(scanView);
   const out = new Map<string, FaultHistory>();
@@ -276,7 +257,6 @@ export function faultHistory(db: DatabaseSync, carId: string, scans = 20): Fault
   return [...out.values()].sort((a, b) => Number(b.inLastScan) - Number(a.inLastScan) || b.lastSeen - a.lastSeen);
 }
 
-/** Everything stored about one fault (English text from the phone's translation pack), without guessing. */
 export function explainFault(db: DatabaseSync, carId: string, moduleId: string, code: string) {
   const all = faultHistory(db, carId, 50);
   const hit = all.find((f) => f.moduleId.toUpperCase() === moduleId.toUpperCase() && (f.code === code || f.code.replace(/^0x/i, '') === code.replace(/^0x/i, '')));
@@ -289,7 +269,6 @@ export function explainFault(db: DatabaseSync, carId: string, moduleId: string, 
   };
 }
 
-/** Live recordings: list, or one recording's samples (capped). */
 export function liveRecordings(db: DatabaseSync, carId: string, opts: { id?: string; limit?: number; maxSamples?: number } = {}) {
   const recs = recordsOf(db, carId, 'live', opts.id ? 200 : Math.min(opts.limit ?? 20, 100));
   if (opts.id) {

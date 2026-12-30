@@ -5,11 +5,6 @@ export interface Identity {
   email: string;
 }
 
-/**
- * Verifies Cloudflare Access JWTs.
- * - service JWT: proves the request passed Access on api.libeks.eu
- * - user JWT: identifies the logged-in user (issued by Access on libeks.eu)
- */
 export class AccessVerifier {
   constructor(
     private readonly keys: JWTVerifyGetKey,
@@ -28,10 +23,6 @@ export class AccessVerifier {
     await jwtVerify(token, this.keys, { issuer: this.issuer, audience: this.apiAud, algorithms: ['RS256'] });
   }
 
-  /**
-   * A user JWT issued by another Access application (e.g. the MCP hostname, where Access itself is the
-   * OAuth server for MCP clients). Same team, same keys, its own AUD.
-   */
   async verifyUserFor(token: string | undefined, audience: string): Promise<Identity> {
     if (!token) throw new Error('missing token');
     if (!audience) throw new Error('audience not configured');

@@ -10,19 +10,10 @@ import type { Parts } from './HaPage';
 import { HudRing } from './WallHud';
 import { LightTile, stateLabel, unavailable } from './Tiles';
 
-/**
- * Phone HUD: the orb (lights + heating rings, RUNĀ in the middle) with the lights as bands on both
- * sides. Each band runs off the screen edge; its inner edge follows the orb (a circular mask), so the
- * bands near the top and bottom wrap around it. Up to 8 bands (4 a side); with more lights the last
- * band opens all of them.
- */
-
-const ORB = 236; // HudRing size on the phone
+const ORB = 236;
 const BAND_H = 54;
 const BAND_GAP = 5;
-/** how far a band reaches in under the orb before the mask cuts it */
 const UNDER = 50;
-/** mask radius: the orb's outer dashed ring (144/300 of 236 ≈ 113) plus a gap */
 const CUT = 125;
 const PER_SIDE = 4;
 
@@ -43,14 +34,12 @@ function Band({ e, p, side, top, extra }: { e?: HaEntity; p: Parts; side: 'left'
     onTap: () => (extra ? extra.onOpen() : e && can ? p.toggle(e) : undefined),
   });
 
-  // the orb's centre in this band's own coordinates
   const cx = left ? `calc(100% + ${ORB / 2 - UNDER}px)` : `${UNDER - ORB / 2}px`;
   const cy = `${ORB / 2 - top}px`;
   const mask = `radial-gradient(circle at ${cx} ${cy}, transparent ${CUT}px, #000 ${CUT + 1}px)`;
   const lit = on && !extra;
 
   const label = extra ? t.ha.lightsMore(extra.count) : `${e!.name}: ${stateLabel(e!)}${more ? ` · ${t.ha.holdForBrightness}` : ''}`;
-  // short on purpose: the middle bands are only ~75 px wide before the orb (the icon glow shows on/off)
   const sub: ReactNode = extra ? `+${extra.count}` : busy ? '…' : pct !== undefined ? `${pct}%` : on ? t.ha.onShort : '';
 
   return (
@@ -87,7 +76,6 @@ function Band({ e, p, side, top, extra }: { e?: HaEntity; p: Parts; side: 'left'
   );
 }
 
-/** Vertical positions of `n` bands centred on the orb. */
 const tops = (n: number) => {
   const total = n * BAND_H + Math.max(0, n - 1) * BAND_GAP;
   const first = (ORB - total) / 2;

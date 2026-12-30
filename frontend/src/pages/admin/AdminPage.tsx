@@ -143,7 +143,6 @@ function AuditTab() {
   );
 }
 
-/** HUD tabs: a row on phones, a vertical list with counts on wide screens. */
 function HudTabs({ tab, pending, onPick }: { tab: Tab; pending: number; onPick: (t: Tab) => void }) {
   const users = useUsers().data?.users.length;
   const guests = useGuests().data?.guests.filter((g) => g.status === 'active' || g.status === 'scheduled').length;

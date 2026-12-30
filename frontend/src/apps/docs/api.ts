@@ -1,14 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost } from '../../api/client';
 
-/** Shēmas: private HTML pages stored in the portal database (admins only). See backend/src/apps/docs. */
-
 export interface DocFile {
   name: string;
   size: number;
   uploadedBy: string;
   updatedAt: string;
-  /** 'github' = synced from the private diagrams repo, 'upload' = uploaded by hand */
   source: 'github' | 'upload';
 }
 
@@ -25,19 +22,15 @@ export interface DocsSyncStatus {
 
 export interface DocsList {
   files: DocFile[];
-  /** null = GitHub sync not set up (upload only) */
   sync: DocsSyncStatus | null;
 }
 
-/** Same rule as the backend (DOC_NAME). */
 export const DOC_NAME = /^[a-z0-9][a-z0-9-]{0,78}\.html$/;
 export const MAX_DOC_BYTES = 6 * 1024 * 1024;
-/** The diagram set's entry page, shown first. */
 export const START_PAGE = 'overview.html';
 
 export const viewUrl = (name: string) => `/api/apps/docs/view/${encodeURIComponent(name)}`;
 
-/** Start page first, then by name. */
 export function sortDocs(files: DocFile[]): DocFile[] {
   return [...files].sort((a, b) => Number(b.name === START_PAGE) - Number(a.name === START_PAGE) || a.name.localeCompare(b.name));
 }

@@ -3,16 +3,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { audit } from '../../db.js';
 import { FotoError, type FotoService } from './service.js';
 
-/**
- * Foto (Libeks Foto = Immich on the home PC): status, phones (Access service tokens), sorter albums,
- * experimental Wake-on-LAN. Admins only; never on the kiosk listener.
- */
 export function registerFotoRoutes(app: FastifyInstance, deps: { db: DatabaseSync; foto: FotoService }): void {
   const { db, foto } = deps;
   const fail = (reply: FastifyReply, err: unknown) => {
     if (err instanceof FotoError) return reply.code(err.status).send({ error: err.message });
     const status = (err as { status?: number }).status;
-    // Cloudflare refused (e.g. the API token lacks "Access: Service Tokens - Edit")
     if (typeof status === 'number') return reply.code(502).send({ error: status === 403 || status === 401 ? 'cloudflare_forbidden' : 'cloudflare_failed' });
     throw err;
   };
@@ -34,7 +29,6 @@ export function registerFotoRoutes(app: FastifyInstance, deps: { db: DatabaseSyn
         try {
           const r = await foto.addDevice(req.body.name, email);
           audit(db, { email, app: 'foto', action: 'device_add', target: r.device.name, result: r.warning ?? 'ok', ip: req.clientIp });
-          // the secret is in this answer: never cache it anywhere
           return reply.header('cache-control', 'no-store').send(r);
         } catch (err) {
           audit(db, { email, app: 'foto', action: 'device_add', target: req.body.name.slice(0, 80), result: (err as Error).message.slice(0, 60), ip: req.clientIp });

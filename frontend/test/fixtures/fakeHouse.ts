@@ -1,9 +1,5 @@
 import type { Drawing, House, Idea, PainPoint, TaskView } from '../../src/apps/plans/schema';
 
-/**
- * An INVENTED two-room box house for tests and local development (`npm run dev`, open /apps/plans?demo).
- * It is deliberately not the real house: the real data stays in a private repo.
- */
 export const FAKE_HOUSE: House = {
   meta: { project: 'Testa māja', northDeg: 20, notes: ['Izdomāta testa māja'] },
   grid: { x: { '1': 0, '2': 4500, '3': 8000 }, y: { A: 0, B: 6000 } },
@@ -87,7 +83,6 @@ export const FAKE_DRAWINGS: Drawing[] = [
   { id: 'd-facade', title: 'Fasāde', sheet: 'T3', kind: 'facade', rotate: 0, size: 1000, mime: 'image/jpeg' },
 ];
 
-// Invented suggestions / pain points / maintenance for ?demo and tests.
 export const FAKE_PAIN_POINTS: PainPoint[] = [
   { id: 'p-1', title: 'Virtuvē ziemā vēss', season: 'winter', priority: 1, where: ['r2'], status: 'open', created: '2026-01-10T10:00:00Z' },
   { id: 'p-2', title: 'Logs čīkst', priority: 3, status: 'solved', created: '2026-01-05T10:00:00Z' },

@@ -24,7 +24,6 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX audit_log_ts ON audit_log(ts);`,
   `ALTER TABLE users ADD COLUMN display_name TEXT;`,
-  // WebAuthn (fingerprint step-up): registered phones + one-time enrolment codes
   `CREATE TABLE webauthn_credentials (
      id           TEXT PRIMARY KEY,
      email        TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,
@@ -42,7 +41,6 @@ const MIGRATIONS: string[] = [
      expires_at INTEGER NOT NULL,
      attempts   INTEGER NOT NULL DEFAULT 0
    );`,
-  // Guests (time-limited access) + approvals for their secure actions. IF NOT EXISTS: safe to reorder.
   `CREATE TABLE IF NOT EXISTS guests (
      id                    INTEGER PRIMARY KEY,
      email                 TEXT NOT NULL,
@@ -74,7 +72,6 @@ const MIGRATIONS: string[] = [
      decided_by  TEXT
    );
    CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created_at);`,
-  // Libeks Car: phones that may upload (token stored hashed) + the history records they sent.
   `CREATE TABLE IF NOT EXISTS car_devices (
      id           INTEGER PRIMARY KEY,
      name         TEXT NOT NULL,
@@ -97,7 +94,6 @@ const MIGRATIONS: string[] = [
      received_at TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS car_records_car ON car_records(car_id, kind, created_at);`,
-  // Private pages (e.g. architecture diagrams) uploaded by an admin: stored only here, never in the repo.
   `CREATE TABLE IF NOT EXISTS docs (
      name        TEXT PRIMARY KEY,
      html        TEXT NOT NULL,
@@ -107,7 +103,6 @@ const MIGRATIONS: string[] = [
      source      TEXT NOT NULL DEFAULT 'upload',
      sha         TEXT
    );`,
-  // Plāns: merged house from the private repo, its drawing list (images cached on disk) and design variants.
   `CREATE TABLE IF NOT EXISTS plans_house (
      id         INTEGER PRIMARY KEY CHECK (id = 1),
      json       TEXT NOT NULL,
@@ -138,7 +133,6 @@ const MIGRATIONS: string[] = [
      decided_by TEXT,
      decided_at TEXT
    );`,
-  // Plāns: the owner's pain points, own ideas + status of repo ideas, own maintenance tasks and the done log.
   `CREATE TABLE IF NOT EXISTS plans_pain_points (
      id         TEXT PRIMARY KEY,
      json       TEXT NOT NULL,
@@ -172,8 +166,6 @@ const MIGRATIONS: string[] = [
      at        TEXT NOT NULL
    );
    CREATE INDEX IF NOT EXISTS plans_maintenance_log_task ON plans_maintenance_log (task_id, done_date);`,
-  // Libeks Foto: phones allowed to back up (one Cloudflare Access service token each; the secret is never
-  // stored) and the PC state (last seen / offline since, last known numbers) so the tile survives restarts.
   `CREATE TABLE IF NOT EXISTS foto_devices (
      id         INTEGER PRIMARY KEY AUTOINCREMENT,
      name       TEXT NOT NULL,
@@ -187,8 +179,6 @@ const MIGRATIONS: string[] = [
      key   TEXT PRIMARY KEY,
      value TEXT NOT NULL
    );`,
-  // Plāns Skati: the panorama manifest from the private repo (files cached on disk), render jobs for design
-  // variants (results on disk under <cacheDir>/renders/<job id>/) and the PC render worker (token hash only).
   `CREATE TABLE IF NOT EXISTS plans_panoramas (
      id         INTEGER PRIMARY KEY CHECK (id = 1),
      json       TEXT NOT NULL,
@@ -218,7 +208,6 @@ const MIGRATIONS: string[] = [
      created_at   TEXT NOT NULL,
      last_seen_at TEXT
    );`,
-  // Gates from Android Auto (apps/car/gates.ts): a car-sync phone's two Keystore keys + what an admin approved.
   `CREATE TABLE IF NOT EXISTS car_gate_keys (
      device_id     INTEGER PRIMARY KEY REFERENCES car_devices(id) ON DELETE CASCADE,
      plain_key     TEXT NOT NULL,
@@ -278,18 +267,15 @@ export interface User {
   email: string;
   isAdmin: boolean;
   displayName: string | null;
-  /** set only for time-limited guests (see guests/store.ts) */
   guest?: {
     id: number;
     validUntil: string;
     entities: ReadonlySet<string>;
     needsApprovalSecure: boolean;
   };
-  /** the wall display on the home network (local kiosk port, see kiosk.ts) */
   kiosk?: true;
 }
 
-/** Make sure every configured admin email exists and is admin. */
 export function ensureAdmins(db: DatabaseSync, emails: string[]): void {
   const stmt = db.prepare(
     `INSERT INTO users (email, is_admin) VALUES (?, 1)
@@ -309,12 +295,10 @@ export function setDisplayName(db: DatabaseSync, email: string, name: string | n
   db.prepare('UPDATE users SET display_name = ? WHERE email = ?').run(name, email.toLowerCase());
 }
 
-/** 1–40 visible characters after trimming and collapsing whitespace; null when invalid. */
 export function cleanDisplayName(input: unknown): string | null {
   if (typeof input !== 'string') return null;
   const name = input.replace(/\s+/g, ' ').trim();
   if (name.length < 1 || [...name].length > 40) return null;
-  // no control characters
   if (/[\u0000-\u001f\u007f]/.test(name)) return null;
   return name;
 }
@@ -326,7 +310,6 @@ export function getUserAppIds(db: DatabaseSync, email: string): string[] {
   return rows.map((r) => r.app);
 }
 
-/** The user's role in an app ('user', 'viewer' …), undefined when not granted. */
 export function getAppRole(db: DatabaseSync, email: string, app: string): string | undefined {
   const row = db.prepare('SELECT role FROM app_permissions WHERE email = ? AND app = ?').get(email.toLowerCase(), app) as
     | { role: string }

@@ -1,10 +1,5 @@
 import * as THREE from 'three';
 
-/**
- * Procedural textures drawn on a canvas (no image downloads). Every texture covers
- * 1 × 1 m and repeats; mesh UVs are in metres, so one tile = one metre.
- */
-
 const SIZE = 512;
 
 function canvas(draw: (c: CanvasRenderingContext2D, s: number) => void) {
@@ -15,7 +10,6 @@ function canvas(draw: (c: CanvasRenderingContext2D, s: number) => void) {
   return el;
 }
 
-/** Deterministic pseudo-random numbers, so the textures look the same every load. */
 function rng(seed: number) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -44,7 +38,6 @@ const shade = (hex: string, k: number) => {
   return `#${c.getHexString()}`;
 };
 
-/** Horizontal facade boards (~143 mm), cream. */
 function boards(base: string, rows: number, seed: number) {
   return canvas((c, s) => {
     const r = rng(seed);
@@ -63,7 +56,6 @@ function boards(base: string, rows: number, seed: number) {
   });
 }
 
-/** Wavy concrete roof tiles: rows of ~330 mm, waves ~300 mm. */
 function roofTiles(base: string) {
   return canvas((c, s) => {
     const r = rng(7);
@@ -75,7 +67,6 @@ function roofTiles(base: string) {
       for (let j = 0; j < cols; j++) {
         c.fillStyle = shade(base, 0.9 + r() * 0.18);
         c.fillRect(j * w, i * h, w, h);
-        // wave: light on one flank, dark on the other
         const g = c.createLinearGradient(j * w, 0, (j + 1) * w, 0);
         g.addColorStop(0, 'rgba(0,0,0,0.25)');
         g.addColorStop(0.35, 'rgba(255,255,255,0.12)');
@@ -83,7 +74,6 @@ function roofTiles(base: string) {
         g.addColorStop(1, 'rgba(0,0,0,0.25)');
         c.fillStyle = g;
         c.fillRect(j * w, i * h, w, h);
-        // overlap shadow at the lower edge of each row
         const v = c.createLinearGradient(0, i * h, 0, (i + 1) * h);
         v.addColorStop(0, 'rgba(0,0,0,0)');
         v.addColorStop(0.8, 'rgba(0,0,0,0.05)');
@@ -113,7 +103,6 @@ function grass() {
   });
 }
 
-/** Square tiles with grout lines; `n` tiles per metre. */
 function tiles(base: string, n: number, seed: number, grout = 'rgba(0,0,0,0.25)') {
   return canvas((c, s) => {
     const r = rng(seed);
@@ -133,7 +122,6 @@ function tiles(base: string, n: number, seed: number, grout = 'rgba(0,0,0,0.25)'
   });
 }
 
-/** Wood planks along x; `n` planks per metre, with staggered ends. */
 function planks(base: string, n: number, seed: number) {
   return canvas((c, s) => {
     const r = rng(seed);
@@ -144,7 +132,6 @@ function planks(base: string, n: number, seed: number) {
         const len = s * (0.5 + r() * 0.6);
         c.fillStyle = shade(base, 0.85 + r() * 0.25);
         c.fillRect(x, i * h, len, h);
-        // grain
         for (let k = 0; k < 6; k++) {
           c.strokeStyle = `rgba(0,0,0,${0.04 + r() * 0.06})`;
           const y = i * h + r() * h;
@@ -204,7 +191,6 @@ function make() {
     roof: material(tex(roofTiles('#6e3b26')), 0.8, 3, { side: THREE.DoubleSide }),
     grass: material(tex(grass()), 1),
     pavers: material(tex(pavers()), 0.95, 1),
-    // terrace boards run north–south (plan y), along the house walls (photos)
     deck: material(rotated(tex(planks('#7a5f45', 7, 4))), 0.85, 1),
     tileGrey: material(tex(tiles('#8d8f90', 1.6667, 21)), 0.35),
     tileBeige: material(tex(tiles('#d9cdb3', 1.6667, 22)), 0.4),
@@ -216,12 +202,10 @@ function make() {
     epoxy: material(tex(speckle('#b9bcc0')), 0.4),
   };
 }
-/** Shared textured materials (created on first use, in the browser only). */
 export function textured() {
   return (cache ??= make());
 }
 
-/** Picks a floor material from the room's finish text (photos → data). */
 export function floorMaterial(finish: string | undefined): THREE.Material | null {
   if (!finish) return null;
   const f = finish.toLowerCase();
@@ -239,9 +223,7 @@ export function floorMaterial(finish: string | undefined): THREE.Material | null
   return null;
 }
 
-/** Roof-plane UVs in metres: u along the eave, v up the slope (true length). */
 export function slopeUV(pts: [number, number][], z: number[], scale: number) {
-  // fit z = a·x + b·y + c through the first three points
   const [p0, p1, p2] = pts;
   let a = 0;
   let b = 0;
@@ -261,10 +243,6 @@ export function slopeUV(pts: [number, number][], z: number[], scale: number) {
   return pts.map(([x, y]) => [(x * along[0] + y * along[1]) * scale, (x * up[0] + y * up[1]) * scale * stretch] as [number, number]);
 }
 
-/**
- * Paint colour from a Latvian wall-finish text ("Gaiši pelēka krāsa", "… augšā krēmkrāsa"): the colour
- * of the upper / main part. null when the text names no colour (tiles, panelling …).
- */
 export function paintColor(finish: string | undefined): string | null {
   if (!finish) return null;
   let f = finish.toLowerCase();
@@ -286,7 +264,6 @@ export function paintColor(finish: string | undefined): string | null {
   return null;
 }
 
-/** Ceiling material from its finish text: board panelling as wood, otherwise white plaster. */
 export function ceilingMaterial(finish: string | undefined): THREE.Material {
   const f = (finish ?? '').toLowerCase();
   if (/dēl|koka|panel|līst/.test(f)) return textured().pineLight;

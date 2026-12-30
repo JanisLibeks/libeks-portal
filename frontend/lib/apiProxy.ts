@@ -1,16 +1,3 @@
-/**
- * Pure logic of the Cloudflare Worker proxy that forwards /api/* (and the budget app, /budget/*) to the
- * backend on the Pi. The backend proxies /budget/* on to the separate "Libeks Budget" HA app.
- *
- * Browser ──► libeks.eu (Cloudflare Access: user login) ──► this proxy ──► api.libeks.eu (Access: service token)
- *
- * - The user's identity is the Access JWT Cloudflare puts in `cf-access-jwt-assertion` on the incoming request.
- *   It is forwarded as `X-Portal-User-Jwt` (the backend verifies its signature).
- * - The service token (`CF-Access-Client-Id/Secret`) lets the request through Access on api.libeks.eu.
- * - Only an allowlist of client headers is forwarded; anything the client sends that could spoof identity
- *   (x-portal-user-jwt, cf-access-*, cookies, authorization …) is dropped.
- */
-
 export interface ProxyEnv {
   API_ORIGIN?: string;
   ACCESS_CLIENT_ID?: string;
@@ -19,24 +6,19 @@ export interface ProxyEnv {
 
 export const ALLOWED_METHODS = new Set(['GET', 'POST']);
 
-/** Client headers that are safe to pass through. Everything else is dropped. */
 export const FORWARDED_HEADERS = ['accept', 'accept-language', 'content-type', 'user-agent', 'if-none-match', 'if-modified-since'];
 
-/** Upstream response headers passed back to the browser. */
 export const RETURNED_HEADERS = ['content-type', 'etag', 'retry-after'];
 
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
-/** The budget app (HTML, assets, its own API) lives under this prefix. */
 export const BUDGET_PREFIX = '/budget';
-/** Backend allows the budget app 60 s; wait a little longer for the response headers. */
 export const BUDGET_TIMEOUT_MS = 65_000;
 
 export function isBudgetPath(pathname: string): boolean {
   return pathname === BUDGET_PREFIX || pathname.startsWith(`${BUDGET_PREFIX}/`);
 }
 
-/** Budget app response headers passed back (its own CSP and cache policy included). */
 export const BUDGET_RETURNED_HEADERS = [
   'content-type',
   'content-language',
@@ -50,10 +32,6 @@ export const BUDGET_RETURNED_HEADERS = [
   'content-security-policy',
 ];
 
-/**
- * Worker responses don't get public/_headers (that file only applies to static assets), so the
- * budget responses get the portal's security headers here. The CSP comes from the budget app.
- */
 export const BUDGET_SECURITY_HEADERS: Record<string, string> = {
   'strict-transport-security': 'max-age=31536000',
   'x-content-type-options': 'nosniff',
@@ -61,7 +39,6 @@ export const BUDGET_SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
 };
-/** Used only when the budget app sent no CSP of its own. */
 export const BUDGET_FALLBACK_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
 export function json(status: number, body: unknown): Response {
@@ -71,11 +48,6 @@ export function json(status: number, body: unknown): Response {
   });
 }
 
-/**
- * The user's Cloudflare Access JWT. Access puts it in the `cf-access-jwt-assertion` header for
- * proxied origins, but for Workers on a custom domain only the `CF_Authorization` cookie carries it.
- * Either way the backend verifies signature, issuer and audience, so a forged value is rejected there.
- */
 export function userAssertion(request: Request): string | null {
   const header = request.headers.get('cf-access-jwt-assertion');
   if (header) return header;
@@ -90,9 +62,6 @@ export function userAssertion(request: Request): string | null {
   return null;
 }
 
-/**
- * Builds the request to send upstream, or a Response to return immediately (error).
- */
 export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Promise<Request | Response> {
   if (!env.API_ORIGIN || !env.ACCESS_CLIENT_ID || !env.ACCESS_CLIENT_SECRET) {
     return json(500, { error: 'proxy_not_configured' });
@@ -106,8 +75,6 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
 
   const incoming = new URL(request.url);
 
-  // CSRF protection for state-changing requests: only the portal's own pages may POST,
-  // and only JSON (a cross-site HTML form can't send application/json).
   if (request.method === 'POST') {
     if (request.headers.get('origin') !== incoming.origin) return json(403, { error: 'forbidden' });
     const contentType = request.headers.get('content-type') ?? '';
@@ -138,27 +105,15 @@ export async function buildUpstreamRequest(request: Request, env: ProxyEnv): Pro
     method: request.method,
     headers,
     body,
-    // Never follow redirects: an Access login redirect upstream means the service token was rejected.
     redirect: 'manual',
   });
 }
 
-/**
- * Private pages of the "Shēmas" app (admin-uploaded HTML with inline scripts), opened as full pages.
- * Whatever the backend sends, they always get a CSP sandbox: an opaque origin, so their scripts can't
- * use the portal's cookies, storage or API. Same policy as backend/src/apps/docs/routes.ts.
- */
 export const DOCS_VIEW_PREFIX = '/api/apps/docs/view/';
 export const DOCS_VIEW_CSP =
   "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals; " +
   "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
-/**
- * Plāns drawing images (large JPEGs behind ETags) and Skati panorama files (content-addressed: a cached
- * panorama /api/plans/pano/<sha>.<ext>, a render result /api/plans/renders/<job>/<file>) may be cached by the
- * browser: their upstream cache-control is passed through. Only these image paths — every other response stays no-store.
- * A shared-cache directive (public / s-maxage) is never passed on: the images are private.
- */
 export const PLANS_DRAWING_PREFIX = '/api/plans/drawings/';
 
 const PLANS_PANO = /^\/api\/plans\/(pano\/[0-9a-f]{40}\.(webp|png|jpe?g)|renders\/r-[0-9a-f]{12}\/[a-z]+\.(webp|png))$/;
@@ -167,10 +122,8 @@ export function isPlansDrawingImage(pathname: string): boolean {
   return (pathname.startsWith(PLANS_DRAWING_PREFIX) && pathname.length > PLANS_DRAWING_PREFIX.length) || PLANS_PANO.test(pathname);
 }
 
-/** Turns the upstream response into the response for the browser. */
 export function toClientResponse(upstream: Response, pathname = ''): Response {
   const drawing = isPlansDrawingImage(pathname);
-  // 304 Not Modified (ETag revalidation) is not a redirect; only drawing images use it
   const notModified = upstream.status === 304 && drawing;
   if (upstream.status >= 300 && upstream.status < 400 && !notModified) {
     return json(502, { error: 'upstream_auth_failed' });
@@ -193,7 +146,6 @@ export function toClientResponse(upstream: Response, pathname = ''): Response {
   return new Response(notModified ? null : upstream.body, { status: upstream.status, headers });
 }
 
-/** Long-lived Server-Sent Events endpoint: the timeout must only cover the wait for response headers. */
 export const STREAM_PATH = '/api/apps/ha/stream';
 
 export function isStreamRequest(request: Request): boolean {
@@ -208,7 +160,6 @@ function withSecurityHeaders(res: Response): Response {
   return res;
 }
 
-/** Budget app unreachable: a small page for navigations, JSON for its API calls. */
 export function budgetUnavailable(request: Request): Response {
   if (!wantsHtml(request)) return withSecurityHeaders(json(502, { error: 'budget_unavailable' }));
   const html =
@@ -221,10 +172,6 @@ export function budgetUnavailable(request: Request): Response {
   return withSecurityHeaders(res);
 }
 
-/**
- * Budget app response for the browser. Redirects pass only within /budget on this origin (e.g.
- * /budget → /budget/); any other redirect (Access login on api.libeks.eu) means the service token failed.
- */
 export function toBudgetResponse(upstream: Response, request: Request): Response {
   const headers = new Headers();
   if (upstream.status >= 300 && upstream.status < 400) {
@@ -253,7 +200,6 @@ export async function proxy(request: Request, env: ProxyEnv, fetchImpl: typeof f
   if (upstream instanceof Response) return isBudgetPath(new URL(request.url).pathname) ? withSecurityHeaders(upstream) : upstream;
 
   if (isBudgetPath(new URL(upstream.url).pathname)) {
-    // Timeout only for the response headers; the backend bounds the rest.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), BUDGET_TIMEOUT_MS);
     try {
@@ -267,7 +213,6 @@ export async function proxy(request: Request, env: ProxyEnv, fetchImpl: typeof f
   }
 
   if (isStreamRequest(request)) {
-    // Abort only if the headers don't arrive in time; once streaming, the body may stay open for hours.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
     try {

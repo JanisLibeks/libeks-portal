@@ -20,13 +20,10 @@ type Status =
   | { kind: 'done'; text: string; summary?: string; ok: boolean; message: string; link?: { label: string; to: string } }
   | { kind: 'choices'; text: string; intent: VoiceIntent; value?: number; choices: VoiceTarget[] };
 
-/** Fingerprint sheet for a secure device (design "Gala-Balss"). */
 interface SecureAsk {
   title: string;
   text: string;
-  /** when the phone's fingerprint prompt opened (the step-up challenge is valid 60 s) */
   startedAt: number | null;
-  /** the browser wants a tap first (no user gesture after speaking) */
   needsTap: boolean;
   expired: boolean;
 }
@@ -37,10 +34,6 @@ const lowerFirst = (s: string) => (s ? s[0]!.toLocaleLowerCase('lv') + s.slice(1
 const cap = (s: string) => (s ? s[0]!.toLocaleUpperCase('lv') + s.slice(1) : s);
 const clock = (d: Date) => d.toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' });
 
-/**
- * /balss — voice commands (phone only; the wall display has no microphone).
- * Speech → text → deterministic parser → the normal action API (fingerprint, approvals, kill switch).
- */
 export function VoicePage() {
   const me = useMe();
   const q = useHaEntities();
@@ -62,7 +55,6 @@ export function VoicePage() {
     saveLastVoice(localStore(), { text, result: [s.summary, s.message].filter(Boolean).join(' · '), ok: s.ok, at: new Date().toISOString() });
   };
 
-  /** Runs the targets one after another (several = "all lights in …", never secure devices). */
   const execute = async (
     text: string,
     intent: VoiceIntent,
@@ -70,7 +62,6 @@ export function VoicePage() {
     label: string,
     group: boolean,
     value: number | undefined,
-    /** fingerprint sheet title, e.g. "Atvērt garāžas vārtus?" */
     question: string,
   ) => {
     const summary = `${intentText(intent, value)} — ${label}`;
@@ -119,7 +110,6 @@ export function VoicePage() {
         finish(text, { summary: label, ok: false, message: t.voice.expired });
         return;
       }
-      // Prompt refused at once = the browser wants a tap (no gesture since speaking): ask for one
       if (out.kind === 'cancelled' && openedAt > 0 && Date.now() - openedAt < 1500) {
         retry.current = () => void attempt();
         setSecure((s) => s && { ...s, needsTap: true, startedAt: null });
@@ -142,7 +132,6 @@ export function VoicePage() {
     finish(text, { ok: false, message: t.voice.cancelled });
   };
 
-  // a plain function: useSpeech keeps the latest one, so it always sees the current entities
   const handle = (alternatives: string[]) => {
     if (!entities) {
       waiting.current = alternatives;
@@ -151,7 +140,6 @@ export function VoicePage() {
     const { text, result } = parseBest(alternatives, entities);
     switch (result.kind) {
       case 'ok': {
-        // a single device: its own name; a group: the words the user said ("Ēdamzonas gaismas")
         const one = result.targets.length === 1 && !result.group ? result.targets[0]!.entity : null;
         const question = `${cap(intentText(result.intent, result.value))} ${lowerFirst(groupLabel(text))}?`;
         void execute(text, result.intent, result.targets, one ? one.name : result.label, result.group, result.value, question);
@@ -180,7 +168,6 @@ export function VoicePage() {
 
   const speech = useSpeech(handle);
 
-  // a command spoken before the device list arrived
   useEffect(() => {
     if (entities && waiting.current) {
       const alts = waiting.current;
@@ -190,8 +177,6 @@ export function VoicePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entities]);
 
-  // Opened from the app-icon shortcut or the Māja mic button: try to listen at once.
-  // Browsers may require a tap first — then only the big mic button is shown (no error).
   const auto = /[?&](src=shortcut|auto=1)/.test(location.search);
   const autoTried = useRef(false);
   useEffect(() => {
@@ -201,7 +186,6 @@ export function VoicePage() {
     speech.start();
   }, [auto, speech, me.data?.isKiosk]);
 
-  // countdown of the fingerprint challenge
   useEffect(() => {
     if (!secure?.startedAt) return;
     const id = setInterval(() => setNow(Date.now()), 500);
@@ -339,7 +323,6 @@ export function VoicePage() {
         <p className="mt-0.5">{t.voice.shortcutText}</p>
       </aside>
 
-      {/* thumb zone: the microphone */}
       <div className="sticky bottom-0 -mx-4 mt-auto flex flex-col items-center gap-2.5 border-t border-line bg-bg/92 px-4 pt-4 pb-[max(env(safe-area-inset-bottom),1rem)] backdrop-blur-md sm:-mx-6">
         {speech.supported ? (
           <>
@@ -407,7 +390,6 @@ export function VoicePage() {
   );
 }
 
-/** "Sapratu: izslēgt — Ēdamzonas gaismas" while running, then the result (✓ / error). */
 function StatusPanel({ status, interim }: { status: Status; interim: string }) {
   if (status.kind === 'idle' && !interim) return null;
   const tone =
@@ -446,7 +428,6 @@ function StatusPanel({ status, interim }: { status: Status; interim: string }) {
   );
 }
 
-/** HUD: rings and radial level bars around the microphone (the bars move while listening). */
 function MicOrb({ listening }: { listening: boolean }) {
   const S = 210;
   const c = S / 2;

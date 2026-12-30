@@ -6,7 +6,6 @@ import { bookPage, bookPreview } from './book.js';
 import { applyDecisions, pendingProposals } from './proposals.js';
 
 export const CAR_SYNC_PATH = '/api/car/sync';
-/** One sync request: up to MAX_RECORDS_PER_SYNC records (each ≤ 1 MiB, normally a few KiB). */
 export const CAR_SYNC_BODY_LIMIT = 8 * 1024 * 1024;
 
 export interface CarRouteDeps {
@@ -19,19 +18,13 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
   return Array.isArray(v) ? v[0] : v;
 };
 
-/** "Bearer lc_…" → token. */
 export function bearer(req: FastifyRequest): string | undefined {
   const m = /^Bearer\s+(\S+)$/i.exec(header(req, 'authorization') ?? '');
   return m?.[1];
 }
 
-/**
- * Phone upload. Authentication happens in the app's onRequest hook (Access service JWT + device token);
- * `req.carDevice` is the device id.
- */
 export function registerCarSyncRoute(app: FastifyInstance, deps: CarRouteDeps): void {
   app.post<{ Body: { records?: unknown; proposals?: { decisions?: unknown } } }>(CAR_SYNC_PATH, { bodyLimit: CAR_SYNC_BODY_LIMIT }, async (req, reply) => {
-    // Only a phone that passed the device-token check may upload (defence in depth for the auth hook).
     if (req.carDevice === null) return reply.code(401).send({ error: 'bad_device_token' });
     const records = req.body?.records;
     const proposals = req.body?.proposals;
@@ -56,7 +49,6 @@ export function registerCarSyncRoute(app: FastifyInstance, deps: CarRouteDeps): 
   });
 }
 
-/** /api/apps/car/* — the Auto tile. Admins only. */
 export function registerCarRoutes(app: FastifyInstance, deps: CarRouteDeps): void {
   app.register(async (scope) => {
     scope.addHook('preHandler', async (req, reply) => {
@@ -82,14 +74,12 @@ export function registerCarRoutes(app: FastifyInstance, deps: CarRouteDeps): voi
 
     scope.get<{ Params: { car: string } }>('/api/apps/car/cars/:car/faults', async (req) => ({ faults: faultHistory(deps.db, req.params.car) }));
 
-    // History feed: diagnostics records + the book's automatic service / coding / cleared-fault entries.
     scope.get<{ Params: { car: string }; Querystring: { kind?: string; limit?: string; offset?: string } }>('/api/apps/car/cars/:car/feed', async (req, reply) => {
       const kind = req.query.kind;
       if (kind && !(FEED_FILTERS as readonly string[]).includes(kind)) return reply.code(400).send({ error: 'bad_kind' });
       return historyFeed(deps.db, req.params.car, { kind, limit: Number(req.query.limit) || 30, offset: Number(req.query.offset) || 0 });
     });
 
-    // ---- service book (read-only; reminders are not synced by the phone)
     scope.get<{ Params: { car: string } }>('/api/apps/car/cars/:car/book', async (req) => bookPage(deps.db, req.params.car, deps.now()));
 
     scope.get<{ Params: { car: string; id: string; att: string } }>('/api/apps/car/cars/:car/book/:id/attachments/:att', async (req, reply) => {
@@ -102,14 +92,12 @@ export function registerCarRoutes(app: FastifyInstance, deps: CarRouteDeps): voi
         .send(img.bytes);
     });
 
-    // ---- devices (phones allowed to upload)
     scope.get('/api/apps/car/devices', async () => ({ devices: listDevices(deps.db) }));
 
     scope.post<{ Body: { name?: unknown } }>('/api/apps/car/devices', async (req, reply) => {
       const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 60) : '';
       if (!name) return reply.code(400).send({ error: 'invalid_name' });
       const { device, token } = createDevice(deps.db, name, req.user!.email, deps.now());
-      // The token is shown once; only its hash is stored.
       return reply.code(201).send({ device, token });
     });
 

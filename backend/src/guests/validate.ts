@@ -29,7 +29,6 @@ export interface GuestInput {
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** Clock skew tolerance for validFrom slightly in the past (form filled in a minute ago). */
 const PAST_TOLERANCE_MS = 10 * 60 * 1000;
 
 const parseDate = (v: unknown): Date | null => {
@@ -38,10 +37,6 @@ const parseDate = (v: unknown): Date | null => {
   return Number.isNaN(t) ? null : new Date(t);
 };
 
-/**
- * Validates a guest invitation. `exposed` = entity IDs the portal currently exposes;
- * guests can only get devices from that set.
- */
 export function parseGuestInput(body: GuestInputBody, now: Date, exposed: ReadonlySet<string>): Parsed<GuestInput> {
   const email = cleanEmail(body.email);
   if (!email) return { ok: false, error: 'invalid_email' };

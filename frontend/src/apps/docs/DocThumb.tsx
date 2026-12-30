@@ -1,6 +1,5 @@
 import { rgba } from '../../components/hud/rings';
 
-/** Decorative diagram preview for a Shēmas card (the real pages can't be framed: frame-ancestors 'none'). */
 export function DocThumb({ seed, color }: { seed: string; color: string }) {
   let s = [...seed].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 233280, 7);
   const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;

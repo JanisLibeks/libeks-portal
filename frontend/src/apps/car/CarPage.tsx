@@ -23,7 +23,6 @@ const DOT: Record<Tone, string> = {
   muted: 'bg-muted',
 };
 
-/** Auto tile: synced Libeks Car diagnostics (admins only, read-only). */
 export function CarPage() {
   return useTheme() === 'hud' ? <CarHud /> : <CarClassic />;
 }

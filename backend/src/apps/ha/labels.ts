@@ -1,14 +1,11 @@
 import type { HaApi } from '../../ha/client.js';
 
-/** Members of Home Assistant labels, by label name. */
 export type LabelMembers = ReadonlyMap<string, ReadonlySet<string>>;
 
 export interface LabelSource {
-  /** Current members of every configured label (cached; never throws). */
   members(): Promise<LabelMembers>;
 }
 
-/** Only plain label names are templated; anything else could break out of the Jinja string. */
 export const SAFE_LABEL = /^[\p{L}\p{N} _-]{1,64}$/u;
 
 export function labelTemplate(label: string): string {
@@ -16,7 +13,6 @@ export function labelTemplate(label: string): string {
   return `{{ label_entities('${label}') | tojson }}`;
 }
 
-/** Parses the template output: a JSON array of entity IDs. Anything else → empty. */
 export function parseEntityList(text: string): string[] {
   try {
     const v: unknown = JSON.parse(text);
@@ -26,10 +22,6 @@ export function parseEntityList(text: string): string[] {
   }
 }
 
-/**
- * Resolves label members through HA's template API, at most once per `refreshMs`.
- * On error the last known members are kept and the problem is logged once per label.
- */
 export class LabelResolver implements LabelSource {
   private cache = new Map<string, Set<string>>();
   private fetchedAt = -Infinity;

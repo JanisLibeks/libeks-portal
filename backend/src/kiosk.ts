@@ -4,17 +4,10 @@ import { extname, join, normalize, sep } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { User } from './db.js';
 
-/**
- * Local kiosk (wall display): a second listener on the home network that serves the portal frontend
- * and the HA API without Cloudflare Access. The wall pairs once by opening /kiosk?key=<kiosk_key>,
- * which stores a cookie; every API request then needs that cookie and a private source address.
- */
-
 export const KIOSK_USER: User = { email: 'siena@kiosk.local', isAdmin: false, displayName: 'Siena', kiosk: true };
 export const KIOSK_COOKIE = 'libeks_kiosk';
 export const MIN_KIOSK_KEY = 16;
 
-/** The cookie holds a hash of the key, not the key itself. */
 export const kioskToken = (key: string) => createHash('sha256').update(`libeks-kiosk:${key}`).digest('base64url');
 
 export function sameSecret(a: string, b: string): boolean {
@@ -31,7 +24,6 @@ export function readCookie(header: string | undefined, name: string): string | u
   return undefined;
 }
 
-/** Home network / Docker addresses only (RFC 1918, loopback, link-local, IPv6 ULA). */
 export function isPrivateAddress(ip: string): boolean {
   const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
   const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(v4);
@@ -43,7 +35,6 @@ export function isPrivateAddress(ip: string): boolean {
   return l === '::1' || l.startsWith('fc') || l.startsWith('fd') || l.startsWith('fe80:');
 }
 
-/** Is this request from the paired wall display? */
 export function kioskAllowed(req: FastifyRequest, key: string): boolean {
   if (!isPrivateAddress(req.ip)) return false;
   const cookie = readCookie(req.headers.cookie, KIOSK_COOKIE);
@@ -70,7 +61,6 @@ async function sendFile(reply: FastifyReply, path: string, immutable: boolean) {
     .send(body);
 }
 
-/** Pairing page + the built frontend (SPA: unknown paths serve index.html). */
 export function registerKioskRoutes(app: FastifyInstance, opts: { key: string; staticDir: string }) {
   const root = normalize(opts.staticDir);
 

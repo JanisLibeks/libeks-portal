@@ -19,8 +19,6 @@ const st = (id: string, state = 'off', attributes: Record<string, unknown> = {})
   last_changed: T,
 });
 
-// ---------- labels ----------
-
 test('labelTemplate builds a label_entities template and rejects unsafe names', () => {
   assert.equal(labelTemplate('portal-confirm'), "{{ label_entities('portal-confirm') | tojson }}");
   assert.equal(labelTemplate('Vārti 2'), "{{ label_entities('Vārti 2') | tojson }}");
@@ -51,17 +49,17 @@ test('LabelResolver caches for refreshMs, keeps last value on error, logs once',
   let m = await r.members();
   assert.deepEqual([...(m.get('portal') ?? [])], ['light.a']);
   assert.deepEqual([...(m.get('portal-secure') ?? [])], ['cover.g']);
-  assert.equal(calls, 2); // duplicate label resolved once
+  assert.equal(calls, 2);
   now = 30_000;
   await r.members();
-  assert.equal(calls, 2); // cached
+  assert.equal(calls, 2);
   now = 61_000;
   fail = true;
   m = await r.members();
-  assert.deepEqual([...(m.get('portal') ?? [])], ['light.a']); // last known kept
+  assert.deepEqual([...(m.get('portal') ?? [])], ['light.a']);
   now = 130_000;
   await r.members();
-  assert.equal(warnings.length, 2); // once per label, not per refresh
+  assert.equal(warnings.length, 2);
 });
 
 test('buildPolicy merges options and labels', () => {
@@ -83,8 +81,6 @@ test('buildPolicy merges options and labels', () => {
   assert.deepEqual([...p.confirm].sort(), ['light.w', 'switch.c']);
   assert.deepEqual([...p.secure].sort(), ['switch.gate', 'switch.s']);
 });
-
-// ---------- notifications ----------
 
 test('formatActionMessage and notifyTarget', () => {
   assert.equal(formatActionMessage('Jānis', 'Virtuve', 'turn_on'), 'Jānis: Virtuve — ieslēgt');
@@ -111,7 +107,7 @@ test('HaNotifier respects notify_on and never throws', async () => {
   const log = { warn: (_o: object, m: string) => warns.push(m) };
   const input = { who: 'J', entityName: 'Virtuve', action: 'toggle', secure: false };
   new HaNotifier(ha, 'notify.phone', 'all', log).actionDone(input);
-  new HaNotifier(ha, 'notify.phone', 'secure', log).actionDone(input); // skipped: not secure
+  new HaNotifier(ha, 'notify.phone', 'secure', log).actionDone(input);
   new HaNotifier(ha, 'notify.phone', 'secure', log).actionDone({ ...input, secure: true });
   new HaNotifier(ha, 'notify.phone', 'none', log).actionDone({ ...input, secure: true });
   new HaNotifier(ha, 'notify.broken', 'all', log).actionDone(input);
@@ -131,7 +127,7 @@ test('notify_from filters by who acted', async () => {
   guestsOnly.actionDone({ ...gate, who: 'Lietotājs', by: 'user' });
   guestsOnly.actionDone({ ...gate, who: 'Siena', by: 'kiosk' });
   guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest' });
-  guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest', secure: false }); // light: not a gate
+  guestsOnly.actionDone({ ...gate, who: 'Pēteris (viesis)', by: 'guest', secure: false });
   const others = new HaNotifier(ha, 'notify.phone', 'all', log, 'others');
   others.actionDone({ ...gate, who: 'Admins', by: 'admin' });
   others.actionDone({ ...gate, who: 'Lietotājs', by: 'user' });
@@ -141,8 +137,6 @@ test('notify_from filters by who acted', async () => {
   assert.equal(parseNotifyFrom('others'), 'others');
   assert.equal(fromAllowed('everyone', 'admin'), true);
 });
-
-// ---------- API: labels, kill switch, notifications, display name ----------
 
 let privateKey: CryptoKey;
 let verifier: AccessVerifier;
@@ -155,7 +149,6 @@ interface Opts {
   labels?: Record<string, string[]>;
   killSwitch?: string;
   notifyService?: string;
-  /** client IPs that count as the home network */
   homeIps?: string[];
 }
 
@@ -224,11 +217,9 @@ test('entities come from labels; secure label → requiresStepUp + requiresConfi
   const light = body.entities.find((e) => e.entityId === 'light.a')!;
   assert.equal(light.requiresStepUp, false);
 
-  // label member may be controlled; secure one needs confirm
   assert.equal((await act(app, 'user@example.com', { entityId: 'light.a', action: 'toggle' })).statusCode, 200);
   assert.equal((await act(app, 'user@example.com', { entityId: 'switch.gate', action: 'toggle' })).statusCode, 409);
   assert.equal((await act(app, 'user@example.com', { entityId: 'switch.gate', action: 'toggle', confirm: true })).statusCode, 200);
-  // not labelled, not whitelisted
   assert.equal((await act(app, 'user@example.com', { entityId: 'light.hidden', action: 'toggle' })).statusCode, 403);
 });
 
@@ -252,7 +243,6 @@ test('remote access off → everything from outside is 503 (audited); /api/me st
   assert.deepEqual(me.remote, { enabled: false, atHome: false, canTurnOff: false, canTurnOn: false, ip: '198.51.100.1' });
   assert.equal((await app.inject({ url: '/api/health' })).statusCode, 200);
 
-  // from the home network everything keeps working
   const home = await hdrs('user@example.com', '203.0.113.7');
   const ent = (await app.inject({ url: '/api/apps/ha/entities', headers: home })).json() as { remoteEnabled: boolean; entities: { controls: string[] }[] };
   assert.equal(ent.remoteEnabled, true);
@@ -272,7 +262,7 @@ test('remote access switch: admins turn it off anywhere, on only from home', asy
 
   const me = (await app.inject({ url: '/api/me', headers: await hdrs('admin@example.com', '198.51.100.1') })).json() as { remote: Record<string, boolean> };
   assert.deepEqual(me.remote, { enabled: true, atHome: false, canTurnOff: true, canTurnOn: false, ip: '198.51.100.1' });
-  assert.equal((await post('user@example.com', false)).statusCode, 403); // not an admin
+  assert.equal((await post('user@example.com', false)).statusCode, 403);
 
   const off = await post('admin@example.com', false, '198.51.100.1');
   assert.equal(off.statusCode, 200);

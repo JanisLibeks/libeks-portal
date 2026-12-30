@@ -26,7 +26,6 @@ describe('buildUpstreamRequest', () => {
     const r = new Request('https://libeks.eu/api/me', { headers: { cookie: 'foo=1; CF_Authorization=cookie-jwt; bar=2' } });
     const up = (await buildUpstreamRequest(r, env)) as Request;
     expect(up.headers.get('x-portal-user-jwt')).toBe('cookie-jwt');
-    // the cookie itself is still never forwarded upstream
     expect(up.headers.get('cookie')).toBeNull();
   });
 
@@ -94,7 +93,6 @@ describe('buildUpstreamRequest', () => {
     expect(up.headers.get('cookie')).toBeNull();
     expect(up.headers.get('authorization')).toBeNull();
     expect(up.headers.get('x-custom')).toBeNull();
-    // the incoming assertion itself is not forwarded under its own name
     expect(up.headers.get('cf-access-jwt-assertion')).toBeNull();
     expect(up.headers.get('accept')).toBe('application/json');
   });
@@ -206,16 +204,12 @@ describe('toClientResponse / proxy', () => {
     expect(res.headers.get('cache-control')).toBe('private, max-age=86400');
     expect(res.headers.get('etag')).toBe('"abc"');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-    // ETag revalidation passes through instead of being taken for an Access redirect
     const nm = await proxy(req('/api/plans/drawings/tp1', { headers: { 'if-none-match': '"abc"' } }), env, img('private, max-age=86400', 304));
     expect(nm.status).toBe(304);
-    // a shared-cache directive is not passed on
     expect((await proxy(req('/api/plans/drawings/tp1'), env, img('public, max-age=60'))).headers.get('cache-control')).toBe('no-store');
-    // the list, the house and every other path stay no-store, and a 304 elsewhere is still an error
     expect((await proxy(req('/api/plans/drawings'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
     expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60'))).headers.get('cache-control')).toBe('no-store');
     expect((await proxy(req('/api/plans/house'), env, img('private, max-age=60', 304))).status).toBe(502);
-    // Skati panorama files and render results (content-addressed) are cached too; their lists are not
     const long = 'private, max-age=31536000, immutable';
     expect((await proxy(req(`/api/plans/pano/${'a'.repeat(40)}.webp`), env, img(long))).headers.get('cache-control')).toBe(long);
     expect((await proxy(req('/api/plans/renders/r-0123456789ab/pano.webp'), env, img(long))).headers.get('cache-control')).toBe(long);

@@ -74,10 +74,7 @@ async function post(app: ReturnType<typeof setup>['app'], email: string, body: u
 }
 
 const auditRows = (db: ReturnType<typeof setup>['db']) =>
-  // node:sqlite rows have a null prototype; spread into plain objects for deepEqual
   (db.prepare('SELECT email, action, target, result, ip FROM audit_log ORDER BY id').all() as Record<string, string>[]).map((r) => ({ ...r }));
-
-// ---- unit: action mapping ----
 
 test('toServiceCall maps actions to HA services', () => {
   assert.deepEqual(toServiceCall('switch.a', 'toggle'), { domain: 'switch', service: 'toggle', data: { entity_id: 'switch.a' } });
@@ -94,7 +91,7 @@ test('toServiceCall maps actions to HA services', () => {
 test('toServiceCall rejects unsupported actions and bad values', () => {
   for (const [id, action, value] of [
     ['light.a', 'open', undefined],
-    ['lock.a', 'toggle', undefined], // locks are read-only
+    ['lock.a', 'toggle', undefined],
     ['light.a', 'set_brightness', 0],
     ['light.a', 'set_brightness', 101],
     ['light.a', 'set_brightness', 50.5],
@@ -117,7 +114,6 @@ test('needsConfirm / isSecure: gate/garage/door covers, configured and secure en
   const configured = buildPolicy({ whitelist: [], confirmEntities: ['switch.vartu_motors'], secureEntities: ['switch.pagalma'] }, new Map());
   assert.equal(needsConfirm(s('switch.vartu_motors'), configured), true);
   assert.equal(isSecure(s('switch.vartu_motors'), configured), false);
-  // secure implies confirmation until the fingerprint step-up exists
   assert.equal(needsConfirm(s('switch.pagalma'), configured), true);
   assert.equal(isSecure(s('switch.pagalma'), configured), true);
   assert.deepEqual(controlsFor('lock.x'), []);
@@ -131,8 +127,6 @@ test('RateLimiter allows `limit` per window', () => {
   assert.equal(r.allow('b', 20), true);
   assert.equal(r.allow('a', 1500), true);
 });
-
-// ---- API ----
 
 test('user toggles a whitelisted switch → HA service call + audit', async () => {
   const { app, db, calls } = setup();

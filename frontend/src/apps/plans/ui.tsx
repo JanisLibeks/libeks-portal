@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-/** Toggle / filter pill (≥ 44 px tall). */
 export function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
@@ -14,7 +13,6 @@ export function Pill({ on, onClick, children }: { on: boolean; onClick: () => vo
   );
 }
 
-/** A horizontally scrolling row of pills. */
 export function PillRow({ children }: { children: ReactNode }) {
   return <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">{children}</div>;
 }
@@ -55,7 +53,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export const inputCls = 'h-11 w-full rounded-xl border border-line bg-bg px-3 text-base text-text focus:border-accent focus:outline-none';
 export const areaCls = 'min-h-24 w-full rounded-xl border border-line bg-bg px-3 py-2 text-base text-text focus:border-accent focus:outline-none';
 
-/** Card that opens details on tap. */
 export function Card({ onClick, children, highlight }: { onClick: () => void; children: ReactNode; highlight?: boolean }) {
   return (
     <button
@@ -80,7 +77,6 @@ export function Section({ title, children, aside }: { title: string; children: R
   );
 }
 
-/** Parses "from–to" pairs typed into two number inputs; null when empty or invalid. */
 export function parseRange(a: string, b: string): [number, number] | null {
   if (a.trim() === '' && b.trim() === '') return null;
   const x = Number(a.trim() === '' ? b : a);

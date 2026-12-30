@@ -15,13 +15,10 @@ export interface AdminRouteDeps {
   policy: () => Promise<EntityPolicy>;
   approvalGuard?: ApprovalGuard;
   now: () => Date;
-  /** fingerprint step-up; with it, a guest grant that includes a secure device needs the admin's fingerprint */
   stepUp?: StepUpGate;
-  /** current HA states (to tell gate/garage/door covers apart); required together with stepUp */
   ha?: Pick<HaApi, 'getStates'>;
 }
 
-/** Step-up binding for creating a guest: bound to the guest's email (60 s, single use). */
 export const guestStepUpBinding = (email: string) => ({ entityId: `guest:${email}`, action: 'create_guest' });
 
 const STATUSES: ApprovalStatus[] = ['pending', 'approved', 'denied', 'expired', 'failed'];
@@ -35,7 +32,6 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
 const fmtLv = (iso: string) =>
   new Date(iso).toLocaleString('lv-LV', { timeZone: 'Europe/Riga', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/** /api/admin/* — admins only (403 for everyone else, guests included). */
 export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps): void {
   const guard = deps.approvalGuard ?? ALLOW_ALL;
 
@@ -44,7 +40,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
       if (!req.user?.isAdmin) return reply.code(403).send({ error: 'forbidden' });
     });
 
-    // ---------------- users
     scope.get('/api/admin/users', async () => ({ users: listUsers(deps.db) }));
 
     scope.post<{ Body: { email?: unknown; apps?: unknown } }>('/api/admin/users', async (req, reply) => {
@@ -70,13 +65,11 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
     scope.post<{ Params: { email: string } }>('/api/admin/users/:email/delete', async (req, reply) => {
       const email = cleanEmail(req.params.email);
       if (!email || !userExists(deps.db, email)) return reply.code(404).send({ error: 'not_found' });
-      // Admins come from the add-on option admin_emails and can't be deleted here (incl. yourself).
       if (email === req.user!.email || isAdminUser(deps.db, email)) return reply.code(400).send({ error: 'cannot_delete_admin' });
       deleteUser(deps.db, email);
       return { users: listUsers(deps.db) };
     });
 
-    // ---------------- guests
     scope.get('/api/admin/guests', async () => ({ guests: listGuests(deps.db, deps.now()) }));
 
     scope.post<{ Body: GuestInputBody & { stepUp?: unknown } }>('/api/admin/guests', async (req, reply) => {
@@ -86,8 +79,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
       if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
       const g = parsed.value;
       if (userExists(deps.db, g.email)) return reply.code(409).send({ error: 'already_user' });
-      // A guest with a gate/garage/door (or any secure device) needs the admin's fingerprint: otherwise a stolen
-      // admin login could invite itself as a guest and open the gates without one.
       if (deps.stepUp && deps.ha) {
         const granted = new Set(g.entities);
         const states = (await deps.ha.getStates()).filter((s) => granted.has(s.entity_id));
@@ -98,7 +89,7 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
         }
       }
       const guest = createGuest(deps.db, { ...g, createdBy: req.user!.email }, now);
-      await deps.guests.sweep(); // add to the Cloudflare Access group right away
+      await deps.guests.sweep();
       deps.guests.notify(`Pievienots viesis ${guest.name} (${guest.email}) līdz ${fmtLv(guest.validUntil)}.`);
       return reply.code(201).send({ guest });
     });
@@ -114,7 +105,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
       return { guest: getGuest(deps.db, id, now) };
     });
 
-    // ---------------- approvals
     scope.get<{ Querystring: { status?: string } }>('/api/admin/approvals', async (req, reply) => {
       const status = req.query.status;
       if (status !== undefined && !STATUSES.includes(status as ApprovalStatus)) return reply.code(400).send({ error: 'bad_request' });
@@ -151,7 +141,6 @@ export function registerAdminRoutes(app: FastifyInstance, deps: AdminRouteDeps):
       });
     }
 
-    // ---------------- audit log
     scope.get<{ Querystring: { limit?: string } }>('/api/admin/audit', async (req) => {
       const n = Number(req.query.limit ?? 100);
       const limit = Number.isInteger(n) && n > 0 ? Math.min(n, 500) : 100;

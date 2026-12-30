@@ -7,7 +7,6 @@ import { formatTemp } from './format';
 
 type Send = (req: Omit<HaActionRequest, 'entityId'>) => void;
 
-/** Slider that shows its value while dragging and sends only when released. */
 function CommitSlider({
   label,
   value,
@@ -26,7 +25,6 @@ function CommitSlider({
   const [local, setLocal] = useState(value);
   const dragging = useRef(false);
 
-  // Follow Home Assistant's value unless the user is dragging
   useEffect(() => {
     if (!dragging.current) setLocal(value);
   }, [value]);
@@ -138,9 +136,7 @@ export function CoverControls({ e, send, busy }: { e: HaEntity; send: Send; busy
 
 const TEMP_DEBOUNCE_MS = 600;
 
-// ---- round thermostat (HUD wall) ---------------------------------------------------------
-
-const DIAL_START = 135; // degrees, 0 = 3 o'clock, clockwise; the gap is at the bottom
+const DIAL_START = 135;
 const DIAL_SWEEP = 270;
 const dialAngle = (temp: number) => DIAL_START + ((Math.min(TEMP_MAX, Math.max(TEMP_MIN, temp)) - TEMP_MIN) / (TEMP_MAX - TEMP_MIN)) * DIAL_SWEEP;
 const polar = (r: number, deg: number) => {
@@ -153,10 +149,6 @@ function arcPath(r: number, from: number, to: number): string {
   return `M ${a.x} ${a.y} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
 }
 
-/**
- * Round thermostat: the arc runs from TEMP_MIN to TEMP_MAX, filled up to the target (red while
- * heating), a dot marks the current temperature; − / + are round buttons in the dial's gap.
- */
 function ThermostatDial({
   target,
   current,

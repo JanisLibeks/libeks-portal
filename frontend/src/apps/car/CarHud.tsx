@@ -9,13 +9,8 @@ import { CarFeed } from './CarFeed';
 import { DevicesSection } from './CarPage';
 import { carName, faultTone, km, mileageTone, OPEN_ON_PHONE_URL, when, type Tone } from './view';
 
-/**
- * Auto in the HUD theme: a dial per car (outer segments = modules that answered in the last scan,
- * inner arc = mileage), faults and history beside it; wide screens get three columns.
- */
 const TONE_COLOR: Record<Tone, string> = { ok: HUD.green, warn: HUD.amber, bad: HUD.red, muted: HUD.muted };
 
-/** Gauge scale: the next round 100 000 km above the mileage plus a quarter (min. 200 000). */
 export function mileageScale(kmValue: number): number {
   return Math.max(200_000, Math.ceil((kmValue * 1.25) / 100_000) * 100_000);
 }
@@ -174,7 +169,6 @@ export function CarHud() {
       {!car ? (
         <>
           <p className={`${hudPanel} p-5 text-sm text-muted`}>{c.empty}</p>
-          {/* The phone needs a device token before the first sync, so the list must show without a car too. */}
           <DevicesSection />
         </>
       ) : (

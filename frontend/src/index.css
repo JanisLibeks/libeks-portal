@@ -1,9 +1,5 @@
 @import 'tailwindcss';
 
-/*
- * Portal design tokens — the single source of the shared look.
- * Every app uses these via Tailwind utilities (bg-surface, text-muted, border-line, text-accent …).
- */
 @theme {
   --color-bg: #0f1115;
   --color-surface: #171a21;
@@ -20,7 +16,6 @@
   --color-ahead: #8b9dff;
 
   --radius-card: 1rem;
-  /* wall-display panels, gate tiles, small square buttons */
   --radius-panel: 22px;
   --radius-tile: 20px;
   --radius-btn: 14px;
@@ -28,11 +23,6 @@
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
 
-/*
- * HUD theme (data-theme="hud" on <html>, see src/theme/theme.ts): the same tokens, redefined.
- * Components restyle through these; structural differences use the `hud:` variant below.
- * Fonts are self-hosted (public/fonts, SIL OFL) — the CSP allows fonts from this origin only.
- */
 @font-face {
   font-family: 'Exo 2';
   font-style: normal;
@@ -81,7 +71,6 @@
   --color-danger: #ff4d6a;
   --color-ahead: #8b9dff;
 
-  /* angular: thin borders, (almost) no rounding; clipped corners via `hud-cut` */
   --radius-card: 0;
   --radius-panel: 0;
   --radius-tile: 0;
@@ -94,14 +83,6 @@
   --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 
-/*
- * `jarvis` (set by Layout on every HUD page except the phone Māja page) = the same rounded look as the
- * JARVIS launcher.
- *
- * HUD on the wall display ("orb"): the round dial is the centrepiece, so everything around it is
- * rounded too: pill cards, round buttons, no cut corners. WallHud sets the `orb` class on <html>
- * while it is shown, so the sheets (popups) follow as well; phones keep the angular HUD.
- */
 :root[data-theme='hud'].orb,
 :root[data-theme='hud'].jarvis {
   --radius-card: 24px;
@@ -120,20 +101,16 @@
   clip-path: none;
 }
 
-/* `hud:` = only in the HUD theme (e.g. `hud:font-mono`, `hud:hud-cut`) */
 @custom-variant hud (&:where([data-theme='hud'], [data-theme='hud'] *));
 
-/* Panel with the top-right corner cut off (HUD frames). */
 @utility hud-cut {
   clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
 }
 
-/* Tile with two cut corners (top-left, bottom-right). */
 @utility hud-cut-2 {
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
 }
 
-/* Small uppercase letter-spaced label (section titles, states). */
 @utility hud-label {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -150,10 +127,6 @@
   box-shadow: 0 0 16px rgb(57 208 255 / 0.35);
 }
 
-/*
- * Wall display (Waveshare 10.1", 1280×800 landscape kiosk) and other wide landscape screens:
- * the same URL switches to a one-screen layout without scrolling (`wall:` utilities).
- */
 @custom-variant wall (@media (min-width: 1100px) and (orientation: landscape));
 
 html,
@@ -167,13 +140,11 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  /* Phone-first: no grey flash on tap, no double-tap zoom delay, no bounce into browser chrome */
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   overscroll-behavior-y: none;
 }
 
-/* HUD background: radial cyan glow + faint 26 px grid (fixed layer behind everything) */
 :root[data-theme='hud'] body::before {
   content: '';
   position: fixed;
@@ -190,7 +161,6 @@ body {
     26px 26px;
 }
 
-/* Slow scan line, top to bottom (decoration only: no pointer events, hidden from AT) */
 :root[data-theme='hud'] body::after {
   content: '';
   position: fixed;
@@ -213,7 +183,6 @@ body {
   }
 }
 
-/* slow rotating dashed rings (wall display) */
 @keyframes hud-spin {
   to {
     transform: rotate(360deg);
@@ -230,7 +199,6 @@ body {
   transform-box: fill-box;
 }
 
-/* voice: level bars + pulsing ring */
 @keyframes voice-wave {
   0%,
   100% {
@@ -258,7 +226,6 @@ body {
   animation: voice-ring 1.8s ease-out infinite;
 }
 
-/* waiting states (guest request) */
 @keyframes hud-pulse {
   50% {
     opacity: 0.45;
@@ -281,13 +248,6 @@ body {
   }
 }
 
-/*
- * Mobile design rules (shared by all apps):
- * - phone first: 2-column tiles on phones, more columns only on wider screens
- * - every tappable element ≥ 44 px (use the `tap` utility for feedback)
- * - primary actions in the lower half of the screen (thumb zone): use bottom sheets, not top menus
- * - respect safe areas (notch, gesture bar) via the `pt-safe` / `pb-safe` utilities
- */
 @utility tap {
   transition:
     transform 120ms ease,
@@ -306,7 +266,6 @@ body {
   padding-bottom: max(env(safe-area-inset-bottom), 1rem);
 }
 
-/* sideways-scrolling rows of pills: no scrollbar strip under them */
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar {

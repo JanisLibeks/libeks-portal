@@ -4,27 +4,14 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { getUserAppIds } from '../../db.js';
 
-/**
- * Reverse proxy for the separate "Libeks Budget" HA app, shown at https://libeks.eu/budget/.
- *
- * Browser ─► Worker (/budget/*) ─► api.libeks.eu ─► this route ─► http://<hash>-libeks-budget:8787/budget/*
- *
- * Authentication is the global onRequest hook (both Access JWTs, as for /api). Authorization: admins or
- * users granted app 'budget'; guests and the wall display never. The HA kill switch does not apply.
- * Upstream gets an allowlist of client headers plus X-Budget-Key (shared secret) and X-Portal-* set
- * here; anything the client sent under those names is never forwarded.
- */
-
 export const BUDGET_APP_ID = 'budget';
 export const BUDGET_PREFIX = '/budget';
 export const BUDGET_BODY_LIMIT = 1024 * 1024;
 export const BUDGET_CONNECT_TIMEOUT_MS = 5_000;
 export const BUDGET_RESPONSE_TIMEOUT_MS = 60_000;
 
-/** Client request headers passed to the budget app. Everything else is dropped. */
 export const BUDGET_FORWARDED_HEADERS = ['accept', 'accept-language', 'content-type', 'if-none-match', 'if-modified-since'];
 
-/** Budget app response headers passed back (its own CSP included). */
 export const BUDGET_RETURNED_HEADERS = [
   'content-type',
   'content-language',
@@ -43,18 +30,12 @@ export const BUDGET_RETURNED_HEADERS = [
 
 export interface BudgetProxyDeps {
   db: DatabaseSync;
-  /** e.g. http://<hash>-libeks-budget:8787 (only the origin is used) */
   url: string;
   sharedKey: string;
   connectTimeoutMs?: number;
   responseTimeoutMs?: number;
 }
 
-/**
- * Upstream URL for a raw request URL (path + query), or null when it's not a clean /budget path.
- * Rejects dot segments (also percent-encoded), encoded slashes/backslashes, control characters and
- * empty segments, so nothing can escape the /budget prefix on the budget app.
- */
 export function budgetTarget(base: string, rawUrl: string): URL | null {
   let origin: string;
   try {
@@ -95,7 +76,6 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
   return Array.isArray(v) ? v[0] : v;
 };
 
-/** Real client IP: as forwarded by the Worker (CF-Connecting-IP → X-Portal-Client-Ip), else X-Forwarded-For's first hop. */
 export function clientIp(req: FastifyRequest): string | undefined {
   const fromWorker = header(req, 'x-portal-client-ip')?.trim();
   if (fromWorker) return fromWorker;
@@ -113,7 +93,6 @@ const MESSAGES: Record<string, string> = {
 const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** JSON for API calls, a small HTML page for browser navigations. */
 export function budgetError(req: FastifyRequest, reply: FastifyReply, status: number, code: string) {
   reply.code(status).header('cache-control', 'no-store');
   if ((header(req, 'accept') ?? '').includes('text/html')) {
@@ -130,14 +109,11 @@ export function budgetError(req: FastifyRequest, reply: FastifyReply, status: nu
   return reply.send({ error: code });
 }
 
-/** Relative or same-upstream Location → portal path; anything else unchanged. */
 function rewriteLocation(location: string, upstream: URL): string {
   try {
     const u = new URL(location, upstream);
     if (u.origin === upstream.origin) return u.pathname + u.search + u.hash;
-  } catch {
-    /* leave it */
-  }
+  } catch {}
   return location;
 }
 
@@ -159,7 +135,6 @@ function send(target: URL, method: string, headers: Record<string, string>, body
       if (!socket.connecting) clearConnect();
       else socket.once('connect', clearConnect);
     });
-    // Idle timeout: waiting for the response and gaps while streaming it.
     req.setTimeout(responseMs, () => req.destroy(new Error('response timeout')));
     req.on('error', (err) => {
       clearConnect();
@@ -173,7 +148,6 @@ function send(target: URL, method: string, headers: Record<string, string>, body
   });
 }
 
-/** Headers the portal sets towards the budget app (shared key + who is asking); never taken from the client. */
 export function portalHeaders(sharedKey: string, who: { email: string; clientIp?: string | undefined; userAgent?: string | undefined }): Record<string, string> {
   const headers: Record<string, string> = { 'x-budget-key': sharedKey, 'x-portal-user': who.email };
   if (who.clientIp) headers['x-portal-client-ip'] = who.clientIp;
@@ -181,7 +155,6 @@ export function portalHeaders(sharedKey: string, who: { email: string; clientIp?
   return headers;
 }
 
-/** Thrown by budgetApi when the budget app can't be reached or answers with something that isn't JSON. */
 export class BudgetUnavailable extends Error {
   constructor(
     readonly code: 'budget_unavailable' | 'budget_misconfigured' | 'budget_bad_response',
@@ -194,11 +167,6 @@ export class BudgetUnavailable extends Error {
 export const BUDGET_API_TIMEOUT_MS = 15_000;
 const BUDGET_API_MAX_BYTES = 4 * 1024 * 1024;
 
-/**
- * One JSON call to the budget app's API (`/budget/api/…`), as the portal backend itself (the MCP tools).
- * Same target checks and headers as the proxy. Returns the status and the parsed JSON body; 401 (shared key
- * mismatch), network errors, timeouts and non-JSON answers throw BudgetUnavailable.
- */
 export async function budgetApi(
   deps: Pick<BudgetProxyDeps, 'url' | 'sharedKey' | 'connectTimeoutMs' | 'responseTimeoutMs'>,
   who: { email: string; clientIp?: string | undefined; userAgent?: string | undefined },
@@ -256,11 +224,9 @@ export function registerBudgetProxy(app: FastifyInstance, deps: BudgetProxyDeps)
   const responseMs = deps.responseTimeoutMs ?? BUDGET_RESPONSE_TIMEOUT_MS;
 
   app.register(async (scope) => {
-    // The budget app gets the body as-is (JSON from its SPA); up to 1 MB.
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: BUDGET_BODY_LIMIT }, (_req, body, done) => done(null, body));
 
-    // Authorization before the body is read. Authentication already happened in the global hook.
     scope.addHook('onRequest', async (req, reply) => {
       const user = req.user;
       if (!user || user.guest || user.kiosk) return budgetError(req, reply, 403, 'forbidden');
@@ -291,12 +257,10 @@ export function registerBudgetProxy(app: FastifyInstance, deps: BudgetProxyDeps)
         return budgetError(req, reply, 502, 'budget_unavailable');
       }
       const { res } = up;
-      // The client went away: stop the upstream request too.
       reply.raw.once('close', () => {
         if (!res.complete) up.abort();
       });
 
-      // 401 from the budget app = shared key mismatch; not the user's login (the SPA would treat 401 as "log in again").
       if (res.statusCode === 401) {
         res.resume();
         req.log.error('budget app rejected X-Budget-Key - check budget_shared_key');

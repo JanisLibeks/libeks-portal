@@ -4,25 +4,15 @@ import type { HaEventSource } from '../../ha/ws.js';
 
 export interface HaStreamDeps {
   events: HaEventSource;
-  /** whitelist check (entity may be shown to this user at all) */
   isAllowed(entityId: string, req: FastifyRequest): boolean;
-  /** builds the per-request public view (same shape as /entities items) */
   view(req: FastifyRequest): (state: HaState) => unknown;
-  /** max concurrent streams per user (default 5) */
   maxPerUser?: number;
-  /** heartbeat interval (default 25 s; Cloudflare closes idle connections after ~100 s) */
   heartbeatMs?: number;
-  /** ends the stream when this returns true for a state change (remote access switched off) */
   endOn?: StreamEnd;
 }
 
 export const sseEvent = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/**
- * GET /api/apps/ha/stream — Server-Sent Events with live state changes of allowed entities.
- * Must be registered inside the scope that already checks the `ha` app permission.
- */
-/** see HaStreamDeps.endOn */
 export type StreamEnd = (req: FastifyRequest, entityId: string, newState: HaState) => boolean;
 
 export function registerHaStream(app: FastifyInstance, deps: HaStreamDeps): void {
@@ -30,7 +20,6 @@ export function registerHaStream(app: FastifyInstance, deps: HaStreamDeps): void
   const max = deps.maxPerUser ?? 5;
   const heartbeatMs = deps.heartbeatMs ?? 25_000;
   const active = new Set<() => void>();
-  // End open streams BEFORE the server waits for connections to finish (onClose would deadlock)
   app.addHook('preClose', async () => {
     for (const close of [...active]) close();
   });

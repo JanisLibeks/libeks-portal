@@ -1,8 +1,3 @@
-/**
- * Optional Cloudflare Access sync: keeps an Access group's include list equal to the active guest
- * emails, and revokes Access sessions of guests whose access ended. No-op when not configured.
- * The API token is never logged or put into error messages.
- */
 export interface AccessSync {
   readonly enabled: boolean;
   setGroupEmails(emails: string[]): Promise<void>;
@@ -15,7 +10,6 @@ export const NO_SYNC: AccessSync = {
   revokeUser: async () => {},
 };
 
-/** Access groups need at least one include rule; this one matches nobody. */
 export const NOBODY_RULE = { email_domain: { domain: 'nobody.invalid' } } as const;
 
 export function groupInclude(emails: string[]): unknown[] {

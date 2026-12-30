@@ -95,7 +95,7 @@ describe('dashboard sections (design A/C)', () => {
 });
 
 describe('texts', () => {
-  const now = new Date(2026, 10, 30, 10, 0); // Monday 30 Nov 2026
+  const now = new Date(2026, 10, 30, 10, 0);
   it('waste pick-up day', () => {
     expect(whenText(parseHaTime('2026-11-30 00:00:00'), now)).toBe('šodien');
     expect(whenText(parseHaTime('2026-12-01 00:00:00'), now)).toBe('rīt');

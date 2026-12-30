@@ -2,12 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { House, Override, Variant } from './types.js';
 
-/**
- * Plāns storage in portal.db: the merged house from the private repo (one row), the drawing list (images are
- * cached on disk, see sync.ts) and design variants. Variants are the users' own data and live only here —
- * the as-built house is never changed by a variant; a variant is a list of overrides on top of it.
- */
-
 export const DRAWING_ID = /^[a-z0-9][a-z0-9-]{0,60}$/;
 export const DRAWING_KINDS = ['plan', 'section', 'facade', 'site', 'schedule', 'buildup'] as const;
 
@@ -15,7 +9,6 @@ export interface Drawing {
   id: string;
   title: string;
   sheet: string;
-  /** path in the repo */
   file: string;
   kind: (typeof DRAWING_KINDS)[number];
   rotate: 0 | 90 | 180 | 270;
@@ -31,7 +24,6 @@ export function saveHouse(db: DatabaseSync, house: House, filesKey: string, at: 
   ).run(JSON.stringify(house), filesKey, at);
 }
 
-/** The as-built house from the repo, or null before the first sync. */
 export function loadHouse(db: DatabaseSync): { house: House; updatedAt: string } | null {
   const row = db.prepare('SELECT json, updated_at FROM plans_house WHERE id = 1').get() as { json: string; updated_at: string } | undefined;
   return row ? { house: JSON.parse(row.json) as House, updatedAt: row.updated_at } : null;
@@ -58,8 +50,6 @@ export function getDrawing(db: DatabaseSync, id: string): Drawing | undefined {
   if (!DRAWING_ID.test(id)) return undefined;
   return db.prepare('SELECT id, title, sheet, file, kind, rotate, sha, size, mime FROM plans_drawings WHERE id = ?').get(id) as unknown as Drawing | undefined;
 }
-
-// ---- variants ----
 
 export const MAX_OVERRIDES = 200;
 export const MAX_VARIANTS = 500;
@@ -116,7 +106,6 @@ const text = (v: unknown, max: number): string | null => {
   return s.length > 0 && s.length <= max && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s) ? s : null;
 };
 
-/** Validates user / AI input; null = invalid. */
 export function cleanVariantInput(body: unknown): VariantInput | null {
   if (!body || typeof body !== 'object') return null;
   const b = body as Record<string, unknown>;
@@ -153,16 +142,11 @@ export function createVariant(db: DatabaseSync, input: VariantInput, author: Var
   return getVariant(db, id)!;
 }
 
-/**
- * Variants that come with the house repo (variants.json) and have not been decided here yet.
- * Deciding one copies it into the database under the same id; from then on the database row wins.
- */
 export function repoVariants(db: DatabaseSync): Variant[] {
   const own = new Set(listVariants(db).map((v) => v.id));
   return (loadHouse(db)?.house.variants ?? []).filter((v) => !own.has(v.id));
 }
 
-/** proposed → accepted | rejected; anything else is refused ('not_found' | 'already_decided'). */
 export function decideVariant(db: DatabaseSync, id: string, status: 'accepted' | 'rejected', email: string, at: string): StoredVariant | 'not_found' | 'already_decided' {
   if (!getVariant(db, id)) {
     const r = repoVariants(db).find((x) => x.id === id);
@@ -179,7 +163,6 @@ export function decideVariant(db: DatabaseSync, id: string, status: 'accepted' |
   return getVariant(db, id)!;
 }
 
-/** Variant as in the House schema (no emails). */
 export const publicVariant = (v: StoredVariant): Variant => ({
   id: v.id,
   name: v.name,

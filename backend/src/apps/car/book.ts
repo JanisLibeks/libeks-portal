@@ -1,13 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { BOOK_ENTRY, type PhoneRecord } from './store.js';
 
-/**
- * The Libeks Car service book as the phone syncs it: one record per book entry (kind 'book-entry',
- * id "book-<entry id>"), `data.entry` = the entry (work, km, parts, costs, notes, attachments with small
- * previews; full-size photos stay on the phone), `data.total` = its cost in EUR. Read-only here.
- * The phone sends the newest version of an entry; an entry deleted on the phone stays here.
- */
-
 export interface BookPart {
   name: string;
   number?: string;
@@ -106,14 +99,12 @@ function text(e: Entry): string {
 export interface BookQuery {
   category?: string;
   query?: string;
-  /** Include the app's automatic entries (scans, cleared faults, coding…). Default true. */
   automatic?: boolean;
   includeHidden?: boolean;
   limit?: number;
   pending?: BookRow[];
 }
 
-/** Service book entries of a car, newest first. */
 export function serviceHistory(db: DatabaseSync, carId: string, q: BookQuery = {}): BookEntryView[] {
   const words = (q.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const limit = Math.min(Math.max(1, Math.floor(q.limit ?? 50)), 500);
@@ -127,7 +118,6 @@ export function serviceHistory(db: DatabaseSync, carId: string, q: BookQuery = {
     .slice(0, limit);
 }
 
-/** One entry in full (parts, notes, coding changes, attachment captions + previews). */
 export function serviceEntry(db: DatabaseSync, carId: string, id: string): Record<string, unknown> | null {
   const key = id.startsWith('book-') ? id : `book-${id}`;
   const row = db.prepare(`SELECT body FROM car_records WHERE id = ? AND car_id = ? AND kind = '${BOOK_ENTRY}' AND demo = 0`).get(key, carId) as { body: string } | undefined;
@@ -177,9 +167,6 @@ export function costsSummary(db: DatabaseSync, carId: string, now = new Date()):
   };
 }
 
-// ---------------------------------------------------------------- the Auto page (web UI)
-
-/** One book entry as the Auto page shows it: everything except the photo previews (served one by one). */
 export interface BookEntryFull {
   id: string;
   date: number;
@@ -187,7 +174,6 @@ export interface BookEntryFull {
   category: string;
   title: string;
   notes?: string;
-  /** 'self' | 'shop' as the phone stores it. */
   doneBy?: string;
   shop?: string;
   parts: BookPart[];
@@ -268,7 +254,6 @@ function fullView(rec: PhoneRecord, e: Entry): BookEntryFull {
 export interface KmPoint {
   date: number;
   km: number;
-  /** 'book' = a book entry's km, 'mileage' = a mileage check read from the car. */
   source: 'book' | 'mileage';
   title: string;
 }
@@ -276,7 +261,6 @@ export interface KmPoint {
 export interface BookPage {
   entries: BookEntryFull[];
   costs: CostsSummary & { parts: number; labour: number; other: number };
-  /** km over time, oldest first (book entries + mileage checks). */
   km: KmPoint[];
 }
 
@@ -297,11 +281,6 @@ export function kmPoints(db: DatabaseSync, carId: string): KmPoint[] {
   return [...kmBook, ...kmCar].sort((a, b) => a.date - b.date || a.km - b.km);
 }
 
-/**
- * Everything the Auto page's "Servisa grāmata" shows for one car: the visible entries (newest first),
- * costs (incl. parts vs labour, split like the phone app does) and the km line.
- * Reminders and CBS data are not synced by the phone, so they are not here.
- */
 export function bookPage(db: DatabaseSync, carId: string, now = new Date()): BookPage {
   const list = entries(db, carId)
     .filter(({ e }) => e['hidden'] !== true)
@@ -323,7 +302,6 @@ export function bookPage(db: DatabaseSync, carId: string, now = new Date()): Boo
   };
 }
 
-/** One attachment's small preview as image bytes (null when there is none or it is not a plain image). */
 export function bookPreview(db: DatabaseSync, carId: string, entryId: string, attachmentId: string): { mime: string; bytes: Buffer } | null {
   const row = db
     .prepare(`SELECT body FROM car_records WHERE id = ? AND car_id = ? AND kind = '${BOOK_ENTRY}' AND demo = 0`)
@@ -335,7 +313,6 @@ export function bookPreview(db: DatabaseSync, carId: string, entryId: string, at
   return m ? { mime: m[1]!, bytes: Buffer.from(m[2]!, 'base64') } : null;
 }
 
-/** Book entries per car (for the car list). */
 export function bookCounts(db: DatabaseSync): Map<string, { n: number; last: number | null }> {
   const rows = db
     .prepare(`SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE kind = '${BOOK_ENTRY}' AND demo = 0 GROUP BY car_id`)

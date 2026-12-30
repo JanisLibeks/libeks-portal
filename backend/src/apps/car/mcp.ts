@@ -260,7 +260,6 @@ TOOLS.push(
   },
 );
 
-/** Car tools only (tests); the portal serves the whole registry, see mcp/server.ts. */
 export function handleMcp(msg: unknown, db: DatabaseSync): Promise<object | null> {
   return handleMcpMessage(msg, { tools: TOOLS, instructions: CAR_INSTRUCTIONS }, { db, user: null });
 }

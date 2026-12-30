@@ -1,16 +1,7 @@
 import type { HaState } from './client.js';
 
-/**
- * Home Assistant WebSocket client (https://developers.home-assistant.io/docs/api/websocket).
- * Uses Node's global WebSocket (Node ≥ 22) — no extra dependency.
- *
- * Protocol handling lives in pure functions below (unit-tested); the class only wires sockets,
- * timers and listeners.
- */
-
 export interface StateChange {
   entityId: string;
-  /** null when the entity was removed */
   newState: HaState | null;
 }
 
@@ -18,25 +9,19 @@ export type StateListener = (change: StateChange) => void;
 export type ConnectionListener = (connected: boolean) => void;
 export type EventHandler = (data: Record<string, unknown>) => void;
 
-/** What routes need: live state changes plus the connection status. Tests use a fake. */
 export interface HaEventSource {
   readonly connected: boolean;
   onState(listener: StateListener): () => void;
   onConnection(listener: ConnectionListener): () => void;
-  /** One request/response command (e.g. `config/entity_registry/get_entries`); optional in fakes. */
   command?<T = unknown>(msg: Record<string, unknown>, timeoutMs?: number): Promise<T>;
 }
 
-// ---------- pure helpers ----------
-
-/** ws://supervisor/core/websocket inside the add-on, else derived from the HTTP base URL. */
 export function wsUrlFor(haUrl: string): string {
   const base = haUrl.replace(/\/+$/, '');
   if (base === 'http://supervisor/core') return 'ws://supervisor/core/websocket';
   return base.replace(/^http/, 'ws') + '/api/websocket';
 }
 
-/** 1 s, 2 s, 4 s … capped at 30 s. */
 export function backoffMs(attempt: number, capMs = 30_000): number {
   return Math.min(capMs, 1000 * 2 ** Math.max(0, attempt));
 }
@@ -45,15 +30,11 @@ export type Phase = 'connecting' | 'authenticating' | 'ready' | 'auth_failed';
 
 export interface ProtocolResult {
   phase: Phase;
-  /** messages to send (without ids for subscribe — the client assigns them) */
   send: Record<string, unknown>[];
-  /** true right after auth_ok: (re)subscribe everything */
   resubscribe: boolean;
-  /** an `event` message for subscription `id` */
   event?: { id: number; data: Record<string, unknown> };
 }
 
-/** One step of the handshake / message handling. Pure: no I/O. */
 export function protocolStep(phase: Phase, msg: Record<string, unknown>, token: string): ProtocolResult {
   const none: ProtocolResult = { phase, send: [], resubscribe: false };
   switch (msg['type']) {
@@ -76,7 +57,6 @@ export function protocolStep(phase: Phase, msg: Record<string, unknown>, token: 
   }
 }
 
-/** HA may coalesce several messages into one JSON array. */
 export function parseFrame(raw: string): Record<string, unknown>[] {
   let parsed: unknown;
   try {
@@ -88,7 +68,6 @@ export function parseFrame(raw: string): Record<string, unknown>[] {
   return list.filter((m): m is Record<string, unknown> => !!m && typeof m === 'object');
 }
 
-/** Extracts a state change from a `state_changed` event's payload. */
 export function toStateChange(event: Record<string, unknown>): StateChange | null {
   const data = event['data'] as Record<string, unknown> | undefined;
   const entityId = data?.['entity_id'];
@@ -97,7 +76,6 @@ export function toStateChange(event: Record<string, unknown>): StateChange | nul
   return { entityId, newState: ns && typeof ns === 'object' ? (ns as HaState) : null };
 }
 
-/** A `result` message (answer to a command): id + result or error text. */
 export function toResult(
   msg: Record<string, unknown>,
 ): { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string } | null {
@@ -108,9 +86,6 @@ export function toResult(
   return { id, ok: false, error: typeof err?.message === 'string' ? err.message : 'command failed' };
 }
 
-// ---------- client ----------
-
-/** Minimal socket surface (the global WebSocket satisfies it; tests pass a fake). */
 export interface SocketLike {
   send(data: string): void;
   close(): void;
@@ -122,7 +97,6 @@ export interface HaWsOptions {
   token: string;
   createSocket?: (url: string) => SocketLike;
   log?: { info(msg: string): void; warn(msg: string): void };
-  /** for tests: replace setTimeout */
   schedule?: (fn: () => void, ms: number) => unknown;
 }
 
@@ -132,12 +106,9 @@ export class HaWsClient implements HaEventSource {
   private nextId = 1;
   private attempt = 0;
   private stopped = true;
-  /** event type → handlers */
   private readonly handlers = new Map<string, Set<EventHandler>>();
-  /** subscription id → event type (current connection only) */
   private readonly subscriptions = new Map<number, string>();
   private readonly connectionListeners = new Set<ConnectionListener>();
-  /** command id → waiting caller (current connection only) */
   private readonly pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private readonly opts: HaWsOptions) {}
@@ -160,7 +131,6 @@ export class HaWsClient implements HaEventSource {
     this.setPhase('connecting');
   }
 
-  /** Subscribe to any HA event type (e.g. `mobile_app_notification_action`). Returns an unsubscribe function. */
   subscribeEvents(type: string, handler: EventHandler): () => void {
     let set = this.handlers.get(type);
     const isNew = !set;
@@ -197,7 +167,6 @@ export class HaWsClient implements HaEventSource {
     return () => this.connectionListeners.delete(listener);
   }
 
-  /** Sends one command and waits for its `result` (rejects when not connected, on an error or timeout). */
   command<T = unknown>(msg: Record<string, unknown>, timeoutMs = 5000): Promise<T> {
     if (!this.connected) return Promise.reject(new Error('HA websocket not connected'));
     const id = this.nextId++;
@@ -219,8 +188,6 @@ export class HaWsClient implements HaEventSource {
       this.pending.delete(id);
     }
   }
-
-  // ---- internals ----
 
   private setPhase(phase: Phase): void {
     const was = this.connected;
@@ -252,9 +219,7 @@ export class HaWsClient implements HaEventSource {
       this.setPhase('connecting');
       this.retry();
     });
-    socket.addEventListener('error', () => {
-      // 'close' follows; nothing else to do
-    });
+    socket.addEventListener('error', () => {});
   }
 
   private retry(): void {
@@ -303,8 +268,6 @@ export class HaWsClient implements HaEventSource {
   private sendRaw(msg: Record<string, unknown>): void {
     try {
       this.socket?.send(JSON.stringify(msg));
-    } catch {
-      // socket closing; reconnect logic handles it
-    }
+    } catch {}
   }
 }

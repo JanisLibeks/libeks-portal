@@ -21,7 +21,6 @@ import {
 } from './panoData';
 import type { House, Pt } from './schema';
 
-/** Skati: walk through the 360° renders; day/evening; a variant's colours live, its materials as a PC render. */
 export default function Skati({ house }: { house: House }) {
   const s = t.plans.skati;
   const pano = usePanoramas();
@@ -102,7 +101,6 @@ function SkatiView({
   const job = renders.data?.jobs.find((j) => j.view === view.id && j.time === time) ?? null;
   const set = useMemo(() => shownSet(view, time, job), [view, time, job]);
   const fromVariant = useMemo(() => (variant ? variantColours(house, set.surfaces, variant.overrides) : {}), [house, set.surfaces, variant]);
-  // a finished render already shows the variant; otherwise its paint colours are applied live
   const colours = useMemo(() => ({ ...(job?.status === 'done' ? {} : fromVariant), ...paint }), [fromVariant, paint, job]);
   const links: PanoPoint[] = useMemo(
     () => view.links.flatMap((id) => views.filter((v) => v.id === id).map((v) => ({ id: v.id, label: v.short || v.name, at: v.at, floor: v.floor }))),
@@ -233,7 +231,6 @@ function RenderBox({ view, time, variantId, job, worker }: { view: PanoView; tim
   );
 }
 
-/** The level's rooms with the viewpoints; tap a point to go there. */
 function MiniPlan({ house, views, current, onView }: { house: House; views: PanoView[]; current: PanoView; onView: (id: string) => void }) {
   const s = t.plans.skati;
   const grp = groupOf(current);
@@ -263,7 +260,6 @@ function MiniPlan({ house, views, current, onView }: { house: House; views: Pano
         ))}
         {shown.map((v) => {
           const on = v.id === current.id;
-          // the direction the panorama starts looking
           const yaw = (v.yaw * Math.PI) / 180;
           return (
             <g key={v.id} onClick={() => onView(v.id)} className="cursor-pointer" role="button" aria-label={v.name}>
@@ -278,7 +274,6 @@ function MiniPlan({ house, views, current, onView }: { house: House; views: Pano
   );
 }
 
-/** Admins: the key the PC render worker uses (shown once). */
 function WorkerAdmin({ worker }: { worker: WorkerState }) {
   const s = t.plans.skati;
   const me = useMe();

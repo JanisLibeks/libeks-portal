@@ -6,18 +6,6 @@ import { mergeHouse, orderFiles } from './merge.js';
 import { DRAWING_ID, DRAWING_KINDS, saveDrawings, saveHouse, type Drawing } from './store.js';
 import { manifestFiles, mapFiles, MAX_PANO_FILE_BYTES, MAX_PANO_FILES, PANO_DIR, PANO_MANIFEST, parseManifest, savePanoramas } from './panoramas.js';
 
-/**
- * Keeps Plāns in step with a private GitHub repository (same model as the Shēmas sync):
- * - every `house/*.json` except drawings.json is merged into one House (see merge.ts) and stored in portal.db;
- *   downloaded again only when a file's git blob SHA changes
- * - `house/drawings.json` lists photographed drawings; their image files are cached on disk under
- *   `<cacheDir>/drawings/<blob sha>.<ext>` and downloaded only when the SHA changes
- * - `panoramas/data.json` + `panoramas/views/…` (Skati, see panoramas.ts): files cached under
- *   `<cacheDir>/panoramas/<blob sha>.<ext>`, downloaded only when the SHA changes; no panoramas folder = none
- * Runs 15 s after start, every hour and on "Sinhronizēt". On any error nothing stored is changed or deleted.
- * The token (fine-grained, one repo, Contents read-only) is only sent to api.github.com and never logged.
- */
-
 export const PLANS_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 export const PLANS_SYNC_FIRST_DELAY_MS = 15 * 1000;
 export const PLANS_SYNC_MIN_GAP_MS = 10 * 1000;
@@ -33,10 +21,8 @@ export const IMAGE_PATH = /^(?!.*\.\.)(?!\/)[A-Za-z0-9 ._\/-]{1,200}\.(jpe?g|png
 export const MIME: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
 export interface PlansSyncConfig {
-  /** "owner/name"; '' = off */
   repo: string;
   token: string;
-  /** where drawing images are cached (e.g. /data/plans) */
   cacheDir: string;
 }
 
@@ -46,14 +32,10 @@ export interface PlansSyncStatus {
   lastAt: string | null;
   ok: boolean | null;
   error: string | null;
-  /** house JSON was downloaded again on the last run */
   houseUpdated: boolean;
   drawings: number;
-  /** images downloaded on the last run */
   downloaded: number;
-  /** drawings whose image file is not in the repo (skipped) */
   missing: number;
-  /** views with panoramas */
   panoramas: number;
 }
 
@@ -68,7 +50,6 @@ export class PlansSync {
   private current: Promise<PlansSyncStatus> | null = null;
   private lastStart = 0;
   private timers: NodeJS.Timeout[] = [];
-  /** blob SHAs of the house files last merged */
   private houseKey: string | null = null;
 
   constructor(
@@ -188,7 +169,6 @@ export class PlansSync {
     if (houseFiles.length === 0) throw new Error('github_no_house');
     if (houseFiles.length > MAX_HOUSE_FILES) throw new Error('too_many_files');
 
-    // 1) the house (all files downloaded and parsed before anything is stored)
     const ordered = orderFiles(houseFiles.map((f) => f.name));
     const key = ordered.map((n) => `${n}:${houseFiles.find((f) => f.name === n)!.sha}`).join(',');
     let houseUpdated = false;
@@ -201,7 +181,6 @@ export class PlansSync {
       houseUpdated = true;
     }
 
-    // 2) drawings
     const listFile = listed.find((f) => f.name === DRAWINGS_FILE);
     const entries = listFile ? parseDrawings(await this.json(`${HOUSE_DIR}/${DRAWINGS_FILE}`)) : [];
     const dirs = new Map<string, Listed[]>();
@@ -231,7 +210,6 @@ export class PlansSync {
       drawings.push({ ...e, sha: f.sha, size: f.size, mime: MIME[ext]! });
     }
     saveDrawings(this.db, drawings);
-    // drop cached images no drawing uses any more
     const keep = new Set(drawings.map((d) => `${d.sha}.${extOf(d.file)}`));
     for (const name of readdirSync(this.drawingsDir)) if (!keep.has(name)) rmSync(join(this.drawingsDir, name), { force: true });
 
@@ -239,7 +217,6 @@ export class PlansSync {
     return { houseUpdated, drawings: drawings.length, downloaded: downloaded + pano.downloaded, missing, panoramas: pano.views };
   }
 
-  /** Skati: manifest + files. A missing panoramas folder means "no panoramas" (not an error). */
   private async syncPanoramas(): Promise<{ views: number; downloaded: number }> {
     let top: Listed[];
     try {
@@ -258,7 +235,6 @@ export class PlansSync {
     const manifest = parseManifest(await this.json(`${PANO_DIR}/${PANO_MANIFEST}`));
     const paths = manifestFiles(manifest);
     if (paths.length > MAX_PANO_FILES) throw new Error('too_many_files');
-    // 1) find every file (one listing per folder), 2) download what is not cached, 3) then store the manifest
     const dirs = new Map<string, Listed[]>();
     const served = new Map<string, string>();
     let downloaded = 0;
@@ -294,7 +270,6 @@ export class PlansSync {
 
 type DrawingEntry = Omit<Drawing, 'sha' | 'size' | 'mime'>;
 
-/** Validates drawings.json; throws `bad_drawings` on a wrong shape (so nothing is replaced). */
 export function parseDrawings(v: unknown): DrawingEntry[] {
   if (!Array.isArray(v) || v.length > MAX_DRAWINGS) throw new Error('bad_drawings');
   const seen = new Set<string>();

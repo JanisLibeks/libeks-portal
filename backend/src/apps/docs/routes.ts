@@ -3,20 +3,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { audit } from '../../db.js';
 import type { DocsSync } from './sync.js';
 
-/**
- * "Shēmas": private HTML pages (e.g. architecture diagrams made with Archify) that an admin uploads.
- * The pages live only in the portal database on the Pi — never in this (public) repo or the Worker.
- * Admins only; never on the kiosk listener.
- *
- * Pages are viewed as full pages at /api/apps/docs/view/<name>, so their relative links
- * (overview.html → request-path.html) keep working. They are untrusted HTML with inline scripts, so
- * they are served with a CSP sandbox: an opaque origin without the portal's cookies, storage or API.
- */
-
 export const DOC_NAME = /^[a-z0-9][a-z0-9-]{0,78}\.html$/;
 export const MAX_DOC_BYTES = 6 * 1024 * 1024;
 export const MAX_DOCS = 50;
-/** JSON-escaped HTML can grow; leave room above MAX_DOC_BYTES. */
 export const DOC_UPLOAD_BODY_LIMIT = 16 * 1024 * 1024;
 
 export const DOC_VIEW_CSP =
@@ -26,7 +15,6 @@ export const DOC_VIEW_CSP =
 export interface DocsRouteDeps {
   db: DatabaseSync;
   now: () => Date;
-  /** GitHub sync (status + "Sinhronizēt tagad"); undefined = upload only */
   sync?: DocsSync;
 }
 

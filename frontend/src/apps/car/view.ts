@@ -1,6 +1,5 @@
 import type { CarSummary } from './api';
 
-/** Android package of the Libeks Car app: the "open on phone" link starts it (Chrome on Android). */
 export const CAR_APP_PACKAGE = 'eu.libeks.car';
 export const OPEN_ON_PHONE_URL = `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${CAR_APP_PACKAGE};end`;
 
@@ -9,7 +8,6 @@ export function carName(c: Pick<CarSummary, 'carId' | 'chassis' | 'model' | 'yea
   return parts.length ? parts.join(' · ') : c.carId.toUpperCase();
 }
 
-/** "225 912 km" (Latvian grouping with a thin no-break space). */
 export function km(n: number | null | undefined): string {
   if (n == null) return '—';
   return `${Math.round(n).toLocaleString('lv-LV')} km`;
@@ -26,7 +24,6 @@ export function when(ms: number | null | undefined, now = Date.now()): string {
 
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted';
 
-/** Mileage verdict from the phone's analysis (ok | suspicious | tampered | unknown …). */
 export function mileageTone(verdict: string | undefined): Tone {
   if (!verdict) return 'muted';
   if (/^(ok|consistent|plausible)$/i.test(verdict)) return 'ok';

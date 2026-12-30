@@ -9,7 +9,6 @@ export interface ToastLink {
   to: string;
 }
 
-/** Small bottom snackbar for short messages (e.g. a failed action), optionally with a link. */
 export function useToast() {
   const [message, setMessage] = useState<string | null>(null);
   const [link, setLink] = useState<ToastLink | null>(null);

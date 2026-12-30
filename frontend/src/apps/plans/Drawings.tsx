@@ -8,7 +8,6 @@ import { usePanZoom } from './usePanZoom';
 
 const KIND_ORDER: Drawing['kind'][] = ['site', 'plan', 'section', 'facade', 'buildup', 'schedule'];
 
-/** Group drawings by kind in a fixed order (unknown kinds last). */
 export function groupDrawings(list: Drawing[]): [Drawing['kind'], Drawing[]][] {
   const groups = new Map<Drawing['kind'], Drawing[]>();
   for (const d of list) groups.set(d.kind, [...(groups.get(d.kind) ?? []), d]);
@@ -16,7 +15,6 @@ export function groupDrawings(list: Drawing[]): [Drawing['kind'], Drawing[]][] {
   return [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
 }
 
-/** "Rasējumi": the photographed drawing sheets, as thumbnails grouped by kind. */
 export function Drawings({ openId, onOpen }: { openId: string | null; onOpen: (id: string | null) => void }) {
   const p = t.plans;
   const q = useDrawings();
@@ -50,7 +48,6 @@ export function Drawings({ openId, onOpen }: { openId: string | null; onOpen: (i
   );
 }
 
-/** Full-screen viewer: pinch / wheel zoom, drag to pan, rotate in 90° steps (some photos are sideways). */
 export function DrawingViewer({ drawing, onClose }: { drawing: Drawing; onClose: () => void }) {
   const p = t.plans;
   const pz = usePanZoom({ minS: 0.02, maxS: 8 });
@@ -64,7 +61,6 @@ export function DrawingViewer({ drawing, onClose }: { drawing: Drawing; onClose:
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Fit the (rotated) image whenever it loads, rotates or the screen changes size
   useEffect(() => {
     if (!img) return;
     const side = rot % 180 !== 0;
@@ -102,7 +98,6 @@ export function DrawingViewer({ drawing, onClose }: { drawing: Drawing; onClose:
           style={{
             width: img?.w,
             height: img?.h,
-            // content (0,0) = image centre; rotate about it
             transform: img
               ? `translate(${pz.view.x}px, ${pz.view.y}px) scale(${pz.view.s}) rotate(${rot}deg) translate(${-img.w / 2}px, ${-img.h / 2}px)`
               : undefined,

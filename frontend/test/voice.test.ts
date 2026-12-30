@@ -253,7 +253,6 @@ describe('texts', () => {
     expect(groups.map((g) => g.verbs)).toEqual(['ieslēdz · izslēdz · pārslēdz', 'atver · aizver · apturi', 'atver · aizver', 'uzstādi … grādus']);
     expect(groups[2]!.names).toContain('Garāžas vārti');
     expect(phrases.length).toBeGreaterThan(2);
-    // every generated phrase must parse to something actionable
     for (const p of phrases) expect(['ok', 'ambiguous']).toContain(parseCommand(p, ENTITIES).kind);
     expect(voiceExamples([]).groups).toEqual([]);
   });

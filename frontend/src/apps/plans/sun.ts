@@ -1,7 +1,3 @@
-/**
- * Sun position (NOAA simplified algorithm, accuracy ~0.5°, plenty for shadows).
- * Returns the azimuth (degrees clockwise from true north) and elevation (degrees above the horizon).
- */
 export function sunPosition(date: Date, lat: number, lon: number): { azimuth: number; elevation: number } {
   const rad = Math.PI / 180;
   const jd = date.getTime() / 86400000 + 2440587.5;
@@ -21,5 +17,4 @@ export function sunPosition(date: Date, lat: number, lon: number): { azimuth: nu
   return { azimuth: ((az / rad) % 360 + 360) % 360, elevation: el / rad };
 }
 
-/** Generic Latvia when the house data has no location (the real one is only in the private data). */
 export const DEFAULT_LOCATION = { lat: 56.95, lon: 24.1 };

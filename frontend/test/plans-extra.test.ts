@@ -8,7 +8,6 @@ import { FAKE_HOUSE } from './fixtures/fakeHouse';
 
 describe('sun position', () => {
   it('is due south and high at a June solar noon in Riga', () => {
-    // Riga 24.1°E: solar noon ≈ 12:00 − 24.1/15 h UTC ≈ 10:24 UTC (+ equation of time ≈ −2 min)
     const s = sunPosition(new Date(Date.UTC(2026, 5, 21, 10, 22)), 56.95, 24.1);
     expect(s.azimuth).toBeGreaterThan(175);
     expect(s.azimuth).toBeLessThan(185);
@@ -33,7 +32,6 @@ const tiny: House = {
   levels: [
     {
       id: 'g', name: '1', z: 0, height: 2700,
-      // one room 4 × 4 m, closed walls, a door in the south wall
       rooms: [{ id: 'r', no: '1', name: 'Istaba', area: 16, polygon: [[0, 0], [4000, 0], [4000, 4000], [0, 4000]], floor: 'G' }],
       walls: [
         { id: 's', a: [0, 0], b: [4000, 0], thickness: 200, buildup: 'W', exterior: true },
@@ -87,7 +85,7 @@ describe('design variants', () => {
     expect(cx).toBeCloseTo(2000, 0);
     expect(cy).toBeCloseTo(3000, 0);
     const xs = f.polygon.map((q) => q[0]);
-    expect(Math.max(...xs) - Math.min(...xs)).toBe(900); // 2000 × 900 turned: now 900 wide
+    expect(Math.max(...xs) - Math.min(...xs)).toBe(900);
   });
   it('resizes, adds and removes furniture', () => {
     const v = applyVariant(tiny, {
@@ -146,11 +144,11 @@ describe('addOutside', () => {
     };
     const w = h.levels[0]!.walls[0]!;
     expect(w.thickness).toBe(370);
-    expect(w.a).toEqual([-75, -185]);          // centre 75 further out (south), inside face stays at y = 0
+    expect(w.a).toEqual([-75, -185]);
     expect(w.a[1]! + w.thickness / 2).toBe(0);
     expect(w.b).toEqual([4075, -185]);
-    expect(h.levels[0]!.openings[0]!.offset).toBe(2075); // same place along the wall
+    expect(h.levels[0]!.openings[0]!.offset).toBe(2075);
     expect(h.buildups['AS-1']!.layers.map((l) => l.name)).toEqual(['Apšuvums', 'Vate']);
-    expect((house as { levels: { walls: { thickness: number }[] }[] }).levels[0]!.walls[0]!.thickness).toBe(220); // as built untouched
+    expect((house as { levels: { walls: { thickness: number }[] }[] }).levels[0]!.walls[0]!.thickness).toBe(220);
   });
 });

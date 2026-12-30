@@ -1,7 +1,6 @@
 import type { McpTool } from '../../mcp/server.js';
 import { FotoError, type FotoService } from './service.js';
 
-/** Read-only MCP tools for Libeks Foto (status + CLIP search). Nothing here changes photos or albums. */
 export const FOTO_INSTRUCTIONS =
   'Libeks Foto (photos backed up to the home PC, Immich): read-only. foto_status = PC on/off, photo count, last ' +
   'phone backup. foto_search = natural-language photo search (CLIP; English queries work best), only while the PC ' +

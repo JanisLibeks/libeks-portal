@@ -9,17 +9,6 @@ import { loadPanoramas, PANO_NAME, TIMES, VIEW_ID, type PanoSurface, type TimeOf
 import { listVariants, repoVariants } from './store.js';
 import type { Override } from './types.js';
 
-/**
- * Skati render queue: a design variant's look rendered on the home PC.
- * - A user asks for (view, day|evening, variant). The variant's render overrides (material:…, furniture:…,
- *   kitchen…, plus room wall/floor colours and fixture colour/remove) and the panorama set's renderVersion are
- *   hashed; an existing job with that hash is reused (the cache), otherwise a job is queued.
- * - The PC worker (outbound only: polls api.libeks.eu with an Access service token + its own worker token)
- *   takes the next job, renders it with Blender and uploads the files, then reports done/failed.
- * - The PC counts as on while it polled in the last WORKER_ONLINE_MS; otherwise the app says the render waits.
- * Results live on disk under <cacheDir>/renders/<job id>/; only the newest MAX_JOBS jobs are kept.
- */
-
 export const RENDER_WORKER_PREFIX = '/api/plans/worker/';
 export const WORKER_ONLINE_MS = 90_000;
 export const STALE_RUNNING_MS = 3 * 60 * 60_000;
@@ -71,12 +60,10 @@ export interface PublicJob {
   error: string | null;
   createdAt: string;
   finishedAt: string | null;
-  /** key (beauty, light, gloss, albedo, mask) → URL */
   files: Record<string, string>;
   set: RenderSet | null;
 }
 
-/** The overrides that change a render, in render-tool terms; other overrides (build-ups, specs…) are dropped. */
 export function renderOverrides(overrides: Override[]): Override[] {
   const out: Override[] = [];
   for (const o of overrides) {
@@ -115,7 +102,6 @@ const fromRow = (r: JobRow): PublicJob => {
   };
 };
 
-/** Cleans the worker's description of a finished set (exposure, surfaces for recolouring). */
 export function cleanSet(v: unknown): RenderSet | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -158,7 +144,6 @@ export class RenderQueue {
     return (rows as unknown as JobRow[]).map(fromRow);
   }
 
-  /** Reuses a job with the same inputs (requeues a failed one), else queues a new one. */
   request(input: { view: string; time: TimeOfDay; variantId: string; overrides: Override[]; renderVersion: string }, email: string):
     | { job: PublicJob; created: boolean }
     | 'queue_full' {
@@ -184,7 +169,6 @@ export class RenderQueue {
     return { job: fromRow(this.get(id)!), created: true };
   }
 
-  /** Worker: the oldest queued job, now running (stale running jobs go back to the queue first). */
   take(): { id: string; hash: string; view: string; time: TimeOfDay; overrides: Override[] } | null {
     const now = this.now();
     this.db
@@ -233,8 +217,6 @@ export class RenderQueue {
     }
   }
 
-  // ---- worker identity
-
   createWorkerToken(email: string): string {
     const token = `rw_${randomBytes(24).toString('base64url')}`;
     this.db
@@ -250,7 +232,6 @@ export class RenderQueue {
     this.db.prepare('DELETE FROM plans_render_worker').run();
   }
 
-  /** True (and marks the PC seen) when the token is the worker's. */
   checkWorker(token: string | undefined): boolean {
     if (!token || token.length < 20 || token.length > 200) return false;
     const row = this.db.prepare('SELECT token_hash FROM plans_render_worker WHERE id = 1').get() as { token_hash: string } | undefined;
@@ -278,13 +259,11 @@ function sendFile(reply: FastifyReply, path: string, mime: string, immutable: bo
 
 const MIME: Record<string, string> = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
 
-/** Variant overrides by id (database first, then the repo's variants.json). */
 function variantOverrides(db: DatabaseSync, id: string): Override[] | null {
   const v = listVariants(db).find((x) => x.id === id) ?? repoVariants(db).find((x) => x.id === id);
   return v ? v.overrides : null;
 }
 
-/** User routes, registered inside the Plāns scope (its preHandler already checked the user may use Plāns). */
 export function registerSkatiRoutes(
   scope: FastifyInstance,
   deps: { db: DatabaseSync; queue: RenderQueue; panoramasDir: string | null; canEdit: (req: FastifyRequest) => boolean },
@@ -348,10 +327,6 @@ export function registerSkatiRoutes(
   });
 }
 
-/**
- * PC worker routes. Authentication happens in the app's onRequest hook (Access service JWT + worker token);
- * `req.renderWorker` is true here.
- */
 export function registerRenderWorkerRoutes(app: FastifyInstance, deps: { queue: RenderQueue }): void {
   const { queue } = deps;
   app.register(async (scope) => {

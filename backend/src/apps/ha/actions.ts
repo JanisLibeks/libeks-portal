@@ -12,7 +12,6 @@ export type ActionName =
 
 const ON_OFF: ActionName[] = ['turn_on', 'turn_off', 'toggle'];
 
-/** What the portal allows per Home Assistant domain. Anything else is read-only. */
 const DOMAIN_ACTIONS: Record<string, ActionName[]> = {
   light: [...ON_OFF, 'set_brightness'],
   switch: ON_OFF,
@@ -20,7 +19,6 @@ const DOMAIN_ACTIONS: Record<string, ActionName[]> = {
   fan: ON_OFF,
   cover: ['open', 'close', 'stop', 'set_position'],
   climate: ['set_temperature'],
-  // e.g. a script that calls rest_command.open_village_gate (Ciemata gate)
   script: ['turn_on'],
   button: ['press'],
 };
@@ -53,7 +51,6 @@ function intInRange(value: number | undefined, min: number, max: number): number
   return value;
 }
 
-/** Validates an action and translates it into a Home Assistant service call. Throws ActionError(400). */
 export function toServiceCall(entityId: string, action: string, value?: number): ServiceCall {
   const domain = domainOf(entityId);
   if (!(controlsFor(entityId) as string[]).includes(action)) throw new ActionError(400, 'invalid_action');
@@ -85,7 +82,6 @@ export function toServiceCall(entityId: string, action: string, value?: number):
   }
 }
 
-/** Simple sliding-window limiter: max `limit` events per `windowMs` per key. */
 export class RateLimiter {
   private readonly hits = new Map<string, number[]>();
   constructor(

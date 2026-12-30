@@ -1,22 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-/**
- * Skati (360° panoramas of the house) synced from the private repo, next to the house data:
- *   panoramas/data.json            the manifest written by the repo's render tool (views, links, surfaces, files)
- *   panoramas/views/<id>/…         beauty WebP + recolour passes (PNG) per view, evening set in views/<id>/evening/
- * Files are cached on disk by git blob SHA (`<cacheDir>/panoramas/<sha>.<ext>`) and served from
- * /api/plans/pano/<sha>.<ext>; the manifest is stored in portal.db with every file path replaced by that name.
- * Nothing of this is in the portal repo.
- */
-
 export const PANO_DIR = 'panoramas';
 export const PANO_MANIFEST = 'data.json';
 export const MAX_PANO_VIEWS = 80;
 export const MAX_PANO_FILES = 800;
 export const MAX_PANO_FILE_BYTES = 30 * 1024 * 1024;
-/** a file in the manifest: views/<id>/<name> or views/<id>/<variant>/<name> */
 export const PANO_FILE = /^views\/[a-z0-9][a-z0-9-]{0,40}(\/[a-z]{1,20})?\/[a-z0-9][a-z0-9.-]{0,40}\.(webp|png|jpe?g)$/;
-/** a cached file as served */
 export const PANO_NAME = /^[0-9a-f]{40}\.(webp|png|jpe?g)$/;
 export const VIEW_ID = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const FILE_KEYS = ['beauty', 'beauty8k', 'light', 'gloss', 'albedo', 'mask'] as const;
@@ -34,7 +23,6 @@ export interface PanoSet {
   exposure: number;
   rgbmRange: number;
   width: number;
-  /** key (beauty, light, …) → served name (<sha>.<ext>); in the repo manifest: a path under panoramas/ */
   files: Partial<Record<(typeof FILE_KEYS)[number], string>>;
   surfaces: PanoSurface[];
 }
@@ -53,7 +41,6 @@ export interface PanoView extends PanoSet {
 }
 export interface PanoManifest {
   start: string | null;
-  /** hash of the render inputs (house + render settings); part of the render-queue cache key */
   renderVersion: string;
   views: PanoView[];
   swatches: { name: string; hex: string }[];
@@ -97,7 +84,6 @@ function parseSet(o: Obj): PanoSet {
   };
 }
 
-/** Validates panoramas/data.json; throws `bad_panoramas` on a wrong shape (so nothing is replaced). */
 export function parseManifest(v: unknown): PanoManifest {
   if (!isObj(v) || !Array.isArray(v['views']) || v['views'].length > MAX_PANO_VIEWS) throw new Error('bad_panoramas');
   const seen = new Set<string>();
@@ -133,14 +119,12 @@ export function parseManifest(v: unknown): PanoManifest {
   return { start, renderVersion: str(v['renderVersion'], 64) ?? '', views, swatches };
 }
 
-/** Every file path the manifest refers to. */
 export function manifestFiles(m: PanoManifest): string[] {
   const out = new Set<string>();
   for (const v of m.views) for (const s of [v, ...Object.values(v.variants)]) for (const p of Object.values(s.files)) out.add(p);
   return [...out];
 }
 
-/** Same manifest with every file path replaced via `map` (to the served <sha>.<ext> name). */
 export function mapFiles(m: PanoManifest, map: (path: string) => string | undefined): PanoManifest {
   const set = <T extends PanoSet>(s: T): T => {
     const files: PanoSet['files'] = {};
@@ -181,7 +165,6 @@ export function loadPanoramas(db: DatabaseSync): { manifest: PanoManifest; updat
   return row ? { manifest: JSON.parse(row.json) as PanoManifest, updatedAt: row.updated_at } : null;
 }
 
-/** Served names of every cached file the stored manifest uses. */
 export function panoramaNames(db: DatabaseSync): Set<string> {
   const p = loadPanoramas(db);
   return new Set(p ? manifestFiles(p.manifest) : []);

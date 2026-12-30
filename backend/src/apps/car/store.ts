@@ -1,21 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
-/**
- * Libeks Car history synced from the phone app (one row per history record, the record JSON as is).
- * Read-only for everything except the phone's upload; nothing here can change a car.
- */
-
 export const RECORD_KINDS = ['scan', 'faults', 'live', 'mileage', 'coding-backup', 'note', 'app-log', 'book-entry'] as const;
-/** The phone app's own diagnostic log of one app session (appLogs.ts) — not car history: lists skip it unless asked for. */
 export const APP_LOG = 'app-log';
 export type RecordKind = (typeof RECORD_KINDS)[number];
-/** One entry of the phone app's service book (book.ts): work, parts, costs, small photo previews. */
 export const BOOK_ENTRY = 'book-entry';
-/** Kinds that history lists, counts and "last record" skip unless asked for by name. */
 export const NOT_HISTORY = `kind NOT IN ('${APP_LOG}', '${BOOK_ENTRY}')`;
 
-/** Biggest single record accepted (a long live recording is the largest kind). */
 export const MAX_RECORD_BYTES = 1024 * 1024;
 export const MAX_RECORDS_PER_SYNC = 50;
 
@@ -29,7 +20,6 @@ export interface CarRecordRow {
   demo: boolean;
 }
 
-/** The phone app's record, loosely typed (only what the portal reads). */
 export interface PhoneRecord {
   schema?: number;
   id: string;
@@ -43,8 +33,6 @@ export interface PhoneRecord {
   data?: unknown;
 }
 
-// ---------------------------------------------------------------- devices
-
 export const hashToken = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex');
 
 export interface CarDevice {
@@ -55,7 +43,6 @@ export interface CarDevice {
   lastSeenAt: string | null;
 }
 
-/** Creates a device and returns its token — shown once, only the hash is stored. */
 export function createDevice(db: DatabaseSync, name: string, createdBy: string, now: Date): { device: CarDevice; token: string } {
   const token = `lc_${randomBytes(24).toString('base64url')}`;
   const r = db
@@ -75,7 +62,6 @@ export function revokeDevice(db: DatabaseSync, id: number, now: Date): boolean {
   return db.prepare('UPDATE car_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now.toISOString(), id).changes > 0;
 }
 
-/** Device id for a valid, not revoked token (and marks it seen), else null. */
 export function deviceForToken(db: DatabaseSync, token: string | undefined, now: Date): number | null {
   if (!token || token.length < 20 || token.length > 200) return null;
   const row = db.prepare('SELECT id FROM car_devices WHERE token_hash = ? AND revoked_at IS NULL').get(hashToken(token)) as { id: number } | undefined;
@@ -84,12 +70,9 @@ export function deviceForToken(db: DatabaseSync, token: string | undefined, now:
   return row.id;
 }
 
-// ---------------------------------------------------------------- records
-
 const ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 const CAR_RE = /^[a-z0-9_-]{1,32}$/;
 
-/** Checks one uploaded record; returns an error code or null. */
 export function recordProblem(r: unknown): string | null {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return 'not_object';
   const x = r as Record<string, unknown>;
@@ -103,7 +86,6 @@ export function recordProblem(r: unknown): string | null {
   return null;
 }
 
-/** Insert or replace (the phone may re-send a record after the user adds a note). */
 export function saveRecord(db: DatabaseSync, r: PhoneRecord, deviceId: number | null, now: Date): void {
   db.prepare(
     `INSERT INTO car_records (id, car_id, kind, created_at, title, summary, demo, body, device_id, received_at)
@@ -137,7 +119,6 @@ export interface ListQuery {
   carId?: string;
   kind?: RecordKind;
   limit?: number;
-  /** include example (demo) records; default false */
   demo?: boolean;
 }
 
@@ -158,7 +139,6 @@ export function getRecord(db: DatabaseSync, id: string): PhoneRecord | null {
   return row ? (JSON.parse(row.body) as PhoneRecord) : null;
 }
 
-/** Full records of one car and kind, newest first. */
 export function recordsOf(db: DatabaseSync, carId: string, kind: RecordKind, limit = 50): PhoneRecord[] {
   const rows = db
     .prepare('SELECT body FROM car_records WHERE car_id = ? AND kind = ? AND demo = 0 ORDER BY created_at DESC LIMIT ?')

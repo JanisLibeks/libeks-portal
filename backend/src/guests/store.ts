@@ -2,9 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { User } from '../db.js';
 
-/** A guest window may be at most 7 days long. */
 export const MAX_GUEST_WINDOW_MS = 7 * 24 * 3600 * 1000;
-/** A pending approval expires after 2 minutes. */
 export const APPROVAL_TTL_MS = 2 * 60 * 1000;
 
 export type GuestStatus = 'active' | 'scheduled' | 'expired' | 'revoked';
@@ -112,13 +110,11 @@ export function listGuests(db: DatabaseSync, now: Date, limit = 200): GuestView[
   return rows.map((r) => toView(db, r, now));
 }
 
-/** true when the guest existed and was not revoked yet */
 export function revokeGuest(db: DatabaseSync, id: number, now: Date): boolean {
   const res = db.prepare('UPDATE guests SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(now.toISOString(), id);
   return Number(res.changes) === 1;
 }
 
-/** Distinct emails of guests whose window is open right now. */
 export function activeGuestEmails(db: DatabaseSync, now: Date): string[] {
   const iso = now.toISOString();
   const rows = db
@@ -135,10 +131,6 @@ export type GuestResolution =
   | { kind: 'inactive' }
   | { kind: 'none' };
 
-/**
- * Looks up guest grants for an email. Several active grants are merged (union of devices,
- * latest end; approval required if ANY grant requires it — the stricter wins).
- */
 export function resolveGuest(db: DatabaseSync, email: string, now: Date): GuestResolution {
   const rows = db.prepare('SELECT * FROM guests WHERE email = ?').all(email.toLowerCase()) as unknown as GuestRow[];
   if (rows.length === 0) return { kind: 'none' };
@@ -162,8 +154,6 @@ export function resolveGuest(db: DatabaseSync, email: string, now: Date): GuestR
     },
   };
 }
-
-// ---------------------------------------------------------------- approvals
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'failed';
 
@@ -229,7 +219,6 @@ export function createApproval(db: DatabaseSync, a: NewApproval, now: Date): App
   return getApproval(db, id, now)!;
 }
 
-/** Marks pending approvals older than the TTL as expired; returns how many. */
 export function expireApprovals(db: DatabaseSync, now: Date): number {
   const cutoff = new Date(now.getTime() - APPROVAL_TTL_MS).toISOString();
   const res = db
@@ -238,7 +227,6 @@ export function expireApprovals(db: DatabaseSync, now: Date): number {
   return Number(res.changes);
 }
 
-/** Reads one approval; a pending one past its TTL is expired on the spot. */
 export function getApproval(db: DatabaseSync, id: string, now: Date): Approval | undefined {
   expireApprovals(db, now);
   const r = db.prepare('SELECT * FROM approvals WHERE id = ?').get(id) as ApprovalRow | undefined;
@@ -255,10 +243,6 @@ export function listApprovals(db: DatabaseSync, now: Date, status?: ApprovalStat
   return rows.map(toApproval);
 }
 
-/**
- * Atomically moves a still-pending, not-yet-expired approval to `status`.
- * Returns false when someone else decided first or it expired — so an action runs at most once.
- */
 export function decideApproval(
   db: DatabaseSync,
   id: string,

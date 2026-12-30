@@ -43,77 +43,40 @@ import { FOTO_INSTRUCTIONS, fotoTools } from './apps/foto/mcp.js';
 declare module 'fastify' {
   interface FastifyRequest {
     user: User | null;
-    /** Libeks Car phone that authenticated a sync upload (device id). */
     carDevice: number | null;
-    /** Plāns PC render worker (Access service JWT + worker token checked) */
     renderWorker: boolean;
-    /** the client's public IP as Cloudflare saw it (Worker header or cf-connecting-ip), if known */
     clientIp: string | undefined;
   }
 }
 
 export interface AppDeps {
   db: DatabaseSync;
-  /** null = Access not configured; only devIdentityEmail (local dev) can then authenticate */
   verifier: AccessVerifier | null;
   devIdentityEmail?: string;
   ha: HaApi;
   haEntities: string[];
-  /** entities that need an explicit "are you sure?" */
   haConfirmEntities?: string[];
-  /** entities that need a step-up (in addition to gate/garage/door covers) */
   haSecureEntities?: string[];
-  /** HA label names (members are resolved through the HA template API) */
   labels?: { visible?: string; confirm?: string; secure?: string };
-  /** override the label resolver (tests) */
   labelSource?: LabelSource;
-  /** override the area/device resolver (tests) */
   metaSource?: MetaSource;
-  /** '' / undefined = no kill switch */
   killSwitchEntity?: string;
   notifyService?: string;
   notifyOn?: NotifyOn;
   notifyFrom?: NotifyFrom;
-  /** override the notifier (tests) */
   notifier?: Notifier;
-  /** live state changes (HA WebSocket); without it /api/apps/ha/stream is not registered */
   haEvents?: HaEventSource;
-  /** fingerprint step-up; without it secure entities only need the confirmation dialog */
   webauthn?: { rpId: string; origin: string; crypto?: WebAuthnCrypto; now?: () => number };
-  /** Cloudflare Access group sync for guests (default: off) */
   accessSync?: AccessSync;
-  /** base URL for links in notifications (default https://libeks.eu) */
   portalUrl?: string;
-  /** extra check before an admin approval executes (fingerprint step-up hook; default allow) */
   approvalGuard?: ApprovalGuard;
-  /** run the 60 s guest/approval sweep (default false; index.ts turns it on) */
   guestSweep?: boolean;
-  /** clock (tests) */
   now?: () => Date;
-  /**
-   * Local kiosk listener (wall display on the home network): no Cloudflare Access; requests are
-   * the KIOSK_USER after pairing (cookie). Serves the frontend from `staticDir`; only /api/me and
-   * the HA app are available (no admin, accounts or fingerprints).
-   */
   kiosk?: { key: string; staticDir: string };
-  /**
-   * Libeks Budget app proxied at /budget/* (off when sharedKey is empty; never on the kiosk listener).
-   * Timeouts are for tests (defaults 5 s connect, 60 s response).
-   */
   budget?: { url: string; sharedKey: string; connectTimeoutMs?: number; responseTimeoutMs?: number };
-  /**
-   * AUD of the Cloudflare Access application on the MCP hostname ('' / undefined = MCP off). Access is
-   * the OAuth server for MCP clients there and forwards its JWT in Cf-Access-Jwt-Assertion.
-   */
   mcpAud?: string;
-  /** Shēmas pages from a private GitHub repo (repo '' = upload only). fetchImpl is for tests. */
   docsGithub?: DocsSyncConfig & { fetchImpl?: typeof fetch };
-  /** Plāns: house data + drawings from a private GitHub repo (app off while repo is empty) */
   plansGithub?: PlansSyncConfig & { fetchImpl?: typeof fetch };
-  /**
-   * Libeks Foto (Immich on the home PC). immichUrl '' = not set up; phones need cloudflare token + account.
-   * watch = ping the PC every minute (index.ts); tokens / fetchImpl / intervalMs are for tests.
-   */
   foto?: {
     immichUrl: string;
     apiKey: string;
@@ -126,15 +89,12 @@ export interface AppDeps {
     fetchImpl?: typeof fetch;
     intervalMs?: number;
   };
-  /** "is this client on the home network?" (remote.ts HomeNetwork; default: never) */
   homeNetwork?: { isHome(ip: string | undefined): boolean };
-  /** how long the remote switch state is cached (default 3 s; tests 0) */
   remoteSwitchTtlMs?: number;
   version: string;
   logger?: boolean;
 }
 
-/** Libeks Foto service from the app options (everything optional: unset parts degrade to "Nav iestatīts"). */
 function fotoService(deps: AppDeps, log: FastifyInstance['log'], now: () => Date): FotoService {
   const f = deps.foto;
   const cf = f?.cloudflare;
@@ -153,7 +113,6 @@ function fotoService(deps: AppDeps, log: FastifyInstance['log'], now: () => Date
   });
 }
 
-/** HA entity aliases through the WebSocket API, when the live connection supports commands. */
 function aliasSource(events: HaEventSource | undefined) {
   const ws = events;
   if (!ws?.command) return undefined;
@@ -162,10 +121,6 @@ function aliasSource(events: HaEventSource | undefined) {
 
 const PUBLIC_PATHS = new Set(['/api/health']);
 
-/**
- * The route Fastify matched (e.g. '/api/car/sync', '/budget/*'); '' when nothing matched (404).
- * Decide which authentication applies with this, not with req.url.
- */
 export const matchedPath = (req: FastifyRequest): string => req.routeOptions.url ?? '';
 
 const header = (req: FastifyRequest, name: string): string | undefined => {
@@ -189,14 +144,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const remote = new RemoteSwitch(deps.ha, deps.kiosk ? '' : (deps.killSwitchEntity ?? ''), deps.remoteSwitchTtlMs);
   const mcpEnabled = Boolean(deps.mcpAud) && !deps.kiosk;
 
-  // Authentication: every request except PUBLIC_PATHS must carry valid Cloudflare Access JWTs.
-  // Special cases are picked by the MATCHED route, never the raw URL: Fastify routes on the decoded
-  // path, so a raw-URL check is fooled by percent-encoding (/api/car/%73ync).
   app.addHook('onRequest', async (req, reply) => {
     const path = matchedPath(req);
     if (PUBLIC_PATHS.has(path)) return;
 
-    // Libeks Car phone upload: Access service token (api hostname) + the device's own token.
     if (path === CAR_SYNC_PATH && !deps.kiosk) {
       req.clientIp = header(req, 'cf-connecting-ip');
       try {
@@ -212,7 +163,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return;
     }
 
-    // Plāns PC render worker: Access service token (api hostname) + the worker's own token.
     if (renderQueue && path.startsWith(RENDER_WORKER_PREFIX)) {
       req.clientIp = header(req, 'cf-connecting-ip');
       try {
@@ -227,7 +177,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return;
     }
 
-    // MCP (car history + budget coach tools): Access JWT of the MCP application; admins only.
     if (path === MCP_PATH && mcpEnabled) {
       req.clientIp = header(req, 'cf-connecting-ip');
       let email: string;
@@ -246,7 +195,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
 
     if (deps.kiosk) {
-      // Frontend files and the pairing page are public; the API needs the paired wall display.
       if (!path.startsWith('/api/')) return;
       if (!kioskAllowed(req, deps.kiosk.key)) return reply.code(401).send({ error: 'unauthorized' });
       req.user = KIOSK_USER;
@@ -270,7 +218,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
     let user = getUser(deps.db, identity.email);
     if (!user) {
-      // Not a regular user: maybe a guest. The time window is checked on EVERY request.
       const guest = resolveGuest(deps.db, identity.email, now());
       if (guest.kind === 'inactive') return reply.code(403).send({ error: 'guest_expired' });
       if (guest.kind === 'none') {
@@ -280,11 +227,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       user = guest.user;
     }
     req.user = user;
-    // Set by the Worker from cf-connecting-ip (clients cannot send it: the proxy drops other headers).
     req.clientIp = header(req, 'x-portal-client-ip');
   });
 
-  // Remote access switch off: nothing from outside the home network (see remote.ts).
   if (!deps.kiosk) {
     app.addHook('onRequest', async (req, reply) => {
       const path = matchedPath(req);
@@ -344,7 +289,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           apps: appsForUser(user.isAdmin, getUserAppIds(deps.db, user.email), apps),
         };
 
-  /** Remote access state for this request (not for the wall display, which is at home anyway). */
   const remoteView = async (req: FastifyRequest) => {
     const user = req.user!;
     const enabled = await remote.enabled();
@@ -352,10 +296,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return {
       enabled,
       atHome,
-      // admins: off from anywhere, on only from home
       canTurnOff: Boolean(user.isAdmin && !user.guest && remote.configured && enabled),
       canTurnOn: Boolean(user.isAdmin && !user.guest && remote.configured && !enabled && atHome),
-      // admins: the address the portal sees (to find out why a phone does not count as home)
       ...(user.isAdmin && !user.guest && req.clientIp ? { ip: req.clientIp } : {}),
     };
   };
@@ -391,7 +333,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     );
   }
 
-  // POST is what the portal uses (the Worker proxy only forwards GET/POST); PUT kept for API clients.
   app.route<{ Body: { displayName: string } }>({
     method: ['POST', 'PUT'],
     url: '/api/me',
@@ -404,7 +345,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     },
     handler: async (req, reply) => {
-      if (req.user!.guest || req.user!.kiosk) return reply.code(403).send({ error: 'forbidden' }); // the admin names guests
+      if (req.user!.guest || req.user!.kiosk) return reply.code(403).send({ error: 'forbidden' });
       const name = cleanDisplayName(req.body.displayName);
       if (!name) return reply.code(400).send({ error: 'invalid_name' });
       setDisplayName(deps.db, req.user!.email, name);
@@ -435,7 +376,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         crypto: deps.webauthn.crypto ?? simpleWebAuthn,
         config: { rpId: deps.webauthn.rpId, origin: deps.webauthn.origin, rpName: 'Libeks' },
         now: deps.webauthn.now,
-        // Shown INSIDE Home Assistant on purpose: entering it proves access to HA, not just to a Google session.
         showCode: async (code) => {
           await deps.ha.callService('persistent_notification', 'create', {
             notification_id: 'libeks_enroll',
@@ -469,7 +409,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (deps.kiosk) registerKioskRoutes(app, deps.kiosk);
   else registerAdminRoutes(app, { db: deps.db, guests, policy, approvalGuard: deps.approvalGuard, now, stepUp: webauthn, ha: deps.ha });
 
-  // Each app gets its own scope with an authorization check.
   app.register(async (scope) => {
     scope.addHook('preHandler', async (req, reply) => {
       const user = req.user!;
@@ -492,7 +431,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!deps.kiosk) registerGuestApprovalRoute(scope, { db: deps.db, now });
   });
 
-  // Libeks Car history (read-only views + phone upload + MCP) and private pages (Shēmas). Never on the kiosk listener.
   if (!deps.kiosk) {
     registerCarSyncRoute(app, { db: deps.db, now });
     registerCarRoutes(app, { db: deps.db, now });
@@ -503,8 +441,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
     registerFotoRoutes(app, { db: deps.db, foto });
     if (mcpEnabled) {
-      // budget tools only while the budget proxy is configured (same switch as the /budget route)
-      // plans tools only while the Plāns repo is configured
       const tools: McpTool[] = [...CAR_TOOLS];
       const instructions = [CAR_INSTRUCTIONS];
       if (budgetEnabled) {
@@ -515,7 +451,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         tools.push(...PLANS_TOOLS);
         instructions.push(PLANS_INSTRUCTIONS);
       }
-      // foto tools only once Immich is set up (URL + key)
       if (foto.configured.apiKey) {
         tools.push(...fotoTools(foto));
         instructions.push(FOTO_INSTRUCTIONS);
@@ -540,7 +475,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     }
   }
 
-  // Separate app behind the portal; the kill switch doesn't apply (it only blocks HA actions).
   if (budgetEnabled) registerBudgetProxy(app, { db: deps.db, ...deps.budget! });
 
   return app;

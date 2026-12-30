@@ -1,7 +1,5 @@
-/** All UI strings (Latvian). */
 import { greet } from './vocative';
 
-/** Shēmas GitHub sync errors (backend codes) in plain words. */
 const SYNC_ERRORS: Record<string, string> = {
   github_bad_token: 'GitHub token nav derīgs vai beidzies — ieliec jaunu Libeks Portal opcijās',
   github_forbidden_or_rate_limited: 'GitHub atteica (tokenam nav piekļuves vai par daudz pieprasījumu)',
@@ -18,7 +16,6 @@ export const t = {
   launcherSubtitle: 'Izvēlies lietotni',
   noApps: 'Tev vēl nav piešķirta neviena lietotne. Sazinies ar administratoru.',
 
-  /** remote access switch (input_boolean.portal_remote_access) */
   remote: {
     label: 'Attālā piekļuve',
     on: 'ieslēgta',
@@ -35,7 +32,6 @@ export const t = {
     seenIp: (ip: string) => `portāls redz: ${ip}`,
   },
 
-  /** launcher "today" cards and orb readouts */
   launcher: {
     today: 'Šodien',
     apps: 'Lietotnes',
@@ -485,7 +481,6 @@ export const t = {
     noDrawings: 'Rasējumi vēl nav sinhronizēti.',
     drawingKinds: { plan: 'Plāni', section: 'Griezumi', facade: 'Fasādes', site: 'Ģenplāns', schedule: 'Specifikācijas', buildup: 'Konstrukcijas' } as Record<string, string>,
 
-    // Ieteikumi / Problēmas / Apkope
     ideasTab: 'Ieteikumi',
     painsTab: 'Problēmas',
     maintTab: 'Apkope',

@@ -17,10 +17,6 @@ import {
   type Approval,
 } from './store.js';
 
-/**
- * Hook for the fingerprint step-up: may refuse an admin's approval (e.g. "needs a fresh passkey
- * assertion"). Default: allow. Wired by the coordinator when the WebAuthn track lands.
- */
 export type ApprovalGuard = (
   req: FastifyRequest,
   approval: Approval,
@@ -34,15 +30,12 @@ export interface GuestServiceDeps {
   policy: () => Promise<EntityPolicy>;
   notifier: Notifier;
   accessSync: AccessSync;
-  /** '' = no kill switch */
   killSwitchEntity?: string;
-  /** e.g. https://libeks.eu (links in notifications) */
   portalUrl: string;
   log: { info(obj: object, msg: string): void; warn(obj: object, msg: string): void };
   now: () => Date;
 }
 
-/** "Pēteris (viesis)" */
 export const guestLabel = (name: string) => `${name} (viesis)`;
 
 export type ExecuteResult = { ok: true } | { ok: false; error: string };
@@ -68,7 +61,6 @@ export class GuestService {
     this.timer = undefined;
   }
 
-  /** Expires old approvals and keeps the Cloudflare Access group in sync with active guests. */
   async sweep(): Promise<void> {
     try {
       expireApprovals(this.deps.db, this.deps.now());
@@ -88,14 +80,12 @@ export class GuestService {
     const same = before && before.size === active.size && [...active].every((e) => before.has(e));
     if (same) return;
     await this.deps.accessSync.setGroupEmails([...active]);
-    // Sessions of guests whose access ended must not outlive it.
     for (const email of before ?? []) {
       if (!active.has(email)) await this.deps.accessSync.revokeUser(email);
     }
     this.synced = active;
   }
 
-  /** Revokes the Access session of one guest right away (revoke button). Errors are logged. */
   async revokeAccessSession(email: string): Promise<void> {
     if (!this.deps.accessSync.enabled) return;
     try {
@@ -110,7 +100,6 @@ export class GuestService {
     this.deps.notifier.send?.({ message, url });
   }
 
-  /** Creates a pending approval for a guest's secure action and asks the admin. */
   requestApproval(user: User, input: { entityId: string; entityName: string; action: string; value?: number }): Approval {
     const approval = createApproval(
       this.deps.db,
@@ -131,10 +120,6 @@ export class GuestService {
     return approval;
   }
 
-  /**
-   * Admin decision. Claims the approval atomically (so the action runs at most once), re-checks
-   * that the guest is still active and may use the device, then executes it.
-   */
   async decide(approval: Approval, decision: 'approved' | 'denied', admin: User, ip?: string): Promise<ExecuteResult> {
     const { db } = this.deps;
     const now = this.deps.now();

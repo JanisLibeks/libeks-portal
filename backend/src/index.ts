@@ -19,7 +19,6 @@ ensureAdmins(db, settings.adminEmails);
 
 const verifier = settings.access ? AccessVerifier.remote(settings.access) : null;
 
-// Live state changes over HA's WebSocket API (started after the app exists so it can log)
 const haWs = settings.haToken
   ? new HaWsClient({
       url: wsUrlFor(settings.haUrl),
@@ -63,13 +62,11 @@ const deps = {
   version: pkg.version,
   logger: true,
 };
-// Home network = the public IP the Pi itself has (+ home_networks): there remote access can be switched on again.
 const homeNetwork = new HomeNetwork(settings.homeNetworks, fetch, { warn: (o, m) => app.log.warn(o, m), info: (o, m) => app.log.info(o, m) }, async () =>
   haWs?.command ? homeIpv6Networks(await haWs.command({ type: 'network' })) : [],
 );
 const app = buildApp({ ...deps, homeNetwork, guestSweep: true });
 
-// Wall display on the home network: same frontend + HA API on a second port, without Cloudflare Access.
 const kioskEnabled = settings.kiosk.key.length >= MIN_KIOSK_KEY;
 const kioskApp = kioskEnabled
   ? buildApp({ ...deps, kiosk: { key: settings.kiosk.key, staticDir: settings.kiosk.staticDir } })

@@ -11,7 +11,6 @@ import { registerHaStream } from './stream.js';
 import type { StepUpGate } from '../../auth/webauthn.js';
 import { ambiguousShortNames, NO_META_SOURCE, shortName, type EntityMeta, type MetaSource } from './meta.js';
 
-/** Attributes the frontend may see; everything else is dropped. */
 const ALLOWED_ATTRIBUTES = [
   'brightness',
   'current_position',
@@ -20,9 +19,7 @@ const ALLOWED_ATTRIBUTES = [
   'hvac_action',
   'unit_of_measurement',
   'device_class',
-  // cover groups: their members (the UI nests e.g. the dining-room blinds under their group)
   'entity_id',
-  // calendars (waste collection): the next event
   'message',
   'start_time',
   'all_day',
@@ -36,7 +33,6 @@ export function toPublicEntity(
     canControl: boolean;
     policy: EntityPolicy;
     secureNeedsConfirm?: boolean;
-    /** guests have no registered phones: no fingerprint; secure → approval or confirmation */
     guest?: { needsApprovalSecure: boolean };
   } = { canControl: false, policy: EMPTY_POLICY },
 ) {
@@ -57,14 +53,12 @@ export function toPublicEntity(
       ? needsConfirm(s, view.policy, !view.guest.needsApprovalSecure)
       : needsConfirm(s, view.policy, view.secureNeedsConfirm ?? true),
     requiresStepUp: view.guest ? false : isSecure(s, view.policy),
-    /** gate/garage/door: the UI shows these in their own section */
     secure: isSecure(s, view.policy),
   };
 }
 
 export type PublicEntity = ReturnType<typeof toPublicEntity>;
 
-/** Adds the HA room and drops the device-name prefix from the name (unless `keepFullName`). */
 export function withMeta(e: PublicEntity, meta: EntityMeta, keepFullName = false): PublicEntity & { area?: string; aliases?: string[] } {
   return {
     ...e,
@@ -74,13 +68,11 @@ export function withMeta(e: PublicEntity, meta: EntityMeta, keepFullName = false
   };
 }
 
-/** Whitelisted IDs that don't exist in Home Assistant (typos, display names instead of IDs …). */
 export function missingEntities(whitelist: Iterable<string>, states: HaState[]): string[] {
   const existing = new Set(states.map((s) => s.entity_id));
   return [...whitelist].filter((id) => !existing.has(id));
 }
 
-/** Remote control is on when the kill-switch entity is 'on' or doesn't exist (unavailable/unknown = off). */
 export function remoteEnabled(killSwitch: HaState | null | undefined): boolean {
   return switchAllows(killSwitch);
 }
@@ -88,22 +80,14 @@ export function remoteEnabled(killSwitch: HaState | null | undefined): boolean {
 export interface HaRouteDeps {
   ha: HaApi;
   db: DatabaseSync;
-  /** Current whitelist / confirm / secure sets (static options ∪ HA labels). */
   policy: () => Promise<EntityPolicy>;
-  /** Entity that switches remote control on/off; '' or undefined = none. */
   killSwitchEntity?: string;
-  /** request from the home network: the switch does not apply (like the wall display) */
   isHome?: (req: FastifyRequest) => boolean;
   notifier?: Notifier;
-  /** max actions per user per minute */
   actionLimitPerMinute?: number;
-  /** live state changes; enables GET /api/apps/ha/stream */
   events?: HaEventSource;
-  /** fingerprint step-up for secure entities; without it secure entities only need confirmation */
   stepUp?: StepUpGate;
-  /** HA area + device per entity (room grouping, short names); default: none */
   meta?: MetaSource;
-  /** guest access: secure actions of guests become approval requests (see guests/service.ts) */
   guests?: {
     requestApproval(user: User, input: { entityId: string; entityName: string; action: string; value?: number }): {
       id: string;
@@ -112,7 +96,6 @@ export interface HaRouteDeps {
   };
 }
 
-/** Guests only see the devices of their grant; everyone else sees the whole policy. */
 const visibleTo = (user: User, policy: EntityPolicy, id: string) => policy.allowed.has(id) && (!user.guest || user.guest.entities.has(id));
 
 interface ActionBody {
@@ -120,9 +103,7 @@ interface ActionBody {
   action: string;
   value?: number;
   confirm?: boolean;
-  /** WebAuthn authentication response for secure entities */
   stepUp?: unknown;
-  /** where the action came from (audit only): "balss" = voice command */
   source?: 'balss';
 }
 
@@ -131,7 +112,6 @@ const header = (req: FastifyRequest, name: string): string | undefined => {
   return Array.isArray(v) ? v[0] : v;
 };
 
-/** "Jānis" (display name) or the part of the email before @. */
 export const whoIs = (user: { email: string; displayName: string | null }) => user.displayName ?? user.email.split('@')[0] ?? user.email;
 
 export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
@@ -139,11 +119,9 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   const notifier = deps.notifier ?? SILENT;
   const warned = new Set<string>();
   const killSwitch = deps.killSwitchEntity?.trim() || '';
-  // With a fingerprint step-up, secure entities don't additionally need the confirmation dialog.
   const secureNeedsConfirm = !deps.stepUp;
   const atHome = (req: FastifyRequest) => deps.isHome?.(req) ?? false;
   const meta = deps.meta ?? NO_META_SOURCE;
-  // Entities whose short name would clash with another one keep their full name (updated with every list).
   let fullName = new Set<string>();
   const decorate = (e: PublicEntity) => withMeta(e, meta.get(e.entityId), fullName.has(e.entityId));
 
@@ -153,8 +131,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     req.log.warn(obj, msg);
   };
 
-  // Guests and the wall display have no fingerprint: secure devices need approval (guests, if their
-  // grant says so) or the confirmation dialog (wall display).
   const guestView = (req: FastifyRequest) =>
     req.user!.guest
       ? { needsApprovalSecure: req.user!.guest.needsApprovalSecure }
@@ -164,11 +140,10 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
   const canControl = (req: FastifyRequest) => {
     const user = req.user!;
-    if (user.guest || user.kiosk) return true; // guests control the devices of their grant; the wall all visible ones
+    if (user.guest || user.kiosk) return true;
     return user.isAdmin || (getAppRole(deps.db, user.email, 'ha') ?? 'viewer') !== 'viewer';
   };
 
-  // Last known policy / kill-switch state, for the (synchronous) live stream filter.
   let currentPolicy: EntityPolicy = EMPTY_POLICY;
   let lastEnabled = true;
   const refreshPolicy = () =>
@@ -181,14 +156,12 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
   app.get('/api/apps/ha/entities', async (req) => {
     const [states, policy] = await Promise.all([deps.ha.getStates(), refreshPolicy()]);
-    // Warn once per unknown ID so configuration mistakes are visible in the app log
     const missing = missingEntities(policy.allowed, states).filter((id) => !warned.has(`missing:${id}`));
     if (missing.length > 0) {
       missing.forEach((id) => warned.add(`missing:${id}`));
       req.log.warn({ missing }, 'whitelisted IDs not found in Home Assistant (use the Entity ID, e.g. light.kitchen)');
     }
     let enabled = true;
-    // The kill switch blocks REMOTE control; the wall display at home keeps working.
     if (killSwitch && !req.user!.kiosk && !atHome(req)) {
       const ks = states.find((s) => s.entity_id === killSwitch);
       if (!ks) warnOnce(req, 'ks-missing', { entity: killSwitch }, 'kill-switch entity not found in Home Assistant: remote control stays enabled');
@@ -197,7 +170,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     if (!req.user!.kiosk && !atHome(req)) lastEnabled = enabled;
     const view = { canControl: canControl(req) && enabled, policy, secureNeedsConfirm, guest: guestView(req) };
     const visible = states.filter((s) => visibleTo(req.user!, policy, s.entity_id));
-    // Names are made unique over everything the portal exposes, so guests see the same names as owners.
     const exposed = states.filter((s) => policy.allowed.has(s.entity_id));
     await meta.load(exposed.map((s) => s.entity_id));
     fullName = ambiguousShortNames(
@@ -210,7 +182,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
   });
 
   if (deps.events) {
-    // Keep the stream's filter current even when nobody calls /entities (labels can change).
     void refreshPolicy().catch(() => undefined);
     const timer = setInterval(() => void refreshPolicy().catch(() => undefined), 60_000);
     timer.unref();
@@ -218,7 +189,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
 
     registerHaStream(app, {
       events: deps.events,
-      // Remote access switched off: outside streams end (reconnecting then gets 503 remote_disabled).
       endOn: (req, id, s) => Boolean(killSwitch) && id === killSwitch && !switchAllows(s) && !req.user!.kiosk && !atHome(req),
       isAllowed: (id, req) => visibleTo(req.user!, currentPolicy, id),
       view: (req) => {
@@ -226,7 +196,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         const guest = guestView(req);
         const home = atHome(req);
         return (s) => {
-          // Kill-switch changes arrive on the stream too
           if (killSwitch && s.entity_id === killSwitch) lastEnabled = remoteEnabled(s);
           const enabled = req.user!.kiosk || home ? true : lastEnabled;
           return decorate(toPublicEntity(s, { canControl: control && enabled, policy: currentPolicy, secureNeedsConfirm, guest }));
@@ -235,7 +204,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
     });
   }
 
-  // Daily weather forecast (wall display), cached 30 min per weather entity.
   const forecasts = new Map<string, { at: number; days: ForecastDay[] }>();
   app.get<{ Params: { entityId: string } }>('/api/apps/ha/forecast/:entityId', async (req, reply) => {
     const { entityId } = req.params;
@@ -303,8 +271,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
       if (!current) return fail(404, 'not_found');
       const secure = isSecure(current, policy);
       if (user.guest || user.kiosk) {
-        // Guests and the wall display have no registered phones: no fingerprint. Secure devices need the
-        // admin's approval (guests whose grant says so) or the confirmation dialog.
         if (needsConfirm(current, policy, !(user.guest?.needsApprovalSecure ?? false)) && confirm !== true) {
           return fail(409, 'confirmation_required');
         }
@@ -316,7 +282,6 @@ export function registerHaRoutes(app: FastifyInstance, deps: HaRouteDeps) {
         }
       }
 
-      // Guests: secure devices (gates…) need the admin's live approval; the backend runs the action later.
       if (user.guest && user.guest.needsApprovalSecure && secure) {
         if (!deps.guests) return fail(403, 'forbidden');
         const approval = deps.guests.requestApproval(user, { entityId, entityName: decorate(toPublicEntity(current)).name, action, value });

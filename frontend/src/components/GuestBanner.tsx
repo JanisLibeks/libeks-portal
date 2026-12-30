@@ -3,7 +3,6 @@ import { ta } from '../i18n/lv-admin';
 import { formatLv } from '../pages/admin/guestForm';
 import { Icon } from './Icon';
 
-/** "Viesis · piekļuve līdz 1. dec. 23:00" — shown to guests only. */
 export function GuestBanner() {
   const me = useMe();
   if (!me.data?.isGuest || !me.data.validUntil) return null;

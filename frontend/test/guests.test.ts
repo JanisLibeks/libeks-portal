@@ -7,7 +7,7 @@ import { approvalMessage } from '../src/apps/ha/approvals';
 import { isPending } from '../src/api/types';
 
 describe('duration presets', () => {
-  const now = new Date(2026, 11, 1, 14, 30); // local 1 Dec 14:30
+  const now = new Date(2026, 11, 1, 14, 30);
   it('1 h / 1 day / 3 days', () => {
     expect(presetUntil('h1', now).getTime() - now.getTime()).toBe(3600_000);
     expect(presetUntil('d1', now).getTime() - now.getTime()).toBe(24 * 3600_000);
@@ -37,7 +37,7 @@ describe('share text', () => {
     expect(text).toContain('https://libeks.eu');
     expect(text).toContain('(peteris@example.com)');
     expect(text).toContain(formatLv('2026-12-01T21:00:00Z', 'Europe/Riga'));
-    expect(text).toMatch(/23[:.]00/); // 21:00Z = 23:00 in Riga (winter)
+    expect(text).toMatch(/23[:.]00/);
   });
 });
 

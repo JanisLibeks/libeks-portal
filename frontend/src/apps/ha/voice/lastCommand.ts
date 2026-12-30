@@ -1,16 +1,11 @@
-/** The last voice command and its result, shown on the Māja page (this device only). */
 export interface LastVoice {
-  /** what was heard / typed */
   text: string;
-  /** "Ēdamzonas gaismas — izslēgtas" */
   result: string;
   ok: boolean;
-  /** ISO time */
   at: string;
 }
 
 export const LAST_VOICE_KEY = 'libeks:voice-last';
-/** older results are not shown any more */
 export const LAST_VOICE_MAX_AGE_MS = 12 * 3_600_000;
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
@@ -18,9 +13,7 @@ type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 export function saveLastVoice(storage: StorageLike | undefined, v: LastVoice): void {
   try {
     storage?.setItem(LAST_VOICE_KEY, JSON.stringify(v));
-  } catch {
-    // storage blocked: nothing to show later, that's fine
-  }
+  } catch {}
 }
 
 export function readLastVoice(storage: StorageLike | undefined, now: Date): LastVoice | null {

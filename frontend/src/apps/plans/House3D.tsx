@@ -11,12 +11,6 @@ import { PLAN_TO_WORLD_SCALE, planToWorld, bearingVector, bounds, centroid, hous
 import type { Buildup, House, Pt, Wall } from './schema';
 import type { Selection } from './selection';
 
-/**
- * 3D model (loaded lazily — three.js is only downloaded when the 3D view is opened).
- * Units in the scene are metres: plan x → x, plan y → z, height → y.
- * Procedural textures (textures.ts) for facade, roof, ground and floors; image-based light from RoomEnvironment.
- */
-
 const M = 1 / 1000;
 const MAT = {
   flatRoof: new THREE.MeshStandardMaterial({ color: 0x8e9296, roughness: 0.45, metalness: 0.5 }),
@@ -60,7 +54,6 @@ function colorMat(hex: string, kind: string) {
   return m;
 }
 
-/** One material per wall face (caps: first half = local −z face = the wall's −n side, second half = +n side). */
 function splitFaces(mesh: THREE.Mesh, minus: THREE.Material, plus: THREE.Material, edges: THREE.Material) {
   const geo = mesh.geometry as THREE.BufferGeometry;
   const [caps, sides] = geo.groups;
@@ -73,7 +66,6 @@ function splitFaces(mesh: THREE.Mesh, minus: THREE.Material, plus: THREE.Materia
   mesh.material = [minus, plus, edges];
 }
 
-/** A cached copy of a material with its colour replaced (design variants: facade, roof, trim, paint). */
 const tints = new Map<string, THREE.Material>();
 function tint(base: THREE.Material, hex: string | undefined): THREE.Material {
   if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return base;
@@ -81,7 +73,6 @@ function tint(base: THREE.Material, hex: string | undefined): THREE.Material {
   let m = tints.get(key);
   if (!m) {
     const c = (base as THREE.MeshStandardMaterial).clone();
-    // textured materials: the texture carries the pattern, the colour multiplies it (lighten the texture's own tone)
     c.color.set(hex);
     if (c.map) c.color.multiplyScalar(1.25);
     tints.set(key, (m = c));
@@ -89,12 +80,10 @@ function tint(base: THREE.Material, hex: string | undefined): THREE.Material {
   return m;
 }
 
-/** Insulation thickness of a build-up (mm of wool / EPS / XPS / PIR layers). */
 export function insulationMm(b: Buildup | undefined): number {
   if (!b) return 0;
   return b.layers.filter((l) => /vate|eps|xps|pir|putupolist|ekovate|ecowool/i.test(l.material)).reduce((s, l) => s + (l.thickness ?? 0), 0);
 }
-/** Heat view colour: red = little insulation, green = good (≥ 250 mm). */
 export function heatColor(mm: number): string {
   return mm < 50 ? '#d0402f' : mm < 120 ? '#e8833a' : mm < 180 ? '#e9c23d' : mm < 250 ? '#9cc75a' : '#3fa34d';
 }
@@ -107,18 +96,16 @@ function heatMat(hex: string) {
 
 const v3 = (p: Pt, z: number) => new THREE.Vector3(p[0] * M, z * M, p[1] * M);
 
-/** A flat polygon slab between z0 and z1 (mm). */
 function slab(poly: Pt[], z0: number, z1: number, mat: THREE.Material) {
   const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x * M, -y * M)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth: Math.max(z1 - z0, 1) * M, bevelEnabled: false });
-  geo.rotateX(-Math.PI / 2); // shape XY → XZ, extrusion along +Y; y' = −(−y) → plan y on +z
+  geo.rotateX(-Math.PI / 2);
   geo.translate(0, z0 * M, 0);
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = m.receiveShadow = true;
   return m;
 }
 
-/** A box along a wall: u0..u1 along, v0..v1 across the centreline, z0..z1 absolute (mm). */
 function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, mat: THREE.Material) {
   const f = wallFrame(w);
   const geo = new THREE.BoxGeometry((u1 - u0) * M, (z1 - z0) * M, (v1 - v0) * M);
@@ -131,8 +118,6 @@ function wallBox(w: { a: Pt; b: Pt }, u0: number, u1: number, v0: number, v1: nu
   return m;
 }
 
-/** A whole wall as one shape: bottom at base, top along `line`, openings cut as holes; extruded across the thickness. */
-/** The part of a wall's top line above z = cut, from the first to the last crossing (the gable). */
 function lineAbove(line: [number, number][], cut: number): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < line.length; i++) {
@@ -155,7 +140,6 @@ function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0:
     new THREE.Vector2(last * M, base * M),
     ...[...line].reverse().map(([u, z]) => new THREE.Vector2(u * M, Math.max(z, base + 10) * M)),
   ]);
-  // holes must stay strictly inside the outline (doors start 2 mm above the base)
   let prevU1 = -Infinity;
   for (const h of [...holes].sort((a, b) => a.u0 - b.u0)) {
     const u0 = Math.max(h.u0, first + 2, prevU1 + 2);
@@ -175,7 +159,6 @@ function wallShape(w: Wall, base: number, line: [number, number][], holes: { u0:
   return m;
 }
 
-/** A glazed wall: frame posts about every 900 mm, sill, transom at 2100 above base, head, glass between (openings left free). */
 function glassWall(w: Wall, z0: number, z1: number, spans: { u0: number; u1: number }[]) {
   const g = new THREE.Group();
   const { length } = wallFrame(w);
@@ -207,7 +190,6 @@ function glassWall(w: Wall, z0: number, z1: number, spans: { u0: number; u1: num
   return g;
 }
 
-/** A right triangle in a wall's plane (right angle at the bottom on side `tri`), inset by `inset` mm, v0..v1 across. */
 function wallTriangle(w: Wall, u0: number, u1: number, z0: number, z1: number, tri: 'u0' | 'u1', v0: number, v1: number, mat: THREE.Material, inset: number) {
   const f = wallFrame(w);
   const a = tri === 'u1' ? [[u0 + inset * 2, z0 + inset], [u1 - inset, z1 - inset * 2], [u1 - inset, z0 + inset]] : [[u0 + inset, z0 + inset], [u0 + inset, z1 - inset * 2], [u1 - inset * 2, z0 + inset]];
@@ -220,13 +202,11 @@ function wallTriangle(w: Wall, u0: number, u1: number, z0: number, z1: number, t
   return m;
 }
 
-/** Roof build-up thickness used for sloped ceilings and the roof underside (mm). */
 const ROOF_T = 300;
 const ROOF_WINDOW_FRAME = new THREE.MeshStandardMaterial({ color: 0xc9a26b, roughness: 0.6 });
 const ROOF_WINDOW_SKY = new THREE.MeshStandardMaterial({ color: 0xd6e6f2, emissive: 0xa9c8e2, emissiveIntensity: 0.7, roughness: 0.1 });
 const ROOF_UNDERSIDE = new THREE.MeshStandardMaterial({ color: 0xf3f2ee, roughness: 0.95, side: THREE.DoubleSide });
 
-/** Keep the part of a polygon where a linear function a·x + b·y + c ≥ 0. */
 function clipLinear(poly: Pt[], a: number, b: number, c: number): Pt[] {
   const f = (p: Pt) => a * p[0] + b * p[1] + c;
   const out: Pt[] = [];
@@ -244,7 +224,6 @@ function clipLinear(poly: Pt[], a: number, b: number, c: number): Pt[] {
   return out;
 }
 
-/** The part of a room outline where a ceiling at zc stays under every roof above it (its underside). */
 function underRoofs(poly: Pt[], zc: number, roofs: House['roofs']): Pt[] {
   let out = poly;
   for (const r of roofs) {
@@ -256,7 +235,6 @@ function underRoofs(poly: Pt[], zc: number, roofs: House['roofs']): Pt[] {
     for (const pl of roofPlanes(r)) {
       const [p0, p1, p2] = pl.pts;
       if (!p0 || !p1 || !p2) continue;
-      // plane z = a·x + b·y + c through three of its points
       const x1 = p1[0] - p0[0], y1 = p1[1] - p0[1], z1 = pl.z[1]! - pl.z[0]!;
       const x2 = p2[0] - p0[0], y2 = p2[1] - p0[1], z2 = pl.z[2]! - pl.z[0]!;
       const det = x1 * y2 - x2 * y1;
@@ -271,14 +249,12 @@ function underRoofs(poly: Pt[], zc: number, roofs: House['roofs']): Pt[] {
   return out;
 }
 
-/** A ceiling: one face looking down (invisible from above, so the roof-off view still shows the rooms). */
 function ceilingMesh(poly: Pt[], z: number, mat: THREE.Material) {
   const tris = THREE.ShapeUtils.triangulateShape(poly.map(([x, y]) => new THREE.Vector2(x, y)), []);
   const pos: number[] = [];
   const uv: number[] = [];
   for (const [i = 0, j = 0, k = 0] of tris) {
     let [a, b, c] = [poly[i]!, poly[j]!, poly[k]!];
-    // plan-counter-clockwise triangles face down in the local (x, z, y) frame
     if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
     for (const p of [a, b, c]) {
       pos.push(p[0] * M, z * M, p[1] * M);
@@ -305,7 +281,6 @@ export interface Build {
   roofs: THREE.Group;
 }
 
-/** Build the whole model from the house data. */
 export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
   const group = new THREE.Group();
   const st = house.style ?? {};
@@ -325,14 +300,11 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const fm = opts.heat && !r.outdoor ? heat(r.floor) : tint(floorMaterial(r.finishes?.floor) ?? (r.outdoor ? textured().deck : MAT.floor), r.floorColor);
       g.add(tag(slab(r.polygon, z - 60, z, fm), { kind: 'room', id: r.id }));
       if (!r.outdoor) {
-        // ceiling: under the next floor up (its build-up ~300 mm), else at the room's own height;
-        // cut away where the roof underside comes lower (sloped ceilings follow the roof, see roofs below)
         const zc = r.ceiling ? z + r.ceiling : nextUp ? nextUp.z - 300 : z + l.height;
         const poly = underRoofs(r.polygon, zc, house.roofs);
         if (poly.length >= 3) g.add(tag(ceilingMesh(poly, zc, ceilingMaterial(r.finishes?.ceiling)), { kind: 'room', id: r.id }));
       }
     }
-    // Walls under a higher floor keep their own height; all others meet the roof above them.
     const higher = sorted.filter((h) => h.z > l.z).map((h) => bounds(h.walls.flatMap((w) => [w.a, w.b])));
     const isCovered = (p: Pt) => higher.some((b) => p[0] > b.minX - 150 && p[0] < b.maxX + 150 && p[1] > b.minY - 150 && p[1] < b.maxY + 150);
     for (const w of l.walls) {
@@ -341,11 +313,9 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const wg = new THREE.Group();
       const { length } = wallFrame(w);
       const line = wallTopLine(w, base + (w.height ?? l.height), house.roofs, isCovered(wallPoint(w, length / 2)), base, 200, ROOF_T);
-      // triangle windows: the right angle sits on the side where the wall top is higher
       const triSide = (s: { spec: { shape?: string }; u0: number; u1: number }): 'u0' | 'u1' | undefined =>
         s.spec.shape === 'triangle' ? (topAt(line, s.u0) > topAt(line, s.u1) ? 'u0' : 'u1') : undefined;
       const spans = openingSpans(w, l.openings, house.specs).map((s) => {
-        // an opening never reaches above the wall's (roof-trimmed) top
         const lim = Math.min(topAt(line, s.u0), topAt(line, s.u1)) - base - 40;
         return { ...s, z1: Math.min(s.z1, lim) };
       }).filter((s) => s.z1 > s.z0 + 100);
@@ -354,27 +324,21 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       if (w.glazed) wg.add(glassWall(w, base, cut, spans));
       else if (!line.some(([, z]) => z > cut + 20)) wg.add(wallShape(w, base, line, holes, mat));
       else {
-        // below the level's own wall height, and the gable part above it (hidden together with the roof)
         wg.add(wallShape(w, base, line.map(([u, z]) => [u, Math.min(z, cut)] as [number, number]), holes.filter((o) => o.z1 <= cut + 1), mat));
         const up = wallShape(w, cut, lineAbove(line, cut), holes.filter((o) => o.z1 > cut + 1).map((o) => ({ ...o, z0: Math.max(o.z0, cut + 3) })), mat);
         up.userData.gable = true;
         wg.add(up);
       }
       const ground = house.site?.ground;
-      // plinth from the ground up to the wall base (also under glazed walls, e.g. the porch, so nothing floats)
       if (l === sorted[0] && w.exterior && ground !== undefined && ground < base && base <= l.z + 50) {
         const pt = Math.max(w.thickness, 200) / 2 + 10;
         wg.add(wallBox(w, -w.thickness / 2, length + w.thickness / 2, -pt, pt, ground - 50, base, plinthMat));
       }
-      // inner ground-floor walls reach down to the lowest floor next to them (garage, boiler room are lower)
       if (l === sorted[0] && !w.exterior && !w.glazed) wg.add(wallBox(w, 0, length, -w.thickness / 2, w.thickness / 2, base - 400, base, MAT.wallInt));
       if (!w.glazed && !(opts.heat && w.exterior)) {
-        // which (indoor) room is on each side of the wall? Vote over several points: a single probe
-        // can land between two rooms, in an inner wall. No room on a side of an exterior wall = facade.
         const f = wallFrame(w);
         const nx = -f.dir[1];
         const ny = f.dir[0];
-        // a double-height space (stairwell) has no room on this level: the rooms below count
         const below = sorted.filter((h) => h.z < l.z).flatMap((h) => h.rooms);
         const side = (sign: 1 | -1, rooms = l.rooms): { room: (typeof l.rooms)[number] | undefined; n: number } => {
           const votes = new Map<string, number>();
@@ -393,7 +357,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         const plus = side(1);
         const minus = side(-1);
         const fac = w.color ? tint(textured().siding, w.color) : facade;
-        // exterior: the side with more room hits is inside (a tie puts the facade on the + side, as before)
         const plusOutside = w.exterior && !(plus.n > minus.n);
         const minusOutside = w.exterior && !plusOutside;
         const paint = (s: ReturnType<typeof side>) => s.room?.wallColor ?? paintColor(s.room?.finishes?.walls) ?? undefined;
@@ -412,14 +375,13 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         const z1 = base + s.z1;
         const tri = triSide(s);
         if (tri) {
-          // triangle window: white frame triangle with glass in front
           og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -w.thickness / 6, w.thickness / 6, MAT.frame, 0));
           og.add(wallTriangle(w, s.u0, s.u1, z0, z1, tri, -15, 15, MAT.glass, 70));
           if (z1 > base + (w.height ?? l.height) + 1) og.userData.gable = true;
           g.add(tag(og, { kind: 'opening', id: s.opening.id }));
           continue;
         }
-        const ft = 60; // frame size
+        const ft = 60;
         const v = [-w.thickness / 6, w.thickness / 6] as const;
         og.add(wallBox(w, s.u0, s.u0 + ft, v[0], v[1], z0, z1, trim));
         og.add(wallBox(w, s.u1 - ft, s.u1, v[0], v[1], z0, z1, trim));
@@ -427,7 +389,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
         if (s.z0 > 0) og.add(wallBox(w, s.u0, s.u1, v[0], v[1], z0, z0 + ft, trim));
         const fill = s.spec.glazing === 'obscured' ? MAT.frosted : s.spec.glazed ? MAT.glass : s.spec.kind === 'door' ? MAT.door : s.spec.kind === 'garage-door' ? MAT.garage : MAT.glass;
         og.add(wallBox(w, s.u0 + ft, s.u1 - ft, -15, 15, z0 + (s.z0 > 0 ? ft : 0), z1 - ft, fill));
-        // mullions between sashes (spec.sashes = positions 0..1 across the width)
         let acc = 0;
         const sashes = s.spec.sashes ?? [];
         for (const sh of sashes.slice(0, -1)) {
@@ -459,14 +420,12 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
     }
     for (const f of (l.fixtures ?? []).filter((f) => f.kind !== 'railing' && f.kind !== 'balustrade')) {
       const m = tag(slab(f.polygon, f.z ?? l.z, (f.z ?? l.z) + (f.height ?? 900), (f.color ? colorMat(f.color, f.kind) : undefined) ?? FIXTURE_MAT[f.kind] ?? MAT.fixture), { kind: 'fixture', id: f.id });
-      // furniture, appliances and electronics can be hidden (empty-house view)
       if (f.category && f.category !== 'built-in') m.userData.movable = true;
       g.add(m);
     }
     for (const s of l.stairs ?? []) {
       const sg = s.treads?.length ? treadMesh(s.treads, s.from, s.to, s.steps) : stairMesh(s.polygon, s.from, s.to, s.steps);
       if (s.treads?.length) {
-        // the handrail follows the treads under it (the nearest one where the line runs along an edge)
         const tz = s.treads.map((_, i) => s.from + ((s.to - s.from) * (i + 1)) / s.steps);
         const cs = s.treads.map((tr) => centroid(tr));
         const treadZ = (p: Pt) => {
@@ -487,7 +446,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
   const roofs = new THREE.Group();
   for (const r of house.roofs) {
     const rg = new THREE.Group();
-    // flat roofs (bay cap): a solid metal-clad slab with a visible fascia
     if (r.kind === 'flat') {
       const m = slab(r.footprint, r.eaveZ - 180, r.eaveZ, opts.heat ? heat(r.buildup) : tint(MAT.flatRoof, r.color));
       m.castShadow = m.receiveShadow = true;
@@ -507,7 +465,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const m = new THREE.Mesh(geo, opts.heat ? heat(r.buildup) : tint(textured().roof, r.color ?? st.roof));
       m.castShadow = m.receiveShadow = true;
       rg.add(m);
-      // underside: white plaster (sloped ceilings inside, soffits outside), one roof build-up lower
       const under = new THREE.Mesh(geo.clone(), ROOF_UNDERSIDE);
       under.position.y = -ROOF_T * M;
       under.receiveShadow = true;
@@ -523,7 +480,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       const spec = house.specs[o.spec];
       if (!spec) continue;
       const z = roofHeightAt(r, o.at);
-      // surface normal from the height gradient
       const d = 10;
       const gx = (roofHeightAt(r, [o.at[0] + d, o.at[1]]) - roofHeightAt(r, [o.at[0] - d, o.at[1]])) / (2 * d);
       const gy = (roofHeightAt(r, [o.at[0], o.at[1] + d]) - roofHeightAt(r, [o.at[0], o.at[1] - d])) / (2 * d);
@@ -533,12 +489,10 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
       (win.material as THREE.MeshStandardMaterial).color.set(0x34495e);
       const p = v3(o.at, z).add(n.clone().multiplyScalar(0.03));
       win.position.copy(p);
-      // local z → surface normal, local y → up the slope
       const up = new THREE.Vector3(gx, 0, gy).lengthSq() > 1e-9 ? new THREE.Vector3(gx, gx * gx + gy * gy, gy).normalize() : new THREE.Vector3(0, 0, -1);
       const x = new THREE.Vector3().crossVectors(up, n).normalize();
       win.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, up.clone().projectOnPlane(n).normalize(), n));
       rg.add(win);
-      // seen from inside: a pine frame with daylight in it, on the plaster underside (the light well)
       const inner = new THREE.Group();
       const frame = new THREE.Mesh(new THREE.BoxGeometry((spec.width + 120) * M, (spec.height + 120) * M, 0.02), ROOF_WINDOW_FRAME);
       const sky = new THREE.Mesh(new THREE.BoxGeometry((spec.width - 60) * M, (spec.height - 60) * M, 0.022), ROOF_WINDOW_SKY);
@@ -599,7 +553,6 @@ export function buildHouse(house: House, opts: { heat?: boolean } = {}): Build {
   return { group, levels, roofs };
 }
 
-/** A beam (box) between two points in plan mm + height, w × h thick. */
 function beam(a: Pt, za: number, b: Pt, zb: number, w: number, h: number, mat: THREE.Material) {
   const A = v3(a, za);
   const B = v3(b, zb);
@@ -611,10 +564,6 @@ function beam(a: Pt, za: number, b: Pt, zb: number, w: number, h: number, mat: T
   return m;
 }
 
-/**
- * Wooden balustrade along a polyline: square balusters every ~120 mm, a handrail on top, newel posts at
- * the corners. baseZ(p) gives the walking surface under p (constant on a gallery, the treads on a stair).
- */
 function balustrade(line: Pt[], baseZ: (p: Pt) => number, height: number, mat: THREE.Material) {
   const g = new THREE.Group();
   for (let i = 1; i < line.length; i++) {
@@ -636,7 +585,6 @@ function balustrade(line: Pt[], baseZ: (p: Pt) => number, height: number, mat: T
 }
 const rectAround = ([x, y]: Pt, r: number): Pt[] => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]];
 
-/** Explicit tread outlines (winders, landings), 45 mm thick. */
 function treadMesh(treads: Pt[][], from: number, to: number, steps: number) {
   const g = new THREE.Group();
   treads.forEach((t, i) => {
@@ -662,13 +610,11 @@ function stairMesh(poly: Pt[], from: number, to: number, steps: number) {
   return g;
 }
 
-/** Camera kept across rebuilds (variant switch, heat view) and tab changes. */
 let savedView: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
 type Walker = { p: Pt; z: number; yaw: number; pitch: number };
 const MOVE_KEYS: Record<string, string> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'tl', ArrowRight: 'tr', KeyQ: 'tl', KeyE: 'tr' };
 
-/** The 3D view. */
 export default function House3D({
   house,
   roofOff,
@@ -682,17 +628,12 @@ export default function House3D({
 }: {
   house: House;
   roofOff: boolean;
-  /** show levels up to and including this id; null = all */
   showLevel: string | null;
   sel: Selection | null;
   onSelect: (s: Selection | null) => void;
-  /** show furniture, appliances and electronics */
   furniture?: boolean;
-  /** colour the envelope by insulation thickness */
   heat?: boolean;
-  /** sun for this moment (default: today 13:00) */
   sunAt?: Date;
-  /** walk through at eye height */
   walk?: boolean;
 }) {
   const p = tr.plans;
@@ -727,7 +668,6 @@ export default function House3D({
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
 
     const build = buildHouse(house, { heat });
-    // meshes are built with plan y → local +z; the root mirror makes it world −z (not mirrored)
     build.group.scale.set(...PLAN_TO_WORLD_SCALE);
     scene.add(build.group);
 
@@ -748,7 +688,6 @@ export default function House3D({
     pmrem.dispose();
     const hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 0.55);
     scene.add(hemi);
-    // walking indoors: soft warm room light (lamps + daylight bounced around the rooms)
     const room = new THREE.AmbientLight(0xfff4e6, 0);
     scene.add(room);
     const sun = new THREE.DirectionalLight(0xfff3e0, 2.6);
@@ -765,19 +704,17 @@ export default function House3D({
     sun.shadow.bias = -0.0005;
     scene.add(sun, sun.target);
 
-    /** Real sun: azimuth/elevation for the house location and moment; dusk light below the horizon. */
     const loc = house.meta.location ?? DEFAULT_LOCATION;
     const setSun = (d: Date) => {
       const { azimuth, elevation } = sunPosition(d, loc.lat, loc.lon);
       const [sx, sy] = bearingVector(house.meta.northDeg, azimuth);
       const el = (Math.max(elevation, 2) * Math.PI) / 180;
-      // plan vector (sx, sy) → world (sx, ·, −sy)
       sun.position.set(center.x + sx * Math.cos(el) * dist, Math.sin(el) * dist, center.z - sy * Math.cos(el) * dist);
-      const day = THREE.MathUtils.clamp(elevation / 25, 0, 1); // 0 at the horizon, 1 from 25° up
+      const day = THREE.MathUtils.clamp(elevation / 25, 0, 1);
       const up = elevation > 0;
       sun.intensity = up ? 0.6 + 2.2 * day : 0;
-      sun.color.setHSL(0.09, 0.9 - 0.6 * day, 0.6 + 0.3 * day); // warm and low → white and high
-      const dusk = THREE.MathUtils.clamp((elevation + 8) / 10, 0, 1); // civil twilight fades the sky
+      sun.color.setHSL(0.09, 0.9 - 0.6 * day, 0.6 + 0.3 * day);
+      const dusk = THREE.MathUtils.clamp((elevation + 8) / 10, 0, 1);
       hemi.intensity = 0.12 + 0.43 * dusk;
       scene.environmentIntensity = 0.1 + 0.35 * dusk;
       sky.setRGB(0.07 + 0.67 * dusk, 0.09 + 0.74 * dusk, 0.16 + 0.74 * dusk, THREE.SRGBColorSpace);
@@ -792,7 +729,6 @@ export default function House3D({
       camera.position.copy(savedView.pos);
       controls.target.copy(savedView.target);
     }
-    // ?cam=x,y,z,tx,ty,tz (plan mm, z = height): a fixed view, e.g. for checking one spot or a screenshot
     const cam = new URLSearchParams(window.location.search).get('cam')?.split(',').map(Number);
     if (cam?.length === 6 && cam.every(Number.isFinite)) {
       camera.position.set(...planToWorld([cam[0]!, cam[1]!], cam[2]!));
@@ -804,7 +740,6 @@ export default function House3D({
     controls.maxDistance = span * 6 + 30;
     controls.update();
 
-    // ---- walk-through: eye-height camera, keys / on-screen pad to move, drag to look
     let walker: Walker | null = null;
     let last = 0;
     const placeWalker = () => {
@@ -812,7 +747,6 @@ export default function House3D({
       const eye = planToWorld(walker.p, walker.z + EYE);
       camera.position.set(...eye);
       const cp = Math.cos(walker.pitch);
-      // heading: 0 = plan +y; plan dir (sin, cos) → world (sin, ·, −cos)
       camera.lookAt(eye[0] + Math.sin(walker.yaw) * cp, eye[1] + Math.sin(walker.pitch), eye[2] - Math.cos(walker.yaw) * cp);
     };
     const step = (now: number) => {
@@ -844,7 +778,6 @@ export default function House3D({
         const w = new URLSearchParams(window.location.search).get('walk')?.split(',').map(Number);
         const ok = !!w && (w.length === 3 || w.length === 4) && w.every(Number.isFinite);
         const at: Pt = ok ? [w[0]!, w[1]!] : s.p;
-        // stand on the highest floor reachable from the ground there (a room floor, not the roof)
         const z = (ok ? floorAt(house, at, 1e6) : floorAt(house, at, 1000)) ?? house.site?.ground ?? 0;
         walker = { p: at, z, yaw: ok ? (w[2]! * Math.PI) / 180 : s.heading, pitch: ok && w.length === 4 ? (w[3]! * Math.PI) / 180 : -0.05 };
         controls.enabled = false;
@@ -884,7 +817,6 @@ export default function House3D({
 
     const exportGlb = () =>
       new Promise<Blob>((resolve, reject) => {
-        // export the whole model (all levels, roof, site) in plan-true orientation, Y up, metres
         new GLTFExporter().parse(
           build.group,
           (out) => resolve(new Blob([out as ArrayBuffer], { type: 'model/gltf-binary' })),
@@ -906,7 +838,6 @@ export default function House3D({
     ro.observe(el);
     resize();
 
-    // Tap to select (ignore drags); in walk mode a drag looks around
     let down: { x: number; y: number } | null = null;
     let lastPt: { x: number; y: number } | null = null;
     const ray = new THREE.Raycaster();
@@ -971,25 +902,21 @@ export default function House3D({
     };
   }, [house, heat]);
 
-  // Sun position
   const sunKey = sunAt?.getTime();
   useEffect(() => {
     const d = sunKey === undefined ? (() => { const n = new Date(); n.setHours(13, 0, 0, 0); return n; })() : new Date(sunKey);
     state.current?.setSun(d);
   }, [sunKey, house, heat]);
 
-  // Walk mode on/off (also after a rebuild)
   useEffect(() => {
     keys.current.clear();
     state.current?.setWalk(walk);
   }, [walk, house, heat]);
 
-  // Visibility: roof off, levels up to the chosen one, furniture
   useEffect(() => {
     const s = state.current;
     if (!s) return;
     const order = [...house.levels].sort((a, b) => a.z - b.z).map((l) => l.id);
-    // walking: every level and the roof (you are inside the house)
     const maxIdx = showLevel && !walk ? order.indexOf(showLevel) : order.length - 1;
     for (const [id, g] of s.build.levels) g.visible = order.indexOf(id) <= maxIdx;
     const roofOn = walk || (!roofOff && (showLevel === null || maxIdx === order.length - 1));
@@ -1001,7 +928,6 @@ export default function House3D({
     s.render();
   }, [roofOff, showLevel, house, heat, furniture, walk]);
 
-  // Highlight the selection
   useEffect(() => {
     const s = state.current;
     if (!s) return;

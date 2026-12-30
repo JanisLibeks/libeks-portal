@@ -45,7 +45,6 @@ let verifier: AccessVerifier;
 let upstream: http.Server;
 let upstreamUrl: string;
 let seen: Seen[];
-/** fake budget app: path (without query) → [status, JSON body] */
 let routes: Record<string, [number, unknown]>;
 
 beforeEach(async () => {
@@ -110,7 +109,6 @@ test('MCP registry: server "libeks"; budget tools only when the budget proxy is 
   const without = setup({ budget: false });
   const names = ((await rpc(without, 'tools/list')).body.result.tools as { name: string }[]).map((t) => t.name);
   assert.deepEqual(names, CAR_TOOLS);
-  // unknown tool there → JSON-RPC error
   assert.equal((await rpc(without, 'tools/call', { name: 'budget_status', arguments: {} })).body.error.code, -32602);
   assert.equal(seen.length, 0);
 });
@@ -168,7 +166,7 @@ test('MCP budget read tools: right upstream path + query, shared key and admin i
     assert.equal(x.headers['x-budget-key'], KEY);
     assert.equal(x.headers['x-portal-user'], 'admin@example.com');
     assert.equal(x.headers['x-portal-user-agent'], 'claude-test');
-    assert.equal(x.headers['cf-access-jwt-assertion'], undefined); // the Access JWT never goes to the budget app
+    assert.equal(x.headers['cf-access-jwt-assertion'], undefined);
   }
 });
 

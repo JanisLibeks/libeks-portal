@@ -67,7 +67,6 @@ test('admin uploads, lists, views (sandboxed) and deletes a page', async () => {
   assert.doesNotMatch(DOC_VIEW_CSP, /allow-same-origin/);
   assert.equal(view.headers['x-content-type-options'], 'nosniff');
 
-  // Same name replaces
   const again = await app.inject({ method: 'POST', url: '/api/apps/docs/files', headers: h, payload: { name: 'overview.html', html: '<p>v2</p>' } });
   assert.equal(again.statusCode, 200);
   assert.equal((await app.inject({ url: '/api/apps/docs/view/overview.html', headers: h })).body, '<p>v2</p>');
@@ -125,7 +124,6 @@ test('rejects bad names, empty or too many pages', async () => {
   }
   const over = await app.inject({ method: 'POST', url: '/api/apps/docs/files', headers: h, payload: { name: 'one-more.html', html: 'x' } });
   assert.equal(over.statusCode, 400);
-  // replacing an existing one is still fine at the limit
   assert.equal((await app.inject({ method: 'POST', url: '/api/apps/docs/files', headers: h, payload: { name: 'p0.html', html: 'y' } })).statusCode, 200);
 });
 
@@ -141,8 +139,6 @@ test('not served on the kiosk listener', async () => {
   const res = await app.inject({ url: '/api/apps/docs/files' });
   assert.notEqual(res.statusCode, 200);
 });
-
-// ---------------------------------------------------------------- GitHub sync
 
 function fakeGithub(initial: Record<string, string>) {
   const files = new Map(Object.entries(initial));
@@ -194,13 +190,11 @@ test('sync: adds, updates and removes pages from the repo; keeps uploads; skips 
   assert.deepEqual(list.files.map((f: { name: string; source: string }) => `${f.name}:${f.source}`), ['manual.html:upload', 'overview.html:github', 'wall-kiosk.html:github']);
   assert.equal(list.sync.configured, true);
 
-  // nothing changed → no downloads
   t.mock.timers.tick(60_000);
   const before = gh.calls.length;
   assert.deepEqual(((await sync(app)).json().sync as { added: number; updated: number }).added, 0);
   assert.equal(gh.calls.length, before + 1);
 
-  // change one, delete one
   gh.files.set('overview.html', '<p>version 2</p>');
   gh.files.delete('wall-kiosk.html');
   t.mock.timers.tick(60_000);

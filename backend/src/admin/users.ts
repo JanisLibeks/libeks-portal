@@ -46,7 +46,6 @@ export function isAdminUser(db: DatabaseSync, email: string): boolean {
   return r?.is_admin === 1;
 }
 
-/** Replaces all app permissions of a user (in one transaction). */
 export function setAppGrants(db: DatabaseSync, email: string, grants: AppGrant[]): void {
   db.exec('BEGIN');
   try {
@@ -87,7 +86,6 @@ export function listAudit(db: DatabaseSync, limit: number): AuditRow[] {
   );
 }
 
-/** Validates the `apps` array of a request against the known app IDs. */
 export function parseGrants(input: unknown, knownApps: ReadonlySet<string>): AppGrant[] | null {
   if (!Array.isArray(input) || input.length > 20) return null;
   const out: AppGrant[] = [];

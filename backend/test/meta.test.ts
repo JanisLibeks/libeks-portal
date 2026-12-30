@@ -45,14 +45,14 @@ test('MetaResolver caches, refreshes for new IDs, and survives HA errors', async
   assert.equal(calls, 1);
   assert.equal(r.get('switch.a').area, 'Virtuve');
 
-  await r.load(['switch.a', 'switch.new']); // new ID → refresh
+  await r.load(['switch.a', 'switch.new']);
   assert.equal(calls, 2);
   assert.deepEqual(r.get('switch.new'), { area: '', device: '' });
 
   fail = true;
   t = 5000;
   await r.load(['switch.a']);
-  assert.equal(r.get('switch.a').area, 'Virtuve'); // last known kept
+  assert.equal(r.get('switch.a').area, 'Virtuve');
   assert.deepEqual(r.get('missing.x'), { area: '', device: '' });
 });
 
@@ -81,7 +81,7 @@ test('MetaResolver adds aliases when a source is given; alias errors keep names 
   fail = true;
   t = 5000;
   await r.load(['light.a']);
-  assert.deepEqual(r.get('light.a').aliases, ['Griesti']); // last known kept
+  assert.deepEqual(r.get('light.a').aliases, ['Griesti']);
 });
 
 test('registryAliases asks the entity registry once for all safe IDs', async () => {

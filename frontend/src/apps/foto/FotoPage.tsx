@@ -11,7 +11,6 @@ import { DEVICE_NAME, nf, pcTone, useFotoAlbums, useFotoDevices, useFotoMutation
 type Tab = 'status' | 'devices' | 'sort';
 const TABS: Tab[] = ['status', 'devices', 'sort'];
 
-/** Foto (Libeks Foto): PC status, phones (add/revoke), sorter albums. Admins only. */
 export function FotoPage() {
   const f = t.foto;
   const [params, setParams] = useSearchParams();
@@ -209,14 +208,12 @@ function DevicesTab({ now }: { now: Date }) {
 
 const errorText = (e: unknown) => (e instanceof ApiError ? (t.foto.errors[e.code] ?? e.code) : t.foto.errors.cloudflare_failed!);
 
-/** Wizard: name → one-time setup values (server URL, the two header values) + steps for the Immich app. */
 function AddDeviceSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const w = t.foto.wizard;
   const { add } = useFotoMutations();
   const [name, setName] = useState('');
   const [setup, setSetup] = useState<FotoSetup | null>(null);
   const close = () => {
-    // the secret must not stay in memory/UI after the sheet closes
     setSetup(null);
     setName('');
     add.reset();

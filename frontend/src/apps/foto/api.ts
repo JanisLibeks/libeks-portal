@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost } from '../../api/client';
 
-/** Foto: Libeks Foto (Immich on the home PC), admins only. See backend/src/apps/foto and docs/api.md. */
-
 export interface PcState {
   online: boolean | null;
   checkedAt: string | null;
@@ -96,14 +94,10 @@ export function useFotoMutations() {
   return { add, revoke, wake };
 }
 
-// ---------- pure helpers (tested) ----------
-
-/** Same rule as the backend (DEVICE_NAME). */
 export const DEVICE_NAME = /^[\p{L}\p{N} ._'-]{1,40}$/u;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** "pirms 5 min", "pirms 3 h", "vakar 21:05", "24.12. 21:05", "24.12.2025." */
 export function when(iso: string | null | undefined, now: Date): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -121,7 +115,6 @@ export function when(iso: string | null | undefined, now: Date): string {
 
 export type PcTone = 'on' | 'off' | 'unset' | 'unknown';
 
-/** What the tile / page shows first. */
 export function pcTone(s: Pick<FotoStatus, 'configured' | 'pc'> | undefined): PcTone {
   if (!s) return 'unknown';
   if (!s.configured.immich) return 'unset';

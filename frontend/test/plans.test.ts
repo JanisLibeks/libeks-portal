@@ -60,7 +60,6 @@ describe('cutting openings out of walls', () => {
       { u0: 1000, u1: 2200, z0: 2200, z1: 2700 },
       { u0: 2200, u1: 4000, z0: 0, z1: 2700 },
     ]);
-    // solid area = wall − hole
     const solid = p.reduce((s, x) => s + (x.u1 - x.u0) * (x.z1 - x.z0), 0);
     expect(solid).toBe(4000 * 2700 - 1200 * 1400);
   });
@@ -89,7 +88,7 @@ describe('cutting openings out of walls', () => {
 
   it('cuts the fixture wall at its opening spec sizes and extends ends for corners', () => {
     const level = FAKE_HOUSE.levels[0]!;
-    const w1 = level.walls[0]!; // 8000 long, two 1200×1400 windows at 2200 / 6200, sill 800
+    const w1 = level.walls[0]!;
     const pieces = wallPieces(w1, level, FAKE_HOUSE.specs);
     expect(pieces[0]).toEqual({ u0: -100, u1: 1600, z0: 0, z1: 2700 });
     expect(pieces[pieces.length - 1]).toEqual({ u0: 6800, u1: 8100, z0: 0, z1: 2700 });
@@ -122,15 +121,14 @@ describe('roofs', () => {
 
   it('fills the gable triangle above an end wall and only closes the gap to the roof above an eaves wall', () => {
     const level = FAKE_HOUSE.levels[0]!;
-    const gableWall = level.walls[1]!; // x = 8000, runs across the ridge
+    const gableWall = level.walls[1]!;
     const prof = gableProfile(gableWall, 2700, roof);
     expect(prof.length).toBe(5);
     expect(Math.max(...prof.map(([, z]) => z))).toBeCloseTo(5600);
-    const eavesWall = level.walls[0]!; // y = 0, parallel to the ridge
+    const eavesWall = level.walls[0]!;
     const strip = gableProfile(eavesWall, 2700, roof);
     expect(strip).toHaveLength(4);
     expect(Math.max(...strip.map(([, z]) => z))).toBeCloseTo(roofHeightAt(roof, [0, 0]));
-    // a wall top above the roof gets nothing
     expect(gableProfile(eavesWall, 4000, roof)).toEqual([]);
   });
 });
@@ -145,7 +143,6 @@ describe('orientation', () => {
     expect(e[1]).toBeCloseTo(0);
     const r = bearingVector(90, 0);
     expect(r[0]).toBeCloseTo(1);
-    // northDeg 17: north is 17° clockwise from plan +y, i.e. slightly toward +x
     const n17 = bearingVector(17, 0);
     expect(n17[0]).toBeCloseTo(Math.sin((17 * Math.PI) / 180));
     expect(n17[1]).toBeCloseTo(Math.cos((17 * Math.PI) / 180));

@@ -18,7 +18,6 @@ const f = t.account.fingerprint;
 
 const fmtDate = (iso: string | null) => {
   if (!iso) return '';
-  // SQLite datetime('now') is UTC without a zone marker
   const d = new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('lv-LV', { day: 'numeric', month: 'short', year: 'numeric' });
 };
@@ -31,7 +30,6 @@ export function errorText(err: unknown): string {
 
 type Step = { kind: 'idle' } | { kind: 'code'; code: string; name: string };
 
-/** Account page section: phones registered for fingerprint step-up + registering this one. */
 export function FingerprintSection() {
   const qc = useQueryClient();
   const devices = useQuery({ queryKey: KEY, queryFn: ({ signal }) => listFingerprintDevices(signal) });
@@ -60,7 +58,6 @@ export function FingerprintSection() {
     },
     onError: (err) => {
       setError(errorText(err));
-      // these need a new code
       if (err instanceof ApiError && ['code_expired', 'too_many_attempts', 'registration_expired'].includes(err.code)) {
         setStep({ kind: 'idle' });
       }

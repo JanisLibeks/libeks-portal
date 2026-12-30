@@ -10,7 +10,6 @@ import { BatteryChip, Forecast, GateButton, stateLabel, unavailable } from './Ti
 
 const isHeating = (z: HaEntity) => z.attributes.hvac_action === 'heating';
 
-/** HUD section title: small mono label (+ optional right-hand text). */
 function Label({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <h2 className="hud-label flex items-baseline justify-between gap-3 text-[11px] text-muted">
@@ -22,18 +21,12 @@ function Label({ children, aside }: { children: ReactNode; aside?: ReactNode }) 
 
 const time = (d: Date) => d.toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' });
 
-/** The most recently changed controllable device (bottom status bar). */
 export function lastChange(entities: HaEntity[]): HaEntity | undefined {
   return entities
     .filter((e) => e.controls.length > 0 || e.secure)
     .reduce<HaEntity | undefined>((best, e) => (!best || e.lastChanged > best.lastChanged ? e : best), undefined);
 }
 
-/**
- * Centre ring: outer arc = share of lights on, inner amber arc = share of heating zones that are
- * heating (design "Gala-Siena", rings as in "Gala-Parskats"). The wall shows the inside temperature
- * in the middle; the phone puts the voice button there.
- */
 function Ring({ p, className, legend, segments }: { p: Parts; className?: string; legend?: boolean; segments?: boolean }) {
   const { d } = p;
   const inside = insideAverage(d.climate);
@@ -64,12 +57,10 @@ export function HudRing({
   children: ReactNode;
   className?: string;
   legend?: boolean;
-  /** draw one heating arc per zone instead of the single "share heating" arc */
   segments?: boolean;
 }) {
   const lightsOn = d.lights.filter((l) => l.state === 'on').length;
   const heating = d.climate.filter(isHeating).length;
-  /** Heating anywhere: the core glows red (static glow, no animation: cheap on the wall Pi). */
   const hot = heating > 0;
   const C1 = 2 * Math.PI * 128;
   const C2 = 2 * Math.PI * 110;
@@ -104,7 +95,6 @@ export function HudRing({
           style={{ filter: 'drop-shadow(0 0 6px rgb(57 208 255 / 0.8))', transition: 'stroke-dasharray 600ms ease' }}
         />
         {segments ? (
-          // Dial: one arc per heating zone (red = heating now), same order as the labels around it.
           d.climate.map((z, i) => {
             const n = d.climate.length;
             const gap = n > 1 ? 10 : 0;
@@ -164,7 +154,6 @@ export function HudRing({
 const CARD_BTN =
   'tap grid size-11 shrink-0 place-items-center rounded-full border border-accent/25 bg-surface-2 text-text active:border-accent active:bg-line disabled:opacity-40';
 
-/** Compact blind card for a 2-column grid: name + state, ▲ ■ ▼. Tapping the name opens the sheet. */
 function BlindCard({ row, p, stacked = false }: { row: CoverRow; p: Parts; stacked?: boolean }) {
   const { e, children } = row;
   const busy = p.isBusy(e.entityId);
@@ -176,7 +165,6 @@ function BlindCard({ row, p, stacked = false }: { row: CoverRow; p: Parts; stack
     </button>
   );
   if (stacked) {
-    // phone: two cards side by side are too narrow for name + three buttons in one row
     return (
       <div className="flex flex-col gap-2 rounded-[24px] border border-accent/20 bg-surface p-2.5">
         <button type="button" onClick={() => p.openCover(row)} className="tap min-h-11 min-w-0 px-1.5 text-left">
@@ -218,12 +206,10 @@ export function BlindsGrid({ p, stacked = false }: { p: Parts; stacked?: boolean
   );
 }
 
-/** One heating zone as a chip (name, now → target); red edge while heating. */
 function ZoneChip({ z, p, align = 'left', compact = false }: { z: HaEntity; p: Parts; align?: 'left' | 'right' | 'center'; compact?: boolean }) {
   const hot = isHeating(z);
   const target = typeof z.attributes.temperature === 'number' ? formatTemp(z.attributes.temperature)?.replace(' °C', '°') : undefined;
   if (compact) {
-    // Many zones (up to 10): name above, current temperature below; the sheet has the rest.
     return (
       <button
         type="button"
@@ -256,7 +242,6 @@ function ZoneChip({ z, p, align = 'left', compact = false }: { z: HaEntity; p: P
   );
 }
 
-/** Light as a pill with a round icon that glows when on; tap toggles, ⋯ opens brightness. */
 function WallLight({ e, p }: { e: HaEntity; p: Parts }) {
   const on = e.state === 'on';
   const off = unavailable(e);
@@ -281,7 +266,6 @@ function WallLight({ e, p }: { e: HaEntity; p: Parts }) {
         />
       )}
       {more ? (
-        // Dimmable: the round icon carries a brightness arc and opens the brightness popup.
         <button
           type="button"
           onClick={() => p.more(e)}
@@ -315,17 +299,11 @@ function WallLight({ e, p }: { e: HaEntity; p: Parts }) {
   );
 }
 
-/**
- * Dial: the heating ring is split into one arc per zone (red while heating); each zone's label sits
- * next to its arc. Blinds as a 2-column grid.
- */
 function CentreDial({ p }: { p: Parts }) {
   const { d } = p;
   const n = d.climate.length;
-  const R = 168; // label distance from the centre, px
+  const R = 168;
   if (n > 4) {
-    // Many zones (up to ~10): compact labels in two columns beside the ring, in arc order:
-    // arcs run clockwise from the top, so the right column goes top→bottom, the left bottom→top.
     const k = Math.ceil(n / 2);
     const right = d.climate.slice(0, k);
     const left = d.climate.slice(k).reverse();
@@ -359,7 +337,6 @@ function CentreDial({ p }: { p: Parts }) {
           const rad = (deg * Math.PI) / 180;
           const x = Math.cos(rad) * R;
           const y = Math.sin(rad) * R;
-          // Labels beside the ring hug the column edge; labels above/below are centred on their arc.
           const side = Math.abs(x) < 40 ? 'center' : x > 0 ? 'right' : 'left';
           const pos: CSSProperties =
             side === 'center'
@@ -379,10 +356,6 @@ function CentreDial({ p }: { p: Parts }) {
   );
 }
 
-/**
- * Wall display in the HUD theme (design "Gala-Siena", 1280×800): clock/weather/waste | ring, heating,
- * blinds | lights + gates, with a status bar at the bottom. Same controls as the classic wall layout.
- */
 export function WallHud({ p, notices, kiosk, live, entities }: { p: Parts; notices: ReactNode; kiosk: boolean; live: boolean; entities: HaEntity[] }) {
   const { d, now } = p;
   const col = 'flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto';
@@ -390,7 +363,6 @@ export function WallHud({ p, notices, kiosk, live, entities }: { p: Parts; notic
   const lightsOn = d.lights.filter((l) => l.state === 'on').length;
   const weather = d.weather;
   const inside = insideAverage(d.climate);
-  // Rounded look ("orb", index.css) for the wall and its sheets while this layout is shown.
   useEffect(() => {
     document.documentElement.classList.add('orb');
     return () => document.documentElement.classList.remove('orb');
@@ -429,7 +401,6 @@ export function WallHud({ p, notices, kiosk, live, entities }: { p: Parts; notic
             {d.waste.map((e) => {
               const when = parseHaTime(e.attributes.start_time);
               const color = wasteColor(e.name);
-              // Pick-up today or soon ("šodien" / "rīt"): the row glows in the bin's colour.
               const days = daysUntil(when, now);
               const soon = days !== undefined && days <= 1;
               return (

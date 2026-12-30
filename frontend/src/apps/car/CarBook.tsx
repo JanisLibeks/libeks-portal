@@ -7,10 +7,6 @@ import { bookPreviewUrl, useCarBook, type BookCosts, type BookEntry, type CarSum
 import { BOOK_CATEGORIES, BOOK_SYNC_VERSION, day, eur, filterBook, kmPlot, versionAtLeast } from './bookView';
 import { km } from './view';
 
-/**
- * "Servisa grāmata": the phone's service book for one car (read-only): costs, the km line, and the
- * timeline with category filter and search. Reminders / CBS are not synced, so they are not here.
- */
 export function CarBook({ car }: { car: CarSummary }) {
   const b = t.car.book;
   const q = useCarBook(car.carId);
@@ -27,7 +23,6 @@ export function CarBook({ car }: { car: CarSummary }) {
   const cats = BOOK_CATEGORIES.filter((c) => present.has(c));
 
   return (
-    // Phone: intro + costs, then the timeline, then the km line. Wide: timeline left, costs + km right.
     <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 lg:gap-y-4 lg:[grid-template-areas:'list_costs'_'list_km']">
       <div className="order-1 flex flex-col gap-3 lg:[grid-area:costs]">
         <p className="text-sm text-muted">{b.intro}</p>

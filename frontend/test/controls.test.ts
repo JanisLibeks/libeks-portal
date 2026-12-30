@@ -45,7 +45,7 @@ describe('temperature helpers', () => {
 describe('brightness helpers', () => {
   it('converts between percent and 0–255', () => {
     expect(pctToBrightness(100)).toBe(255);
-    expect(pctToBrightness(0)).toBe(3); // minimum 1 %
+    expect(pctToBrightness(0)).toBe(3);
     expect(brightnessToPct(128)).toBe(50);
     expect(brightnessToPct(undefined)).toBe(100);
   });

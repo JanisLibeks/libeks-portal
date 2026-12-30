@@ -11,7 +11,6 @@ const EFFORTS = ['easy', 'medium', 'big'] as const;
 
 const diyTone = (l: NonNullable<Idea['diy']>['level']) => (l === 'easy' ? 'ok' : l === 'pro-only' ? 'bad' : 'warn');
 
-/** Ieteikumi: suggestions sorted cheap-and-easy first, with pro and DIY estimates. */
 export function Ideas({ onShowOnPlan }: { onShowOnPlan: (targets: string[]) => void }) {
   const p = t.plans;
   const ideas = useIdeas();

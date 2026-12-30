@@ -2,10 +2,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost } from '../../api/client';
 import type { Idea, PainPoint, TaskView } from './schema';
 
-/**
- * Ieteikumi / Problēmas / Apkope data. Repo suggestions + the owner's own entries come from the backend;
- * AI (MCP) can only propose ideas and tasks, which the owner accepts or rejects here.
- */
 const BASE = '/api/plans';
 const wantDemo = () => new URLSearchParams(window.location.search).has('demo');
 const demo = async <K extends 'FAKE_IDEAS' | 'FAKE_PAIN_POINTS' | 'FAKE_TASKS'>(k: K) => (await import('../../../test/fixtures/fakeHouse'))[k];
@@ -40,7 +36,6 @@ export function useMaintenance() {
   });
 }
 
-/** POST to a Plāns endpoint and refresh the given list afterwards. */
 export function usePlansPost<B = unknown>(list: 'ideas' | 'pain-points' | 'maintenance') {
   const qc = useQueryClient();
   return useMutation({
@@ -53,12 +48,9 @@ export type IdeaInput = Omit<Idea, 'id' | 'status' | 'source'>;
 export type PainInput = Omit<PainPoint, 'id' | 'created' | 'status'> & { status?: PainPoint['status'] };
 export type TaskInput = Pick<TaskView, 'title' | 'area' | 'every' | 'who' | 'steps'> & Partial<Pick<TaskView, 'season' | 'minutes' | 'costPro'>>;
 
-// ---------------------------------------------------------------- pure helpers (tested)
-
 const EFFORT_RANK = { easy: 0, medium: 1, big: 2 } as const;
 const STATUS_RANK = { proposed: 0, planned: 1, idea: 2, done: 3, rejected: 4 } as const;
 
-/** Cheap and easy first: status (proposals, planned, ideas, done, rejected), effort, then the lower cost. */
 export function sortIdeas(ideas: Idea[]): Idea[] {
   const cost = (i: Idea) => Math.min(i.costPro[0], i.diy && i.diy.level !== 'pro-only' ? i.diy.cost[0] : Infinity);
   return [...ideas].sort(
@@ -67,7 +59,6 @@ export function sortIdeas(ideas: Idea[]): Idea[] {
 }
 
 export type TaskGroup = 'proposed' | 'overdue' | 'month' | 'later';
-/** Overdue / due this month (or never done) / later; AI proposals on their own; rejected left out. */
 export function groupTasks(tasks: TaskView[]): Record<TaskGroup, TaskView[]> {
   const g: Record<TaskGroup, TaskView[]> = { proposed: [], overdue: [], month: [], later: [] };
   for (const t of tasks) {
@@ -83,9 +74,7 @@ export function groupTasks(tasks: TaskView[]): Record<TaskGroup, TaskView[]> {
 }
 
 const SEASON_MONTHS = { spring: [3, 4, 5], summer: [6, 7, 8], autumn: [9, 10, 11], winter: [12, 1, 2] } as const;
-/** true when the task's season is now (month 1–12) */
 export const inSeason = (season: TaskView['season'], month: number) => (season ? (SEASON_MONTHS[season] as readonly number[]).includes(month) : false);
 
-/** "50–150 €" */
 export const euros = ([a, b]: [number, number]) => (a === b ? `${a.toLocaleString('lv-LV')} €` : `${a.toLocaleString('lv-LV')}–${b.toLocaleString('lv-LV')} €`);
 export const hours = ([a, b]: [number, number]) => (a === b ? `${a} h` : `${a}–${b} h`);
