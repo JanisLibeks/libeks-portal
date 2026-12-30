@@ -130,6 +130,7 @@ function Entry({ carId, e }: { carId: string; e: BookEntry }) {
             <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <Tag>{b.categories[e.category] ?? e.category}</Tag>
               {isAuto && <Tag color={failed ? HUD.red : HUD.violet}>{`${b.autoBadge} · ${b.auto[e.auto!.kind] ?? e.auto!.kind}`}</Tag>}
+              {e.addedBy === 'claude' && <Tag color={HUD.violet}>{b.addedByClaude}</Tag>}
               {who && <span className="text-xs text-muted">{who}</span>}
               {e.attachments.length > 0 && (
                 <span className="flex items-center gap-1 text-xs text-muted">

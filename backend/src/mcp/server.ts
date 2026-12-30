@@ -7,8 +7,8 @@ import type { User } from '../db.js';
  * tools (Libeks Car history, Libeks Budget, Plāns). Authentication happens in the app's onRequest hook (Cloudflare
  * Access JWT for the MCP hostname; admins only) — this module never sees a non-admin.
  *
- * Every tool is read-only, except budget's `propose_plan_change`, which only creates a PENDING proposal that
- * the user accepts or rejects in the budget app.
+ * Every tool is read-only, except the `propose_*` tools, which only create PENDING items that the user accepts
+ * or rejects in the app they belong to.
  */
 
 export const MCP_PATH = '/mcp';

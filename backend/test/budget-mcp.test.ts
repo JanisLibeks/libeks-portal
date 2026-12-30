@@ -12,7 +12,7 @@ import { makeKeys, sign } from './helpers.js';
 
 const KEY = 'budget-shared-secret-0123456789';
 const MCP_AUD = 'mcp-aud';
-const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'];
+const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'propose_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'];
 const BUDGET_TOOLS = [
   'budget_periods',
   'budget_status',
@@ -101,8 +101,7 @@ test('MCP registry: server "libeks"; budget tools only when the budget proxy is 
   assert.match(init.body.result.instructions, /PENDING/);
   const list = (await rpc(withBudget, 'tools/list')).body.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[];
   assert.deepEqual(list.map((t) => t.name), [...CAR_TOOLS, ...BUDGET_TOOLS]);
-  // only propose_plan_change writes, and it is not destructive
-  assert.deepEqual(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_plan_change']);
+  assert.deepEqual(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_service_entry', 'propose_plan_change']);
   assert.ok(list.every((t) => !t.annotations.destructiveHint));
   const propose = list.find((t) => t.name === 'propose_plan_change') as unknown as { description: string };
   assert.match(propose.description, /PENDING/);

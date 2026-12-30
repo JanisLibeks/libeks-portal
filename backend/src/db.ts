@@ -235,6 +235,21 @@ const MIGRATIONS: string[] = [
      granted_at TEXT NOT NULL,
      PRIMARY KEY (device_id, entity_id)
    );`,
+  `DROP TABLE IF EXISTS car_gate_grants;
+   DROP TABLE IF EXISTS car_gate_keys;
+   CREATE TABLE car_entry_proposals (
+     id         TEXT PRIMARY KEY,
+     request_id TEXT NOT NULL UNIQUE,
+     car_id     TEXT NOT NULL,
+     status     TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')),
+     body       TEXT NOT NULL,
+     created_by TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER,
+     entry_id   TEXT,
+     device_id  INTEGER
+   );
+   CREATE INDEX car_entry_proposals_status ON car_entry_proposals (status, car_id, created_at);`,
 ];
 
 export function openDb(path: string): DatabaseSync {

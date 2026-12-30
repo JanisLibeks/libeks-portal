@@ -197,7 +197,7 @@ test('MCP: needs the MCP Access JWT of an admin', async () => {
   assert.equal(ok.statusCode, 200);
   assert.deepEqual(
     ok.json().result.tools.map((t: { name: string }) => t.name),
-    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'],
+    ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'propose_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'],
   );
 });
 
@@ -209,12 +209,13 @@ test('MCP: off without access_mcp_aud', async () => {
   assert.equal(res.statusCode, 401); // not a public path: falls through to the normal portal auth
 });
 
-test('MCP: every tool is read-only and none can reach a car', async () => {
+test('MCP: only the proposal tool writes and none can reach a car', async () => {
   const names = TOOLS.map((t) => t.name).join(' ');
   assert.doesNotMatch(names, /clear|delete|write|code|run|reset|set|send|flash/i);
   const { db } = setup();
-  const list = (await handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, db)) as { result: { tools: { annotations: { readOnlyHint: boolean } }[] } };
-  assert.ok(list.result.tools.every((t) => t.annotations.readOnlyHint));
+  const list = (await handleMcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, db)) as { result: { tools: { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[] } };
+  assert.deepEqual(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_service_entry']);
+  assert.ok(list.result.tools.every((t) => !t.annotations.destructiveHint));
 });
 
 test('MCP: initialize, notifications and tool calls', async () => {

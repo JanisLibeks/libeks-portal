@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { createDevice, getRecord, listDevices, listRecords, MAX_RECORDS_PER_SYNC, RECORD_KINDS, recordProblem, revokeDevice, saveRecord, type PhoneRecord, type RecordKind } from './store.js';
 import { faultHistory, FEED_FILTERS, historyFeed, listCars, scanView } from './summary.js';
 import { bookPage, bookPreview } from './book.js';
+import { applyDecisions, pendingProposals } from './proposals.js';
 
 export const CAR_SYNC_PATH = '/api/car/sync';
 /** One sync request: up to MAX_RECORDS_PER_SYNC records (each ≤ 1 MiB, normally a few KiB). */
@@ -29,11 +30,13 @@ export function bearer(req: FastifyRequest): string | undefined {
  * `req.carDevice` is the device id.
  */
 export function registerCarSyncRoute(app: FastifyInstance, deps: CarRouteDeps): void {
-  app.post<{ Body: { records?: unknown } }>(CAR_SYNC_PATH, { bodyLimit: CAR_SYNC_BODY_LIMIT }, async (req, reply) => {
+  app.post<{ Body: { records?: unknown; proposals?: { decisions?: unknown } } }>(CAR_SYNC_PATH, { bodyLimit: CAR_SYNC_BODY_LIMIT }, async (req, reply) => {
     // Only a phone that passed the device-token check may upload (defence in depth for the auth hook).
     if (req.carDevice === null) return reply.code(401).send({ error: 'bad_device_token' });
     const records = req.body?.records;
-    if (!Array.isArray(records) || records.length === 0) return reply.code(400).send({ error: 'no_records' });
+    const proposals = req.body?.proposals;
+    const wantsProposals = Boolean(proposals) && typeof proposals === 'object';
+    if (!Array.isArray(records) || (records.length === 0 && !wantsProposals)) return reply.code(400).send({ error: 'no_records' });
     if (records.length > MAX_RECORDS_PER_SYNC) return reply.code(400).send({ error: 'too_many_records', max: MAX_RECORDS_PER_SYNC });
     const accepted: string[] = [];
     const rejected: { id: string | null; error: string }[] = [];
@@ -47,7 +50,9 @@ export function registerCarSyncRoute(app: FastifyInstance, deps: CarRouteDeps): 
         accepted.push(id!);
       }
     }
-    return { accepted, rejected };
+    if (!wantsProposals) return { accepted, rejected };
+    const decided = applyDecisions(deps.db, proposals!.decisions, req.carDevice, now);
+    return { accepted, rejected, decided, proposals: pendingProposals(deps.db) };
   });
 }
 

@@ -182,8 +182,6 @@ empty = HA persistent notification), e.g. "Jānis: Virtuve — ieslēgt". Two fi
 `everyone`). A failed notification never fails the action.
 POST requests must come from the portal's own origin (the proxy rejects cross-site POSTs).
 
-`car_gate_radius_m` (50–5000, default 500) = how close to HA's `zone.home` a phone must be for `near-home` gates from Android Auto.
-
 ### `GET /api/apps/ha/stream` (requires app `ha`) — live updates
 Server-Sent Events (`content-type: text/event-stream`). The backend keeps one WebSocket connection to
 Home Assistant (`subscribe_events: state_changed`) and forwards changes of **allowed entities only**.
@@ -353,6 +351,11 @@ Body `{ "records": HistoryRecord[] }` (1–50 records, each ≤ 1 MiB, request �
 upserted by `id`. Response `{ "accepted": string[], "rejected": { id, error }[] }`
 (`bad_id`, `bad_car`, `bad_kind`, `bad_time`, `bad_title`, `bad_summary`, `too_large`).
 
+With `"proposals": { "decisions": [{ id, status: "accepted"|"rejected", entryId? }] }` in the body (`records` may then be
+empty) the phone also exchanges the entries Claude proposed: the response adds `decided` (decision ids the portal has
+taken) and `proposals` (every entry still pending, all cars). An accepted decision wins over a rejected one from another
+phone; repeating a decision changes nothing. Phones that do not send `proposals` get the old response.
+
 ### `GET /api/apps/car/summary`
 `{ cars: [{ carId, chassis?, model?, year?, appVersion?, records, bookEntries, lastSyncAt, lastScan, mileage, openFaults }], devices }`
 — a car with only service book entries is listed too (`records` 0);
@@ -385,36 +388,6 @@ The small preview the phone synced, as image bytes (`image/jpeg|png|webp` only, 
 
 The `car` app is admin-only: it is never listed for other users and cannot be granted (400 `invalid_apps`).
 
-### Gates from Android Auto (Libeks Car) — `/api/car/gates*`
-The phone's Android Auto tiles never talk to Home Assistant. Same credentials as `/api/car/sync` (Access service
-token + `Authorization: Bearer <device token>`); the remote-access switch applies as everywhere. Each phone has two
-P-256 keys made in its Android Keystore: `plain` and `bio` (usable only right after a fingerprint on the phone).
-
-- `POST /api/car/gates/register` `{ plainKey, bioKey }` (base64 SubjectPublicKeyInfo) → `201 { status: "pending", fingerprint }`.
-  Same keys again → `200` with the current status. **New keys drop the approval and all grants.** 400 `invalid_keys`.
-- `GET /api/car/gates` → `{ status: "none" | "pending" | "approved", fingerprint?, gates: [{ entityId, name, rule, action }] }`
-  (only entities still exposed to the portal; `action` = `open` for covers, `turn_on` for scripts, `press` for buttons,
-  `toggle` for gate relays = switches with the `portal-secure` label; other switches cannot be granted).
-- `POST /api/car/gates/challenge` `{ entityId }` → `{ challengeId, nonce, expiresAt, rule, action }` (one use, 60 s); 403 `not_granted`.
-- `POST /api/car/gates/action` `{ payload, signature }`: `payload` = the exact JSON text that was signed
-  (SHA256withECDSA, DER, base64): `{ v: 1, challengeId, nonce, entityId, action, lat?, lon?, accuracy?, fixAt? }`.
-  - rule `near-home`: signed with the **plain** key; `lat`/`lon`/`accuracy` (m)/`fixAt` (ms epoch) required; fix ≤ 60 s old,
-    accuracy ≤ 100 m, within `car_gate_radius_m` (default 500) of HA's `zone.home`.
-  - rule `fingerprint`: signed with the **bio** key; no location needed.
-  - → `{ ok: true, entityId, name, distanceM? }`. Errors: 400 `bad_payload` / `location_required`, 403 `bad_challenge` /
-    `not_granted` / `bad_signature` / `location_stale` / `location_inaccurate` / `not_near_home` (+ `distanceM`, `radiusM`) /
-    `forbidden`, 404 `not_found`, 429 `rate_limited` (6 a minute per phone), 503 `home_unknown`. Any attempt uses up the
-    challenge. Every attempt is audited (`app = ha`, result `… (auto:<device>)`); a run notifies like a secure action.
-
-Admins (portal user):
-- `GET /api/apps/car/gates` → `{ devices: [{ id, name, status, fingerprint, registeredAt, approvedAt, approvedBy, grants }], candidates, rules }`.
-- `POST /api/apps/car/devices/:id/gates` `{ fingerprint, grants: [{ entityId, rule: "near-home" | "fingerprint" }], stepUp }` —
-  replaces the grants. `fingerprint` must equal the one the phone shows (409 `fingerprint_mismatch`; 409 `no_keys`).
-  With passkeys on, `stepUp` = the admin's fingerprint from `/api/webauthn/stepup/options`
-  `{ entityId: "cardevice:<id>", action: "grant_car_gates" }`. 400 `invalid_grants` (not exposed / no car action / unknown rule).
-- `POST /api/apps/car/devices/:id/gates/delete` → revokes the approval and all grants (keys stay; approve again to restore).
-  Revoking the device token (`/api/apps/car/devices/:id/delete`) stops everything.
-
 ### MCP server: `POST /mcp` (Streamable HTTP, JSON responses)
 On only when the option `access_mcp_aud` is set. Meant for its own hostname routed through the tunnel and
 protected by a Cloudflare Access application that acts as the OAuth server for MCP clients; the backend
@@ -426,7 +399,7 @@ One server for several apps (`backend/src/mcp/server.ts`, a small tool registry)
 `{ name: "libeks", title: "Libeks (read-only + proposals)" }`. Each app contributes tools and a paragraph of
 `instructions`. A tool result with an `error` key is returned with `isError: true`.
 
-**Libeks Car** (all `readOnlyHint: true`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
+**Libeks Car** (all `readOnlyHint: true` except `propose_service_entry`): `list_cars`, `get_last_scan {car_id}`, `list_faults {car_id, only_current?}`,
 `get_live_recordings {car_id, recording_id?, limit?}`, `get_history {car_id, kind?, limit?, record_id?}`,
 `explain_fault {car_id, module_id, code}` (stored English text, types, freeze frame, how often seen),
 `list_app_sessions {car_id?, with_errors?, limit?}` (the phone app's own sessions: version, car, protocol, jobs
@@ -435,6 +408,16 @@ run/failed, distinct errors), `get_app_log {session_id, part?: engine|trace, gre
 Service book: `list_service_history {car_id, category?, query?, automatic?, include_hidden?, limit?}` (newest first;
 query = words in title, notes, parts, part numbers, shop), `get_service_entry {car_id, entry_id}`,
 `costs_summary {car_id}` (EUR all time / this year / per year / per category, highest km; hidden entries left out).
+`list_service_history` also returns proposed entries with `status: "pending"` (saved ones have `"saved"`); they never count
+in `costs_summary`. `propose_service_entry {request_id, car_id, title, category, date?, km?, notes?, done_by?, shop?,
+labour_cost?, parts?, fixed_faults?, linked_records?}` creates a **pending** entry (`backend/src/apps/car/proposals.ts`)
+that the owner accepts, edits or rejects in the Libeks Car app:
+- `date` defaults to today in Europe/Riga; future dates, unknown cars, unknown fields and records of another car are rejected.
+- A km below the last known mileage for that date, a fault that is not in the synced scans and an identical pending entry
+  only give `warnings`, which the app shows too.
+- The same `request_id` again returns the first entry (`duplicate: true`); at most 50 entries can wait.
+- There is no tool to edit or delete entries. Accepted entries keep `addedBy: "claude"`.
+
 There is deliberately no tool that clears faults, codes, runs service functions or contacts a car.
 
 **Libeks Budget** (money coach; listed only while the budget proxy is configured, i.e. `budget_shared_key` set).
