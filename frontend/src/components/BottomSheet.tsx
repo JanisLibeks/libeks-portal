@@ -2,22 +2,13 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n/lv';
 import { Icon } from './Icon';
 
-/** Ids of currently open sheets, bottom → top. */
 const openSheets: string[] = [];
 
-/**
- * Close sheets after this long without a touch/key (0 = never). The wall display (kiosk) turns
- * it on, like the old HA wall dashboard's popup timeout, so a popup never stays open for hours.
- */
 let idleCloseMs = 0;
 export function setSheetIdleClose(ms: number): void {
   idleCloseMs = ms;
 }
 
-/**
- * Phone-first bottom sheet: slides up from the bottom (thumb zone), closes on backdrop tap,
- * Esc or the close button, moves focus into the sheet and restores it afterwards.
- */
 export function BottomSheet({
   open,
   onClose,
@@ -30,16 +21,13 @@ export function BottomSheet({
   onClose: () => void;
   title: string;
   children: ReactNode;
-  /** z-index; a confirmation shown on top of another sheet uses a higher layer */
   layer?: number;
-  /** 'warn' = amber edge (fingerprint confirmation of a gate) */
   tone?: 'warn';
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
 
-  // Animate in on the frame after mounting
   useEffect(() => {
     if (!open) {
       setShown(false);
@@ -49,13 +37,11 @@ export function BottomSheet({
     return () => cancelAnimationFrame(raf);
   }, [open]);
 
-  // Keep the latest onClose without re-running the focus effect on every render
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  // Focus handling + Esc (only the top-most open sheet reacts)
   useEffect(() => {
     if (!open) return;
     openSheets.push(titleId);
@@ -73,7 +59,6 @@ export function BottomSheet({
     };
   }, [open, titleId]);
 
-  // Idle auto-close (kiosk): every touch, key or wheel anywhere restarts the countdown.
   useEffect(() => {
     if (!open || idleCloseMs <= 0) return;
     let timer = setTimeout(() => onCloseRef.current(), idleCloseMs);

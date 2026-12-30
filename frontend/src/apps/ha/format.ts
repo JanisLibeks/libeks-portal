@@ -23,17 +23,12 @@ export function groupEntities(entities: HaEntity[]): [Group, HaEntity[]][] {
   ]);
 }
 
-//** HA brightness 0–255 → 0–100 % */
 export const brightnessPct = (b: number) => Math.round((b / 255) * 100);
 
 export function formatTemp(v: number | undefined): string | undefined {
   return typeof v === 'number' ? `${v.toLocaleString('lv-LV', { maximumFractionDigits: 1 })} °C` : undefined;
 }
 
-/**
- * One short secondary line for a compact phone tile, e.g. "75 %", "40 %", "21,5 °C → 22 °C".
- * Returns undefined when the state label alone says enough.
- */
 export function tileDetail(e: HaEntity): string | undefined {
   const a = e.attributes;
   if (e.domain === 'light' && e.state === 'on' && typeof a.brightness === 'number') return `${brightnessPct(a.brightness)} %`;

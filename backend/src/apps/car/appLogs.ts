@@ -1,16 +1,6 @@
+import { runInNewContext } from 'node:vm';
 import type { DatabaseSync } from 'node:sqlite';
 import { APP_LOG, type PhoneRecord } from './store.js';
-
-/**
- * The phone app's own diagnostic logs (record kind 'app-log', one per app session): what the app did,
- * which jobs failed and why. Uploaded by the phone's sync next to the car history; read here for the
- * MCP tools list_app_sessions / get_app_log. Read-only like everything in this app.
- *
- * Record data (written by libeks-car android/EngineLog.cs → app/src/sync/appLogs.ts):
- *   session, startedAt, endedAt?, running, appVersion, carId?, protocol?, cable?, phone?,
- *   jobs { started, ok, failed }, errors [{ count, text }], engineLog, engineLogTruncated,
- *   trace (ifh.trc blocks of failed jobs only), traceBytes (whole trace on the phone), traceBlocks.
- */
 
 export interface AppLogData {
   session: string;
@@ -65,7 +55,6 @@ function view(r: PhoneRecord): AppSessionView {
   };
 }
 
-/** App sessions newest first; car = sessions that used that car; withErrors = only sessions with failed jobs or errors. */
 export function appSessions(db: DatabaseSync, q: { carId?: string; withErrors?: boolean; limit?: number } = {}): AppSessionView[] {
   const limit = Math.min(Math.max(1, Math.floor(q.limit ?? 10)), 50);
   const rows = db
@@ -80,10 +69,13 @@ export function appSessions(db: DatabaseSync, q: { carId?: string; withErrors?: 
 
 export type LogPart = 'engine' | 'trace';
 
-/**
- * Lines of one session's engine.log or trace excerpt. grep (case-insensitive text or /regex/) keeps
- * matching lines with `context` lines around them; offset/limit page through the result.
- */
+const GREP_LIMIT_MS = 500;
+
+function matchingLines(re: RegExp, lines: string[]): number[] {
+  const found = runInNewContext('lines.flatMap((line, index) => (re.test(line) ? [index] : []))', { re, lines }, { timeout: GREP_LIMIT_MS }) as number[];
+  return [...found];
+}
+
 export function appLog(
   db: DatabaseSync,
   id: string,
@@ -104,10 +96,16 @@ export function appLog(
     } catch {
       return { error: 'bad_grep', message: 'The grep pattern is not a valid regular expression.' };
     }
+    let hits: number[];
+    try {
+      hits = matchingLines(re, all);
+    } catch {
+      return { error: 'slow_grep', message: 'The grep pattern takes too long. Use a simpler one or plain text.' };
+    }
     const ctx = Math.min(Math.max(0, Math.floor(q.context ?? 0)), 50);
     const keep = new Set<number>();
-    all.forEach((line, i) => {
-      if (re.test(line)) for (let k = Math.max(0, i - ctx); k <= Math.min(all.length - 1, i + ctx); k++) keep.add(k);
+    hits.forEach((i) => {
+      for (let k = Math.max(0, i - ctx); k <= Math.min(all.length - 1, i + ctx); k++) keep.add(k);
     });
     picked = [...keep].sort((a, b) => a - b).map((i) => ({ n: i + 1, line: all[i]! }));
   }

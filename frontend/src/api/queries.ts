@@ -12,17 +12,14 @@ export const useMe = () =>
     staleTime: 5 * 60_000,
   });
 
-/** Saves the display name; the server's answer replaces the cached profile. */
 export function useUpdateMe() {
   const qc = useQueryClient();
   return useMutation({
-    // POST, not PUT: the Worker proxy only forwards GET and POST
     mutationFn: (displayName: string) => apiPost<Me>('/api/me', { displayName }),
     onSuccess: (me) => qc.setQueryData(ME_KEY, me),
   });
 }
 
-/** Remote access switch (admins: off anywhere, on only from home). Everything else is re-read afterwards. */
 export function useSetRemoteAccess() {
   const qc = useQueryClient();
   return useMutation({
@@ -36,7 +33,6 @@ export function useSetRemoteAccess() {
 
 const ENTITIES_KEY = ['ha', 'entities'] as const;
 
-/** `live`: the SSE stream keeps the cache fresh, so polling only acts as a slow safety net. */
 export const useHaEntities = (live = false, enabled = true) =>
   useQuery({
     enabled,
@@ -46,13 +42,8 @@ export const useHaEntities = (live = false, enabled = true) =>
     refetchIntervalInBackground: false,
   });
 
-/** How long after an action to re-read all states (HA needs a moment, e.g. for covers). */
 const REFRESH_AFTER_ACTION_MS = 1_500;
 
-/**
- * Sends an action. The entities cache is updated optimistically (e.g. a light flips at once),
- * rolled back on error, replaced with Home Assistant's answer on success, and re-read shortly after.
- */
 export function useHaAction() {
   const qc = useQueryClient();
   return useMutation({
@@ -75,7 +66,6 @@ export function useHaAction() {
       if (ctx?.previous) qc.setQueryData(ENTITIES_KEY, ctx.previous);
     },
     onSuccess: (res, _req, ctx) => {
-      // Guest waiting for approval: nothing changed yet, undo the optimistic state
       if (isPending(res)) {
         if (ctx?.previous) qc.setQueryData(ENTITIES_KEY, ctx.previous);
         return;

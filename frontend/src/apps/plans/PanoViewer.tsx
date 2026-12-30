@@ -2,12 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { t } from '../../i18n/lv';
 import { projectDot, type ShownSet } from './panoData';
 
-/**
- * 360° panorama with jump markers and instant recolouring (WebGL2, no libraries).
- * Recolour: beauty × T(L·A·k + G) / T(L·A + G) with the render's own light (L), gloss (G) and albedo (A) passes
- * and the surface mask, so light and shadows stay; T = AgX curve. See the render tool for the pass encoding.
- */
-
 const VS = `#version 300 es
 in vec2 p; out vec2 q; void main(){ q = p; gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
@@ -110,7 +104,6 @@ function makeTex(g: Gl, unit: number, img: ImageBitmap, integer = false): WebGLT
   gl.activeTexture(gl.TEXTURE0 + unit);
   gl.bindTexture(gl.TEXTURE_2D, tx);
   if (integer) {
-    // mask: R channel as an unsigned integer texture (exact surface index, no filtering)
     const c = document.createElement('canvas');
     c.width = img.width;
     c.height = img.height;
@@ -142,10 +135,8 @@ export function PanoViewer({
 }: {
   set: ShownSet;
   from: { id: string; at: [number, number]; floor: number; eye: number };
-  /** start direction (degrees from plan +y, clockwise) */
   yaw0: number;
   links: PanoPoint[];
-  /** surface index → #rrggbb */
   colours: Record<number, string>;
   onJump: (id: string) => void;
 }) {
@@ -196,7 +187,6 @@ export function PanoViewer({
     });
   };
 
-  // surface colour table (index → new/old albedo ratio)
   const surfTexture = () => {
     const G = g.current;
     if (!G) return;
@@ -234,7 +224,6 @@ export function PanoViewer({
     return () => ro.disconnect();
   }, []);
 
-  // load a new image set
   useEffect(() => {
     const G = g.current;
     if (!G) return;
@@ -284,7 +273,6 @@ export function PanoViewer({
     return () => ac.abort();
   }, [set.urls.beauty, set.urls.light]);
 
-  // a new viewpoint: start looking its way
   useEffect(() => {
     cam.current = { ...cam.current, yaw: yaw0, pitch: -5 };
     draw();
@@ -297,7 +285,6 @@ export function PanoViewer({
 
   useEffect(draw, [links, set.exposure]);
 
-  // drag / pinch / wheel / keys
   const pts = useRef(new Map<number, [number, number]>());
   const last = useRef<[number, number] | null>(null);
   const pinch = useRef(0);

@@ -36,7 +36,6 @@ function Message({
   );
 }
 
-/** Maps API/network errors to friendly messages. */
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   if (error instanceof ApiError) {
     if (error.status === 401) {

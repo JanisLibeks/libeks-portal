@@ -2,17 +2,10 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FotoTokenApi } from './cloudflare.js';
 import { SORTED_ALBUM_PREFIX, type ImmichClient, type ImmichSession } from './immich.js';
 
-/**
- * Libeks Foto (Immich on the home PC): PC on/off watch, last known numbers, phones (= Access service tokens).
- * The PC is off a lot, so everything shown is "last known" with a timestamp; nothing here fails when it's off.
- */
-
 export interface PcState {
-  /** null = never checked */
   online: boolean | null;
   checkedAt: string | null;
   lastSeenAt: string | null;
-  /** first failed check after the PC was last seen */
   offlineSince: string | null;
 }
 
@@ -37,18 +30,13 @@ export interface FotoDeviceRow {
 
 export interface FotoServiceDeps {
   db: DatabaseSync;
-  /** null = foto_immich_url not set */
   immich: ImmichClient | null;
-  /** null = Cloudflare token / account not set (phones cannot be added from the portal) */
   tokens: FotoTokenApi | null;
   publicUrl: string;
-  /** LAN address the phone uses on the home Wi-Fi (= foto_immich_url) */
   localUrl: string;
-  /** experimental Wake-on-LAN through HA; null = off */
   wake: (() => Promise<void>) | null;
   log: { warn: (o: object, m: string) => void };
   now: () => Date;
-  /** how often the PC is pinged in the background (default 60 s) */
   intervalMs?: number;
 }
 
@@ -101,7 +89,6 @@ export class FotoService {
     return this.get<KnownNumbers>('known');
   }
 
-  /** One ping (deduplicated); records on/off transitions. */
   check(): Promise<PcState> {
     if (!this.d.immich) return Promise.resolve(this.pcState());
     this.inflight ??= (async () => {
@@ -121,7 +108,6 @@ export class FotoService {
     return this.inflight;
   }
 
-  /** Version, counts, newest upload, app sessions (only while the PC is on and a key is set). */
   private async refreshKnown(): Promise<void> {
     const im = this.d.immich;
     if (!im?.hasKey) return;
@@ -172,7 +158,6 @@ export class FotoService {
     }[]).map((r) => ({ id: r.id, name: r.name, tokenId: r.token_id, clientId: r.client_id, expiresAt: r.expires_at, createdBy: r.created_by, createdAt: r.created_at }));
   }
 
-  /** Last time Cloudflare saw each token (= the phone came in over the internet); cached 1 min, best effort. */
   private async cfLastSeen(): Promise<Map<string, string | null>> {
     if (!this.d.tokens) return new Map();
     const now = this.d.now().getTime();
@@ -201,14 +186,12 @@ export class FotoService {
         expiresAt: r.expiresAt,
         lastSeenRemoteAt: seen.get(r.tokenId) ?? null,
       })),
-      // Immich app logins (Immich does not say which phone uploaded what; one phone for now)
       sessions: known?.sessions ?? [],
       lastUpload: known?.lastUpload ?? null,
       knownAt: known?.at ?? null,
     };
   }
 
-  /** Creates the phone's service token. The secret is returned ONCE and never stored. */
   async addDevice(name: string, by: string) {
     if (!this.d.tokens) throw new FotoError(409, 'not_configured');
     const clean = name.trim().replace(/\s+/g, ' ');
@@ -245,8 +228,6 @@ export class FotoService {
     if (!this.d.tokens) throw new FotoError(409, 'not_configured');
     const row = this.listRows().find((r) => r.id === id);
     if (!row) throw new FotoError(404, 'not_found');
-    // Cloudflare refuses to delete a service token that an Access group still includes, so take it out of
-    // the group first (that alone already locks the phone out), then delete the token itself.
     await this.syncGroup(id);
     await this.d.tokens.remove(row.tokenId);
     this.d.db.prepare('DELETE FROM foto_devices WHERE id = ?').run(id);
@@ -259,7 +240,6 @@ export class FotoService {
     await this.d.tokens.setGroupTokens(this.listRows().filter((r) => r.id !== withoutId).map((r) => r.tokenId));
   }
 
-  /** Albums made by the sorter (read-only list with links into Immich). */
   async albums() {
     const pc = (await this.status()).pc;
     const cached = this.get<{ at: string; albums: { id: string; name: string; count: number }[] }>('albums');

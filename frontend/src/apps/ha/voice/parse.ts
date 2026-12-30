@@ -1,15 +1,7 @@
 import type { HaAction, HaEntity } from '../../../api/types';
 
-/**
- * Voice commands → actions. Deterministic (no AI): normalise the Latvian text, find the verb (intent),
- * an optional number (temperature) and score the user's own entities by name, HA aliases, area and
- * domain words ("gaismas", "vārti", "žalūzijas"). The result only says WHAT to do; execution goes
- * through the normal action API, so every security check (fingerprint, approvals, kill switch) applies.
- */
-
 export type VoiceIntent = 'on' | 'off' | 'toggle' | 'open' | 'close' | 'stop' | 'set_temperature';
 
-/** What kind of device a word or an entity is. */
 export type DeviceClass = 'light' | 'blind' | 'gate' | 'climate' | 'fan' | 'other';
 
 export interface VoiceTarget {
@@ -19,27 +11,20 @@ export interface VoiceTarget {
 }
 
 export type VoiceParse =
-  /** one or more targets (several = "all lights in the living room"; never secure devices) */
   | { kind: 'ok'; intent: VoiceIntent; value?: number; targets: VoiceTarget[]; label: string; group: boolean }
-  /** several equally good matches: let the user tap one */
   | { kind: 'ambiguous'; intent: VoiceIntent; value?: number; choices: VoiceTarget[] }
   | { kind: 'no-intent' }
   | { kind: 'no-device'; intent: VoiceIntent; words: string }
   | { kind: 'no-value'; intent: VoiceIntent }
   | { kind: 'bad-value'; intent: VoiceIntent; value: number }
-  /** the device was found but can't do that (e.g. "atver virtuves gaismu") */
   | { kind: 'unsupported'; intent: VoiceIntent; entity: HaEntity };
 
-// ---- normalising ---------------------------------------------------------------------------
-
-/** lower case, no diacritics ("Ēdamzonas" → "edamzonas") */
 export const fold = (s: string) =>
   s
     .toLocaleLowerCase('lv')
     .normalize('NFD')
     .replace(/\p{M}+/gu, '');
 
-/** Words of a phrase (folded); "21,5" and "21.5" stay one token, "22°" → "22". */
 export function words(s: string): string[] {
   return fold(s)
     .replace(/(\d)[,.](\d)/g, '$1.$2')
@@ -49,11 +34,9 @@ export function words(s: string): string[] {
     .filter(Boolean);
 }
 
-/** Common Latvian endings (folded), longest first. */
 const SUFFIXES = ['iem', 'ais', 'am', 'as', 'em', 'es', 'is', 'os', 'us', 'ai', 'ei', 's', 'a', 'u', 'i', 'e', 'o'];
 const MIN_STEM = 3;
 
-/** Crude stemming: drops one common ending so "vārtus", "vārti", "vārtiem" all become "vart". */
 export function stem(word: string): string {
   if (word.length <= MIN_STEM || /^\d/.test(word)) return word;
   for (const s of SUFFIXES) {
@@ -62,7 +45,6 @@ export function stem(word: string): string {
   return word;
 }
 
-/** At most one letter added, dropped or changed ("edamzon" / "edamzom"). */
 function oneEditApart(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
@@ -71,10 +53,6 @@ function oneEditApart(a: string, b: string): boolean {
   return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
-/**
- * Same stem, or one a prefix of the other (long stems, small difference: "virtuv" / "virtuvit"), or a
- * one-letter slip of speech recognition on a long stem ("edamzon" / "edamzom").
- */
 export function stemsMatch(a: string, b: string): boolean {
   if (a === b) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
@@ -82,9 +60,6 @@ export function stemsMatch(a: string, b: string): boolean {
   return short.length >= 6 && oneEditApart(a, b);
 }
 
-// ---- vocabulary ------------------------------------------------------------------------------
-
-/** Verb prefixes (folded) → intent. "ieslēdz/ieslēgt/iedegt", "izslēdz/nodzēs", … */
 const INTENT_PREFIXES: [string, VoiceIntent][] = [
   ['parsledz', 'toggle'],
   ['parsleg', 'toggle'],
@@ -114,10 +89,8 @@ function intentOf(word: string): VoiceIntent | null {
   return null;
 }
 
-/** "all": visas gaismas, visus vārtus, visām žalūzijām … */
 const ALL_WORDS = new Set(['visas', 'visus', 'visu', 'visam', 'visiem', 'visa', 'visi', 'viss', 'visur']);
 
-/** Filler words that never name a device. */
 const STOP_WORDS = new Set([
   'uz', 'un', 'ar', 'pa', 'par', 'lai', 'man', 'mums', 'ludzu', 'tagad', 'uzreiz', 'ir', 'iekš', 'ieks', 'no', 'lidz',
   'the', 'majas', 'maja', 'maju', 'maja', 'telpa', 'telpas', 'telpu', 'ludzu', 'grad', 'gradi', 'gradus', 'gradiem',
@@ -125,7 +98,6 @@ const STOP_WORDS = new Set([
   ...ALL_WORDS,
 ]);
 
-/** Domain words (stems) → device class. */
 const CLASS_STEMS: [string, DeviceClass][] = [
   ['gaism', 'light'],
   ['lamp', 'light'],
@@ -149,7 +121,6 @@ const CLASS_STEMS: [string, DeviceClass][] = [
 
 const classOfWord = (st: string): DeviceClass | null => CLASS_STEMS.find(([s]) => s === st)?.[1] ?? null;
 
-/** Plural device words ("gaismas", "žalūzijas", "lampas") mean "all of them there". */
 const isPluralWord = (raw: string) => /(as|us|i|es)$/.test(raw);
 
 const NUMBER_WORDS: Record<string, number> = {
@@ -159,7 +130,6 @@ const NUMBER_WORDS: Record<string, number> = {
   septinpadsmit: 17, astonpadsmit: 18, devinpadsmit: 19, divdesmit: 20, trisdesmit: 30,
 };
 
-/** First number in the words: digits ("21", "21.5") or words ("divdesmit viens un pus" = 21.5). */
 export function findNumber(ws: string[]): { value: number; used: Set<number> } | null {
   for (let i = 0; i < ws.length; i++) {
     const w = ws[i]!;
@@ -191,8 +161,6 @@ export function findNumber(ws: string[]): { value: number; used: Set<number> } |
   return null;
 }
 
-// ---- entities ------------------------------------------------------------------------------------
-
 const TOGGLE_DOMAINS = new Set(['light', 'switch', 'input_boolean', 'fan']);
 
 export function classOf(e: HaEntity): DeviceClass {
@@ -204,7 +172,6 @@ export function classOf(e: HaEntity): DeviceClass {
   return 'other';
 }
 
-/** The single action of a gate-like device (pulse switch, script, button). */
 function pulseAction(domain: string): HaAction | null {
   if (TOGGLE_DOMAINS.has(domain)) return 'toggle';
   if (domain === 'script') return 'turn_on';
@@ -212,7 +179,6 @@ function pulseAction(domain: string): HaAction | null {
   return null;
 }
 
-/** Which API action the intent means for this entity (by domain), or null if it can't. */
 export function actionFor(intent: VoiceIntent, e: HaEntity): HaAction | null {
   const d = e.domain;
   switch (intent) {
@@ -226,7 +192,6 @@ export function actionFor(intent: VoiceIntent, e: HaEntity): HaAction | null {
     case 'open':
     case 'close':
       if (d === 'cover') return intent;
-      // gates driven by a pulse (switch/script/button): "atver/aizver vārtus" = the gate button
       return e.secure || d === 'script' || d === 'button' ? pulseAction(d) : null;
     case 'stop':
       return d === 'cover' ? 'stop' : null;
@@ -240,7 +205,6 @@ const stemsOf = (s: string) => words(s).filter((w) => !STOP_WORDS.has(w)).map(st
 interface Scored {
   e: HaEntity;
   score: number;
-  /** how many query words matched the name/alias/area */
   hits: number;
 }
 
@@ -263,7 +227,6 @@ function scoreEntity(e: HaEntity, query: string[], location: string[], want: Dev
 
 const MAX_CHOICES = 3;
 
-/** Parses one spoken / typed command against the entities the user can see. */
 export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
   const ws = words(text);
   let intent: VoiceIntent | null = null;
@@ -273,7 +236,6 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
     if (intent) intentAt = i;
   }
   const num = findNumber(ws);
-  // "virtuvē 22 grādi" without a verb is still a temperature command
   if (!intent && num && ws.some((w) => w.startsWith('grad'))) intent = 'set_temperature';
   if (!intent) return { kind: 'no-intent' };
 
@@ -285,7 +247,6 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
   }
 
   const all = ws.some((w) => ALL_WORDS.has(w));
-  // the number belongs to the temperature; elsewhere it may be part of a name ("Visas 1. stāvs")
   const numberAt = intent === 'set_temperature' ? num?.used : undefined;
   const rest = ws.filter((w, i) => i !== intentAt && !numberAt?.has(i) && !STOP_WORDS.has(w));
   const query = rest.map(stem);
@@ -299,7 +260,6 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
       if (c === want && isPluralWord(raw)) plural = true;
     } else location.push(query[i]!);
   });
-  // Speech recognition often splits compound names: "ēdam zonas" → also try "edamzon".
   for (let i = 0; i + 1 < rest.length; i++) {
     if (classOfWord(query[i]!) || classOfWord(query[i + 1]!)) continue;
     const joined = stem(rest[i]! + rest[i + 1]!);
@@ -311,7 +271,6 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
   const target = (e: HaEntity): VoiceTarget => ({ entity: e, action: actionFor(intent, e)!, ...(value !== undefined ? { value } : {}) });
   const spoken = ws.filter((_, i) => i !== intentAt).join(' ');
 
-  // "visas gaismas viesistabā", "izslēdz ēdamzonas gaismas": every matching light/blind (never gates)
   if ((all || plural) && (want === 'light' || want === 'blind' || want === 'fan')) {
     const pool = compatible.filter((e) => !e.secure);
     const group =
@@ -328,12 +287,10 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
 
   const scored = compatible
     .map((e) => scoreEntity(e, query, location, want))
-    // a match needs a name/alias/area word, or only the device word ("atver vārtus") when nothing else was said
     .filter((s) => s.hits > 0 || (want !== null && location.length === 0))
     .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name, 'lv'));
 
   if (scored.length === 0 || (location.length > 0 && scored[0]!.hits === 0)) {
-    // found by name, but it can't do that ("atver virtuves gaismu")
     const other = entities
       .filter((e) => actionFor(intent, e) === null)
       .map((e) => scoreEntity(e, query, location, null))
@@ -349,7 +306,6 @@ export function parseCommand(text: string, entities: HaEntity[]): VoiceParse {
   return { kind: 'ambiguous', intent, value, choices: ties.slice(0, MAX_CHOICES).map((s) => target(s.e)) };
 }
 
-/** "Izslēdz ēdamzonas gaismas" → "Ēdamzonas gaismas"; "visas gaismas viesistabā" → "Gaismas viesistabā". */
 export function groupLabel(text: string): string {
   const kept = text
     .trim()
@@ -363,9 +319,6 @@ export function groupLabel(text: string): string {
   return kept ? kept[0]!.toLocaleUpperCase('lv') + kept.slice(1) : text;
 }
 
-// ---- texts ---------------------------------------------------------------------------------------
-
-/** "ieslēgt" — for "Sapratu: ieslēgt — Virtuve". */
 export function intentText(intent: VoiceIntent, value?: number): string {
   switch (intent) {
     case 'on':
@@ -385,7 +338,6 @@ export function intentText(intent: VoiceIntent, value?: number): string {
   }
 }
 
-/** Result word: "ieslēgts" / plural "ieslēgtas". */
 export function doneText(intent: VoiceIntent, plural: boolean, value?: number): string {
   const s = (one: string, many: string) => (plural ? many : one);
   switch (intent) {
@@ -406,11 +358,9 @@ export function doneText(intent: VoiceIntent, plural: boolean, value?: number): 
   }
 }
 
-/** Help list ("Ko es saprotu"): verbs + the user's own device names, per kind of device. */
 export interface VoiceExample {
   verbs: string;
   names: string[];
-  /** e.g. "ar pirksta nospiedumu" */
   note?: string;
 }
 
@@ -452,7 +402,6 @@ const RANK: Record<VoiceParse['kind'], number> = {
   'no-intent': 5,
 };
 
-/** Speech recognition gives several guesses: use the first one that makes the most sense. */
 export function parseBest(alternatives: string[], entities: HaEntity[]): { text: string; result: VoiceParse } {
   let best: { text: string; result: VoiceParse } | null = null;
   for (const text of alternatives) {

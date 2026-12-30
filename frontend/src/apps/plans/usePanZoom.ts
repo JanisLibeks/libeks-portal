@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 
-/** Screen transform: content point p is drawn at (p·s + x, p·s + y) in container pixels. */
 export interface View { s: number; x: number; y: number }
 
-const TAP_SLOP = 8; // px a finger may move and still count as a tap
+const TAP_SLOP = 8;
 
-/**
- * Pan (one finger / mouse drag), pinch zoom (two fingers) and wheel zoom for a container.
- * A pointer that did not move is a tap: `onTap` gets the element under it (no pointer capture until
- * the pointer really moves, so taps still hit the element underneath).
- */
 export function usePanZoom(opts: { minS?: number; maxS?: number; onTap?: (target: Element, x: number, y: number) => void } = {}) {
   const { minS = 1e-4, maxS = 100 } = opts;
   const ref = useRef<HTMLDivElement>(null);
@@ -40,7 +34,6 @@ export function usePanZoom(opts: { minS?: number; maxS?: number; onTap?: (target
     [minS, maxS],
   );
 
-  // Wheel needs a non-passive listener to stop the page from scrolling
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -64,7 +57,7 @@ export function usePanZoom(opts: { minS?: number; maxS?: number; onTap?: (target
       if (pointers.current.size === 1) {
         downAt.current = local(e);
         moved.current = false;
-      } else moved.current = true; // a second finger is never a tap
+      } else moved.current = true;
     },
     onPointerMove(e: RPointerEvent) {
       const prev = pointers.current.get(e.pointerId);
@@ -100,7 +93,6 @@ export function usePanZoom(opts: { minS?: number; maxS?: number; onTap?: (target
     },
   };
 
-  /** Fit a content rectangle into the container (with a margin). */
   const fit = useCallback(
     (minX: number, minY: number, maxX: number, maxY: number, margin = 0.9) => {
       if (!size.w || !size.h) return;

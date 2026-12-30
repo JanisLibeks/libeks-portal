@@ -22,10 +22,6 @@ import {
   updatePainPoint,
 } from './care.js';
 
-/**
- * Ieteikumi / Problēmas / Apkope endpoints. Registered inside the Plāns route scope (same access check:
- * admins + granted users, never guests or the kiosk); `canEdit` = not role 'viewer'.
- */
 export function registerCareRoutes(
   scope: FastifyInstance,
   deps: { db: DatabaseSync; now: () => Date; canEdit: (req: FastifyRequest) => boolean },
@@ -40,7 +36,6 @@ export function registerCareRoutes(
   };
   const opts = { bodyLimit: 64 * 1024 };
 
-  // ---- pain points ----
   scope.get('/api/plans/pain-points', async () => ({ painPoints: listPainPoints(db) }));
 
   scope.post('/api/plans/pain-points', opts, async (req, reply) => {
@@ -70,7 +65,6 @@ export function registerCareRoutes(
     return { ok: true };
   });
 
-  // ---- ideas ----
   scope.get('/api/plans/ideas', async () => ({ ideas: listIdeas(db) }));
 
   scope.post('/api/plans/ideas', opts, async (req, reply) => {
@@ -93,7 +87,6 @@ export function registerCareRoutes(
     return { idea: i };
   });
 
-  // ---- maintenance ----
   scope.get('/api/plans/maintenance', async () => ({ tasks: listMaintenance(db, deps.now()) }));
 
   scope.post('/api/plans/maintenance', opts, async (req, reply) => {

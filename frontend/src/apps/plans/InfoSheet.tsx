@@ -3,7 +3,6 @@ import { t } from '../../i18n/lv';
 import { describe, layerColor, type Selection } from './selection';
 import type { Buildup, House } from './schema';
 
-/** Bottom sheet with what the tapped element is and how it is built. */
 export function InfoSheet({ house, sel, onClose, onShowDrawing }: { house: House; sel: Selection | null; onClose: () => void; onShowDrawing: (id: string) => void }) {
   const p = t.plans;
   const d = sel ? describe(house, sel) : null;
@@ -49,7 +48,6 @@ export function InfoSheet({ house, sel, onClose, onShowDrawing }: { house: House
   );
 }
 
-/** Layers drawn as a section: bar height follows the thickness (with a minimum so films stay visible). */
 export function LayerStack({ buildup }: { buildup: Buildup }) {
   const p = t.plans;
   const total = buildup.layers.reduce((s, l) => s + (l.thickness ?? 0), 0);
@@ -93,7 +91,6 @@ export function LayerStack({ buildup }: { buildup: Buildup }) {
   );
 }
 
-/** Window / door sash layout as seen from outside: dashed lines meet at the hinge side (turn), at the top (tilt), diamond = pivot. */
 function SashDiagram({ width, height, transom, sashes }: { width: number; height: number; transom?: number; sashes: import('./schema').Sash[] }) {
   const k = 140 / Math.max(width, height);
   const W = width * k;

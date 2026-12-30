@@ -2,14 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseSync } from 'node:sqlite';
 import type { User } from '../db.js';
 
-/**
- * The portal's MCP server (Streamable HTTP, JSON responses) with a small tool registry: each app contributes
- * tools (Libeks Car history, Libeks Budget, Plāns). Authentication happens in the app's onRequest hook (Cloudflare
- * Access JWT for the MCP hostname; admins only) — this module never sees a non-admin.
- *
- * Every tool is read-only, except budget's `propose_plan_change`, which only creates a PENDING proposal that
- * the user accepts or rejects in the budget app.
- */
 
 export const MCP_PATH = '/mcp';
 export const SUPPORTED_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -17,11 +9,9 @@ export const SERVER_INFO = { name: 'libeks', title: 'Libeks (read-only + proposa
 
 export interface McpContext {
   db: DatabaseSync;
-  /** the admin calling (set by the auth hook); null only in unit tests */
   user: User | null;
   clientIp?: string | undefined;
   userAgent?: string | undefined;
-  /** clock (tests); default the real time */
   now?: () => Date;
 }
 
@@ -39,15 +29,12 @@ export interface McpTool {
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  /** default READ_ONLY */
   annotations?: ToolAnnotations;
-  /** a result with an `error` key is reported as a tool error (isError: true) */
   run: (args: Record<string, unknown>, ctx: McpContext) => unknown;
 }
 
 export interface McpServer {
   tools: readonly McpTool[];
-  /** shown to the client on initialize */
   instructions: string;
 }
 
@@ -55,7 +42,6 @@ type Id = string | number | null;
 const ok = (id: Id, result: unknown) => ({ jsonrpc: '2.0', id, result });
 const fail = (id: Id, code: number, message: string) => ({ jsonrpc: '2.0', id, error: { code, message } });
 
-/** Handles one JSON-RPC message; null = notification (no response body). */
 export async function handleMcpMessage(msg: unknown, server: McpServer, ctx: McpContext): Promise<object | null> {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return fail(null, -32600, 'Invalid Request');
   const m = msg as { jsonrpc?: unknown; id?: Id; method?: unknown; params?: Record<string, unknown> };
@@ -115,7 +101,6 @@ export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync;
     const ctx: McpContext = {
       db: deps.db,
       user: req.user,
-      // set by the auth hook from cf-connecting-ip (Cloudflare); client-sent IP headers are not trusted
       clientIp: req.clientIp,
       userAgent: header(req.headers['user-agent']),
       ...(deps.now ? { now: deps.now } : {}),
@@ -124,7 +109,6 @@ export function registerMcpRoute(app: FastifyInstance, deps: { db: DatabaseSync;
     if (res === null) return reply.code(202).send();
     return reply.header('content-type', 'application/json').send(res);
   });
-  // No server-initiated stream (tools only); clients fall back to plain POST.
   app.get(MCP_PATH, async (_req, reply) => reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' }));
   app.delete(MCP_PATH, async (_req, reply) => reply.code(405).header('allow', 'POST').send({ error: 'method_not_allowed' }));
 }

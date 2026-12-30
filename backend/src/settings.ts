@@ -2,11 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface AccessSettings {
-  /** e.g. https://<team>.cloudflareaccess.com */
   teamDomain: string;
-  /** AUD tag of the Access application protecting libeks.eu (user logins) */
   portalAud: string;
-  /** AUD tag of the Access application protecting api.libeks.eu (service token) */
   apiAud: string;
 }
 
@@ -19,43 +16,22 @@ export interface Settings {
   haToken: string | undefined;
   haEntities: string[];
   haConfirmEntities: string[];
-  /** Entities that need a step-up (fingerprint once that lands; confirmation until then). */
   haSecureEntities: string[];
-  /** HA label names; their members are added to the whitelist / confirm / secure sets. */
   labels: { visible: string; confirm: string; secure: string };
-  /** HA entity that switches remote control on/off ('' = no kill switch). */
   killSwitchEntity: string;
-  /** extra home networks (IPs / CIDRs) besides the auto-detected public IP */
   homeNetworks: string[];
-  /** e.g. 'notify.mobile_app_phone'; '' = HA persistent notification */
   notifyService: string;
   notifyOn: NotifyOn;
-  /** Whose actions notify: guests only (default), everyone except admins, or everyone. */
   notifyFrom: NotifyFrom;
-  /** Android Auto gates (apps/car/gates.ts): near-home radius around HA's zone.home, metres. */
-  carGateRadiusM: number;
-  /** WebAuthn relying party (passkeys are bound to this domain) and the page origin. */
   webauthn: { rpId: string; origin: string };
-  /** Optional Cloudflare Access sync for guests ('' = off). */
   cloudflare: { apiToken: string; accountId: string; guestGroupId: string };
-  /** Base URL for links in notifications. */
   portalUrl: string;
-  /** Libeks Budget app proxied under /budget/ (HA internal network); key '' = off. */
   budget: { url: string; sharedKey: string };
-  /** MCP server (car + budget tools): AUD of the Access app on the MCP hostname ('' = MCP off). */
   mcpAud: string;
-  /** Shēmas pages from a private GitHub repo ("owner/name" + read-only token); repo "" = upload only. */
   docsGithub: { repo: string; token: string };
-  /** Plāns house data + drawings from a private GitHub repo; repo "" = app off. Images cached in cacheDir. */
   plansGithub: { repo: string; token: string; cacheDir: string };
-  /**
-   * Libeks Foto (Immich on the home PC). immichUrl '' = not set up (the tile says so). Phones are Access service
-   * tokens made with the cloudflare API token; accessGroupId '' = no group sync; pcMac '' = no Wake-on-LAN button.
-   */
   foto: { immichUrl: string; apiKey: string; publicUrl: string; accessGroupId: string; pcMac: string };
-  /** Local wall-display listener (home network only); key '' = off. */
   kiosk: { key: string; port: number; staticDir: string };
-  /** Local development only: skip Access and act as this email. Ignored when NODE_ENV=production. */
   devIdentityEmail: string | undefined;
 }
 
@@ -75,7 +51,6 @@ interface AddonOptions {
   notify_service?: string;
   notify_on?: string;
   notify_from?: string;
-  car_gate_radius_m?: number;
   webauthn_rp_id?: string;
   webauthn_origin?: string;
   cloudflare_api_token?: string;
@@ -113,7 +88,6 @@ const list = (s: string | undefined) =>
 
 export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
   const dataDir = env.DATA_DIR || '/data';
-  // HA Supervisor writes the add-on options here
   const optionsPath = join(dataDir, 'options.json');
   const o: AddonOptions = existsSync(optionsPath)
     ? (JSON.parse(readFileSync(optionsPath, 'utf8')) as AddonOptions)
@@ -149,7 +123,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
     notifyService: pick(o.notify_service, env.NOTIFY_SERVICE, ''),
     notifyOn: parseNotifyOn(o.notify_on ?? env.NOTIFY_ON),
     notifyFrom: parseNotifyFrom(o.notify_from ?? env.NOTIFY_FROM),
-    carGateRadiusM: radiusM(o.car_gate_radius_m ?? env.CAR_GATE_RADIUS_M),
     webauthn: {
       rpId: pick(o.webauthn_rp_id || undefined, env.WEBAUTHN_RP_ID, 'libeks.eu'),
       origin: pick(o.webauthn_origin || undefined, env.WEBAUTHN_ORIGIN, 'https://libeks.eu').replace(/\/+$/, ''),
@@ -192,10 +165,6 @@ export function loadSettings(env: NodeJS.ProcessEnv = process.env): Settings {
 
 export const DEFAULT_BUDGET_URL = 'http://libeks-budget:8787';
 
-/**
- * Apps from the same HA repository share the hostname prefix `<repo hash>-`: this app runs as
- * `<hash>-libeks-portal`, so the budget app is `<hash>-libeks-budget`. Otherwise the default.
- */
 export function defaultBudgetUrl(hostname: string | undefined): string {
   const m = /^([0-9a-f]{8})-libeks-portal$/.exec(hostname ?? '');
   return m ? `http://${m[1]}-libeks-budget:8787` : DEFAULT_BUDGET_URL;
@@ -212,10 +181,4 @@ export function parseNotifyFrom(v: string | undefined): NotifyFrom {
 export function normalizeTeamDomain(team: string): string {
   const url = team.startsWith('http') ? team : `https://${team}`;
   return url.replace(/\/+$/, '');
-}
-
-/** 50–5000 m; anything else (or empty) = 500 m. */
-function radiusM(v: unknown): number {
-  const n = Number(v);
-  return Number.isInteger(n) && n >= 50 && n <= 5000 ? n : 500;
 }

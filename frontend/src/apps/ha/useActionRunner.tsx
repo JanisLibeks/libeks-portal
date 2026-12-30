@@ -12,32 +12,20 @@ import { actionErrorMessage, actionLabel, classifyActionError } from './controls
 const haptic = () => {
   try {
     navigator.vibrate?.(10);
-  } catch {
-    // not supported
-  }
+  } catch {}
 };
 
-/** How one user action ended (the voice page shows it; the Māja page only toasts errors). */
 export type RunOutcome =
   | { kind: 'ok' }
-  /** guest: waiting for the owner's approval */
   | { kind: 'pending' }
-  /** the user said no (confirmation dialog, fingerprint prompt) */
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string; link?: ToastLink };
 
 export interface RunOptions {
-  /** audit only: "balss" = voice command */
   source?: 'balss';
-  /** called right before the phone asks for the fingerprint */
   onFingerprint?: () => void;
 }
 
-/**
- * Sends actions exactly like the Māja tiles do: confirmation dialog where the entity requires it,
- * fingerprint step-up for secure entities (bound to this action), guest approvals, and the
- * backend's error answers (kill switch 503, step-up needed, …). Shared by the Māja and voice pages.
- */
 export function useActionRunner(notify: (message: string, link?: ToastLink) => void) {
   const action = useHaAction();
   const approvals = useGuestApprovals();
@@ -54,7 +42,6 @@ export function useActionRunner(notify: (message: string, link?: ToastLink) => v
     });
   const isBusy = (id: string) => busyIds.has(id) || approvals.pendingIds.has(id);
 
-  /** Shows "Vai tiešām?" and resolves with the user's answer. */
   const askConfirm = (e: HaEntity, req: HaActionRequest) =>
     new Promise<boolean>((resolve) => {
       answer.current?.(false);
@@ -74,11 +61,9 @@ export function useActionRunner(notify: (message: string, link?: ToastLink) => v
     }
     haptic();
     const { outcome, retry } = await send(e, req, opts, stepUpTried);
-    // follow-ups run after the busy state was cleared, so they set their own
     return retry ? retry() : outcome;
   };
 
-  /** One request (plus fingerprint); `retry` = what to do next when the backend asks for more. */
   const send = async (
     e: HaEntity,
     req: HaActionRequest,
@@ -100,9 +85,7 @@ export function useActionRunner(notify: (message: string, link?: ToastLink) => v
           throw err;
         }
       }
-      // exactly one request per user action
       const res = await action.mutateAsync(body);
-      // Guest on a secure device: wait for the owner's approval
       if (isPending(res)) {
         approvals.track(res.approvalId, e.entityId, e.name);
         return { outcome: { kind: 'pending' } };
@@ -114,10 +97,8 @@ export function useActionRunner(notify: (message: string, link?: ToastLink) => v
       const outcome = classifyActionError(status, code, stepUpTried || e.requiresStepUp);
       switch (outcome.kind) {
         case 'confirm':
-          // Backend says this needs confirmation (e.g. config changed): ask, then resend with confirm
           return { outcome: { kind: 'cancelled' }, retry: () => run({ ...e, requiresConfirm: true }, { ...req, confirm: false }, opts) };
         case 'stepup-retry':
-          // Backend says this is a secure device (e.g. a label was just added): retry with a fingerprint
           return { outcome: { kind: 'cancelled' }, retry: () => run({ ...e, requiresStepUp: true }, req, opts, true) };
         case 'enroll': {
           const link = { label: t.ha.actionErrors.stepUpEnrollLink, to: '/account' };

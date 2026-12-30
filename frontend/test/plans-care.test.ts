@@ -10,19 +10,16 @@ describe('orientation (plan +y is up, not mirrored)', () => {
     const view = { x: 100, y: 400, s: 0.1 };
     const o = planToScreen([0, 0], view);
     const p = planToScreen([1000, 2000], view);
-    expect(p[0]).toBeGreaterThan(o[0]); // right
-    expect(p[1]).toBeLessThan(o[1]); // up (screen y smaller)
-    // the fit rectangle is the plan bounds in flipped y
+    expect(p[0]).toBeGreaterThan(o[0]);
+    expect(p[1]).toBeLessThan(o[1]);
     expect(flippedRect(0, -500, 8000, 6000)).toEqual([0, -6000, 8000, 500]);
   });
 
   it('3D: plan (x, y, z) → three (x, z, −y), and the mirrored local frame lands on the same point', () => {
     expect(planToWorld([1000, 2000], 500)).toEqual([1, 0.5, -2]);
-    // meshes are built as local (x, z, y); the root group scale turns that into world (x, z, −y)
     const local = new Vector3(1, 0.5, 2);
     const world = local.applyMatrix4(new Matrix4().makeScale(...PLAN_TO_WORLD_SCALE));
     expect(world.toArray()).toEqual(planToWorld([1000, 2000], 500));
-    // seen from the default camera side (+z, looking toward −z) plan +y is farther away: not mirrored
     expect(world.z).toBeLessThan(0);
   });
 });

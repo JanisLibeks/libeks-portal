@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-/**
- * Web Speech API (SpeechRecognition / webkitSpeechRecognition), Latvian. Chrome on Android sends the
- * audio to its own speech service; nothing goes through the portal. The portal only gets the text.
- */
-
 interface Alternative {
   transcript: string;
 }
@@ -40,13 +35,12 @@ function ctor(): RecognitionCtor | null {
 
 export const speechSupported = () => ctor() !== null;
 
-/** Error codes of the Web Speech API we tell apart (others = 'generic'). */
 export type SpeechError = 'not-allowed' | 'no-speech' | 'audio-capture' | 'network' | 'language-not-supported' | 'generic';
 
 export function speechErrorCode(error: string): SpeechError | null {
   switch (error) {
     case 'aborted':
-      return null; // we stopped it ourselves
+      return null;
     case 'not-allowed':
     case 'service-not-allowed':
       return 'not-allowed';
@@ -60,7 +54,6 @@ export function speechErrorCode(error: string): SpeechError | null {
   }
 }
 
-/** Final alternatives (best first) and the interim text of a result event. */
 export function readResults(ev: ResultEvent): { interim: string; finals: string[] } {
   let interim = '';
   let finals: string[] = [];
@@ -79,10 +72,6 @@ export function readResults(ev: ResultEvent): { interim: string; finals: string[
 
 export type ListenState = 'idle' | 'listening';
 
-/**
- * Listens once (until the user stops talking) and calls `onFinal` with the alternatives
- * (best first). `start()` must usually be called from a tap; `tryAutoStart()` attempts it without one.
- */
 export function useSpeech(onFinal: (alternatives: string[]) => void) {
   const [state, setState] = useState<ListenState>('idle');
   const [interim, setInterim] = useState('');

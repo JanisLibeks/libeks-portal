@@ -2,20 +2,16 @@ import { t } from '../../i18n/lv';
 import { areaM2, m2, roofPitch, wallFrame } from './geometry';
 import type { Buildup, House, Sash } from './schema';
 
-/** What the user tapped, in 2D or 3D. */
 export type SelKind = 'room' | 'wall' | 'opening' | 'fixture' | 'stair' | 'roof' | 'deck' | 'paving' | 'fence';
 export interface Selection { kind: SelKind; id: string }
 
-/** Everything the info sheet shows for a selection. */
 export interface Details {
   title: string;
   subtitle?: string;
   rows: [string, string][];
   buildups: Buildup[];
   notes: string[];
-  /** Sash layout of a window / door (drawn as a small diagram) */
   sashes?: { width: number; height: number; transom?: number; sashes: Sash[] };
-  /** Drawing id for "Skatīt rasējumā" */
   drawing?: string;
 }
 
@@ -130,7 +126,6 @@ export function describe(house: House, sel: Selection): Details | null {
   return null;
 }
 
-/** Colour for a layer in the build-up stack, from its material / name. */
 export function layerColor(material: string, name = ''): string {
   const s = `${material} ${name}`.toLowerCase();
   const pick: [RegExp, string][] = [

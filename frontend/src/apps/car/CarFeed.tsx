@@ -7,11 +7,6 @@ import { useCarFeed, type FeedItem } from './api';
 import { FEED_FILTERS, feedSubject, groupFeed, type FeedRow } from './bookView';
 import { when } from './view';
 
-/**
- * The car's history: scans, fault reads, mileage checks, coding backups, live recordings, notes, plus
- * the service book's automatic entries for service functions, cleared faults and coding changes.
- * Every row names its kind in Latvian; tap a row for its full text.
- */
 export const KIND_COLOR: Record<string, string> = {
   scan: HUD.amber,
   faults: HUD.amber,
@@ -27,7 +22,7 @@ export const KIND_COLOR: Record<string, string> = {
 
 const PAGE = 30;
 
-export function CarFeed({ carId, preview, onAll }: { carId: string; /** only the newest rows, no filters */ preview?: number; onAll?: () => void }) {
+export function CarFeed({ carId, preview, onAll }: { carId: string; preview?: number; onAll?: () => void }) {
   const f = t.car.feed;
   const [kind, setKind] = useState<string | null>(null);
   const [limit, setLimit] = useState(preview ?? PAGE);

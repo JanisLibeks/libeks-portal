@@ -10,19 +10,16 @@ import { DOC_NAME, MAX_DOC_BYTES, START_PAGE, sortDocs, useDocMutations, useDocs
 
 const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 const DOC_COLORS = [HUD.cyan, HUD.amber, HUD.violet, HUD.green, HUD.red];
-/** "home-assistant.html" → "Home assistant" */
 export const docTitle = (name: string) => {
   const s = name.replace(/\.html$/, '').replace(/-/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
-/** "12.12. 22:00" */
 const shortDate = (iso: string) => {
   const d = new Date(iso);
   return `${d.toLocaleDateString('lv-LV', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('lv-LV', { hour: '2-digit', minute: '2-digit' })}`;
 };
 const date = (iso: string) => new Date(iso).toLocaleString('lv-LV', { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Shēmas: private pages (architecture diagrams) uploaded by an admin, opened as full sandboxed pages. */
 export function DocsPage() {
   const d = t.docs;
   const docs = useDocs();
@@ -228,7 +225,6 @@ export function DocsPage() {
   );
 }
 
-/** GitHub sync state + "Sinhronizēt" (only when the sync is set up in the app options). */
 function SyncBar({ status, running, onSync }: { status: DocsSyncStatus | null; running: boolean; onSync: () => void }) {
   const d = t.docs;
   if (!status?.configured) return <p className="rounded-card border border-line bg-surface p-3 text-sm text-muted">{d.syncOff}</p>;
@@ -255,7 +251,6 @@ function SyncBar({ status, running, onSync }: { status: DocsSyncStatus | null; r
   );
 }
 
-/** HUD: one mono line under the title (sync state). */
 function HudSyncLine({ status, running }: { status: DocsSyncStatus | null; running: boolean }) {
   const d = t.docs;
   if (!status?.configured) return <span>{d.syncOff}</span>;

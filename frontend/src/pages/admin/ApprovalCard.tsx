@@ -8,7 +8,6 @@ import { formatLv, secondsLeft } from './guestForm';
 import { useTheme } from '../../theme/theme';
 import { HUD, hudPanel, rgba, RingGauge } from '../../components/hud/rings';
 
-/** One guest request with big Atļaut / Noraidīt buttons (used on /approve/:id and in the admin tab). */
 export function ApprovalCard({ approval, onError, big = false }: { approval: Approval; onError?: (msg: string) => void; big?: boolean }) {
   const hud = useTheme() === 'hud';
   const { decide } = useAdminMutations();

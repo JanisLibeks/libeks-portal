@@ -90,7 +90,6 @@ test('kiosk: wall user; gates need confirmation (no fingerprint); kill switch do
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.json().entity.requiresStepUp, false);
   assert.equal(calls[0], 'switch.toggle:switch.pagalma');
-  // every wall action is reported (here: HA persistent notification, no notify_service configured)
   assert.ok(calls.some((c) => c.startsWith('persistent_notification.create')));
 });
 

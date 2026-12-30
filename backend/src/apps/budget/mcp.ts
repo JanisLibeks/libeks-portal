@@ -1,18 +1,6 @@
 import type { McpContext, McpTool } from '../../mcp/server.js';
 import { budgetApi, BudgetUnavailable, type BudgetProxyDeps } from './proxy.js';
 
-/**
- * MCP tools for the Libeks Budget app (the money coach in a Claude chat). Registered only when the budget proxy
- * is configured. Every call goes to the budget app's coach endpoints (`/budget/api/coach/…`) over the internal
- * URL with the shared key and the calling admin's identity, exactly as the /budget proxy does.
- *
- * Money in every result is EUROS (numbers, 2 decimals; the budget app converts from its cents). Names of plan
- * lines, goals and wishes are the user's own, unchanged. Transactions carry no IBANs or bank references.
- *
- * All tools are read-only except `propose_plan_change`, which creates a PENDING proposal — the plan changes only
- * when the user accepts it in the budget app.
- */
-
 export type BudgetMcpDeps = Pick<BudgetProxyDeps, 'url' | 'sharedKey' | 'connectTimeoutMs' | 'responseTimeoutMs'>;
 
 export const BUDGET_INSTRUCTIONS =
@@ -27,7 +15,6 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim
 
 type Call = (ctx: McpContext, method: 'GET' | 'POST', path: string, opts?: { query?: Record<string, string | number | undefined>; body?: unknown }) => Promise<unknown>;
 
-/** Budget app answer → tool result: JSON as-is; a 4xx/5xx `{ error, message }` → `{ error, message }` (isError). */
 function caller(deps: BudgetMcpDeps): Call {
   return async (ctx, method, path, opts) => {
     if (!ctx.user) return { error: 'forbidden', message: 'admin only' };

@@ -3,26 +3,17 @@ import type { DatabaseSync } from 'node:sqlite';
 import { loadHouse } from './store.js';
 import type { Idea, MaintenanceTask, PainPoint } from './types.js';
 
-/**
- * Plāns "care" data: suggestions (Ieteikumi), the owner's pain points (Problēmas) and maintenance (Apkope).
- * Repo ideas / maintenance tasks come from the synced house; everything the owner adds, every status change,
- * AI proposals and the "done" log live only in portal.db. AI (MCP) can only PROPOSE ideas and tasks — it never
- * edits pain points, never changes statuses and never marks anything done.
- */
-
 export const MAX_ROWS = 1000;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
-/** trimmed non-empty string ≤ max, or null */
 export function text(v: unknown, max: number): string | null {
   if (typeof v !== 'string') return null;
   const s = v.trim();
   return s.length > 0 && s.length <= max && !CTRL.test(s) ? s : null;
 }
-/** optional text: undefined when missing/empty, null when invalid */
 function optText(v: unknown, max: number): string | undefined | null {
   if (v === undefined || v === null || v === '') return undefined;
   return text(v, max);
@@ -55,8 +46,6 @@ export const IDEA_STATUSES = ['idea', 'planned', 'done', 'rejected'] as const;
 export const DIY_LEVELS = ['easy', 'handy', 'skilled', 'pro-only'] as const;
 export const AREAS = ['heating', 'water', 'roof', 'facade', 'windows', 'garage', 'garden', 'safety', 'electric', 'interior'] as const;
 export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
-
-// ---------------- pain points ----------------
 
 export type PainInput = Omit<PainPoint, 'id' | 'created' | 'status'> & { status?: PainPoint['status'] };
 
@@ -111,8 +100,6 @@ export function deletePainPoint(db: DatabaseSync, id: string): boolean {
   return Number(db.prepare('DELETE FROM plans_pain_points WHERE id = ?').run(id).changes) > 0;
 }
 
-// ---------------- ideas ----------------
-
 export type IdeaInput = Omit<Idea, 'id' | 'status' | 'source'>;
 
 export function cleanIdeaInput(body: unknown): IdeaInput | null {
@@ -151,7 +138,6 @@ export function cleanIdeaInput(body: unknown): IdeaInput | null {
 
 interface IdeaRow { id: string; source: 'repo' | 'user' | 'ai'; json: string | null; status: Idea['status']; created: string }
 
-/** Repo ideas (with the owner's status), then own ideas and AI proposals (newest first). */
 export function listIdeas(db: DatabaseSync): Idea[] {
   const rows = db.prepare('SELECT id, source, json, status, created FROM plans_ideas_user ORDER BY created DESC, rowid DESC').all() as unknown as IdeaRow[];
   const repoStatus = new Map(rows.filter((r) => r.source === 'repo').map((r) => [r.id, r.status]));
@@ -171,7 +157,6 @@ export function createIdea(db: DatabaseSync, input: IdeaInput, source: 'user' | 
   return listIdeas(db).find((i) => i.id === id)!;
 }
 
-/** Owner sets a status (also accepts an AI proposal with 'idea'/'planned' or rejects it with 'rejected'). */
 export function setIdeaStatus(db: DatabaseSync, id: string, status: (typeof IDEA_STATUSES)[number], email: string, at: string): Idea | 'not_found' {
   const idea = listIdeas(db).find((i) => i.id === id);
   if (!idea) return 'not_found';
@@ -185,8 +170,6 @@ export function setIdeaStatus(db: DatabaseSync, id: string, status: (typeof IDEA
   }
   return listIdeas(db).find((i) => i.id === id)!;
 }
-
-// ---------------- maintenance ----------------
 
 export type TaskInput = Omit<MaintenanceTask, 'id' | 'source' | 'lastDone'>;
 
@@ -215,11 +198,9 @@ export function cleanTaskInput(body: unknown): TaskInput | null {
 
 export interface DoneEntry { date: string; note?: string; by: string }
 export interface TaskView extends MaintenanceTask {
-  /** 'repo' = suggested in the house data (cannot be deleted); 'own' = stored in portal.db */
   origin: 'repo' | 'own';
   status: 'active' | 'proposed' | 'rejected';
   nextDue: string | null;
-  /** due within 30 days, or never done */
   due: boolean;
   overdue: boolean;
   history: DoneEntry[];
@@ -238,7 +219,6 @@ export function addMonths(date: string, months: number): string {
 interface TaskRow { id: string; source: 'ai' | 'user'; json: string; status: TaskView['status'] }
 interface LogRow { task_id: string; done_date: string; note: string | null; done_by: string }
 
-/** Every task with its last done date, next due date and due/overdue flags (relative to `now`). */
 export function listMaintenance(db: DatabaseSync, now: Date): TaskView[] {
   const logs = db.prepare('SELECT task_id, done_date, note, done_by FROM plans_maintenance_log ORDER BY done_date DESC, rowid DESC').all() as unknown as LogRow[];
   const byTask = new Map<string, DoneEntry[]>();
@@ -300,7 +280,6 @@ export function markDone(db: DatabaseSync, id: string, date: string, note: strin
   return listMaintenance(db, now).find((x) => x.id === id)!;
 }
 
-/** Only own tasks can be deleted (repo suggestions stay); their log goes with them. */
 export function deleteTask(db: DatabaseSync, id: string): 'ok' | 'not_found' | 'repo_task' {
   if ((loadHouse(db)?.house.maintenance ?? []).some((t) => t.id === id)) return 'repo_task';
   if (Number(db.prepare('DELETE FROM plans_maintenance_user WHERE id = ?').run(id).changes) === 0) return 'not_found';
@@ -308,7 +287,6 @@ export function deleteTask(db: DatabaseSync, id: string): 'ok' | 'not_found' | '
   return 'ok';
 }
 
-/** "YYYY-MM-DD", a real date, not in the future */
 export function cleanDoneDate(v: unknown, now: Date): string | null {
   if (v === undefined || v === null || v === '') return isoDate(now);
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;

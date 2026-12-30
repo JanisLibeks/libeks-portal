@@ -4,7 +4,6 @@ import { t } from '../i18n/lv';
 import { cleanName } from '../pages/profile';
 import { Icon } from './Icon';
 
-/** Display-name input + save; used on the launcher (first visit) and the account page. */
 export function NameForm({ initial = '', autoFocus = false }: { initial?: string; autoFocus?: boolean }) {
   const id = useId();
   const [value, setValue] = useState(initial);

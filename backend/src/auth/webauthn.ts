@@ -28,8 +28,6 @@ import {
   type StepUpBinding,
 } from './webauthn-store.js';
 
-// ---------- crypto boundary (real: @simplewebauthn/server; tests: a fake) ----------
-
 export interface CredentialRef {
   id: string;
   transports?: string[];
@@ -119,12 +117,9 @@ export const simpleWebAuthn: WebAuthnCrypto = {
   },
 };
 
-// ---------- service ----------
-
 export type Result<T> = { ok: true; value: T } | { ok: false; status: number; code: string };
 const fail = (status: number, code: string): { ok: false; status: number; code: string } => ({ ok: false, status, code });
 
-/** What the HA action endpoint calls for secure entities. */
 export interface StepUpGate {
   check(email: string, binding: StepUpBinding, response: unknown): Promise<{ ok: true } | { ok: false; status: number; code: string }>;
 }
@@ -139,18 +134,14 @@ export interface WebAuthnDeps {
   db: DatabaseSync;
   crypto: WebAuthnCrypto;
   config: WebAuthnConfig;
-  /** Shows the enrolment code inside Home Assistant (persistent notification). */
   showCode(code: string): Promise<void>;
-  /** Optional heads-up (e.g. push to the owner's phone) when a phone is registered. */
   onRegistered?(email: string, deviceName: string): void;
-  /** Clock for tests. */
   now?: () => number;
 }
 
 export const REGISTRATION_TTL_MS = 5 * 60_000;
 export const STEPUP_TTL_MS = 60_000;
 
-/** Stable, non-reversible WebAuthn user handle for an email. */
 export const userHandle = (email: string) => new Uint8Array(createHash('sha256').update(`libeks:${email.toLowerCase()}`).digest().subarray(0, 16));
 
 const credentialId = (response: unknown): string | undefined => {
@@ -161,7 +152,6 @@ const credentialId = (response: unknown): string | undefined => {
 export class WebAuthnService implements StepUpGate {
   private readonly registrations = new ChallengeStore<undefined>(REGISTRATION_TTL_MS);
   private readonly stepUps = new ChallengeStore<undefined>(STEPUP_TTL_MS);
-  /** max 3 new codes per user per hour (each code allows 5 guesses) */
   private readonly codeLimiter = new RateLimiter(3, 60 * 60_000);
 
   constructor(private readonly deps: WebAuthnDeps) {}
@@ -187,7 +177,6 @@ export class WebAuthnService implements StepUpGate {
     return listCredentials(this.deps.db, email).length > 0;
   }
 
-  /** Step 1: a 6-digit code appears in Home Assistant. */
   async startEnrollment(email: string): Promise<Result<undefined>> {
     if (!this.codeLimiter.allow(email, this.now())) return fail(429, 'rate_limited');
     const code = newEnrollmentCode(this.deps.db, email, this.now());
@@ -195,7 +184,6 @@ export class WebAuthnService implements StepUpGate {
     return { ok: true, value: undefined };
   }
 
-  /** Step 2: the code proves HA access → registration options for this phone. */
   async registrationOptions(email: string, displayName: string, code: unknown): Promise<Result<PublicKeyCredentialCreationOptionsJSON>> {
     const check = checkEnrollmentCode(this.deps.db, email, code, this.now());
     if (check === 'invalid') return fail(403, 'invalid_code');
@@ -213,7 +201,6 @@ export class WebAuthnService implements StepUpGate {
     return { ok: true, value: options };
   }
 
-  /** Step 3: store the phone's public key; the code is consumed. */
   async verifyRegistration(email: string, response: unknown, deviceName: unknown): Promise<Result<{ id: string; deviceName: string }>> {
     const pending = this.registrations.take(`reg:${email.toLowerCase()}`, this.now());
     if (!pending) return fail(409, 'registration_expired');
@@ -240,7 +227,6 @@ export class WebAuthnService implements StepUpGate {
     return { ok: true, value: { id: result.credential.id, deviceName: name } };
   }
 
-  /** Options for a fingerprint prompt, bound to exactly this action (60 s, single use). */
   async stepUpOptions(email: string, binding: StepUpBinding): Promise<Result<PublicKeyCredentialRequestOptionsJSON>> {
     const creds = listCredentials(this.deps.db, email);
     if (creds.length === 0) return fail(409, 'stepup_enrollment_required');
@@ -255,7 +241,6 @@ export class WebAuthnService implements StepUpGate {
   async check(email: string, binding: StepUpBinding, response: unknown): Promise<{ ok: true } | { ok: false; status: number; code: string }> {
     if (!this.hasCredentials(email)) return fail(409, 'stepup_enrollment_required');
     if (response === undefined || response === null) return fail(409, 'stepup_required');
-    // Single use: the challenge is consumed even if verification fails.
     const pending = this.stepUps.take(stepUpKey(email, binding), this.now());
     if (!pending) return fail(403, 'stepup_failed');
     const id = credentialId(response);

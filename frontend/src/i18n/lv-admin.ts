@@ -1,4 +1,3 @@
-/** UI strings (Latvian) for guests, approvals and the admin page. */
 export const ta = {
   guest: {
     banner: (until: string) => `Viesis · piekļuve līdz ${until}`,

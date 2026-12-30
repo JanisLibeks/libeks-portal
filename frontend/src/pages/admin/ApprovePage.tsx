@@ -8,7 +8,6 @@ import { ApprovalCard } from './ApprovalCard';
 import { useTheme } from '../../theme/theme';
 import { HudPageHead } from '../../components/hud/rings';
 
-/** /approve/:id — opened from the phone notification ("Atvērt"). Works from anywhere via the portal. */
 export function ApprovePage() {
   const { id = '' } = useParams();
   const q = useApproval(id);

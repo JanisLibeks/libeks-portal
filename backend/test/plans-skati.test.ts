@@ -13,7 +13,6 @@ import { parseManifest } from '../src/apps/plans/panoramas.js';
 import { renderHash, renderOverrides } from '../src/apps/plans/renders.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
-// An invented test house and invented panoramas (not a real one).
 const ha: HaApi = {
   ping: async () => 'ok',
   getStates: async () => [],
@@ -52,7 +51,6 @@ const FILES: Record<string, string | Buffer> = {
   'panoramas/views/k-1/mask-2k.png': Buffer.from('png-mask'),
   'panoramas/views/k-1/evening/pano-4k.webp': Buffer.from('webp-k1-evening'),
   'panoramas/views/k-2/pano-4k.webp': Buffer.from('webp-k2'),
-  // k-2 light/mask missing: those keys are dropped, the view stays
 };
 const sha = (b: string | Buffer) => createHash('sha1').update(b).digest('hex');
 
@@ -145,7 +143,6 @@ test('panoramas sync from the repo; manifest paths become cached names; files se
   assert.equal((await get(app, '/api/plans/pano/..%2Fsecret.webp')).statusCode, 404);
   assert.equal((await get(app, `/api/plans/pano/${'0'.repeat(40)}.webp`)).statusCode, 404);
 
-  // the material library arrives with the house
   const h = (await get(app, '/api/plans/house')).json();
   assert.equal(h.materialLibrary[0].id, 'floor-oak');
 });
@@ -154,7 +151,6 @@ test('render queue: cache by hash, roles, worker auth, upload and done', async (
   const { app, clock } = setup();
   await post(app, '/api/plans/refresh');
 
-  // viewers may look, not queue; nothing to render for a build-up-only variant
   assert.equal((await post(app, '/api/plans/renders', { view: 'k-1', time: 'day', variant: 'v-oak' }, 'viewer@example.com')).statusCode, 403);
   assert.equal((await post(app, '/api/plans/renders', { view: 'k-1', time: 'day', variant: 'v-warm' })).json().error, 'nothing_to_render');
   assert.equal((await post(app, '/api/plans/renders', { view: 'x-9', time: 'day', variant: 'v-oak' })).json().error, 'bad_view');
@@ -169,7 +165,6 @@ test('render queue: cache by hash, roles, worker auth, upload and done', async (
   assert.equal(again.statusCode, 200);
   assert.equal(again.json().job.id, job.id);
 
-  // worker: no service JWT / no token / wrong token
   assert.equal((await worker(app, 'rw_x'.padEnd(30, 'x'), '/api/plans/worker/poll', {}, false)).statusCode, 401);
   assert.equal((await worker(app, null, '/api/plans/worker/poll', {})).statusCode, 401);
   assert.equal((await post(app, '/api/plans/render-worker/token', {}, 'viewer@example.com')).statusCode, 403);
@@ -186,7 +181,6 @@ test('render queue: cache by hash, roles, worker auth, upload and done', async (
   assert.equal((await worker(app, token, '/api/plans/worker/poll', {})).json().job, null);
   assert.equal((await get(app, '/api/plans/renders?variant=v-oak')).json().worker.online, true);
 
-  // done without the beauty file is refused; bad names refused
   assert.equal((await worker(app, token, `/api/plans/worker/jobs/${job.id}/done`, { ok: true })).json().error, 'missing_files');
   assert.equal((await worker(app, token, `/api/plans/worker/jobs/${job.id}/files/evil.html`, Buffer.from('x'))).statusCode, 409);
   assert.equal((await worker(app, token, `/api/plans/worker/jobs/${job.id}/files/pano.webp`, Buffer.from('rendered'))).statusCode, 200);
@@ -206,10 +200,8 @@ test('render queue: cache by hash, roles, worker auth, upload and done', async (
   assert.equal(img.statusCode, 200);
   assert.equal(img.body, 'rendered');
 
-  // the cache: same inputs give the done job back
   assert.equal((await post(app, '/api/plans/renders', { view: 'k-1', time: 'day', variant: 'v-oak' })).json().job.status, 'done');
 
-  // PC silent for longer than the online window
   clock.advance(5 * 60_000);
   assert.equal((await get(app, '/api/plans/renders')).json().worker.online, false);
 });

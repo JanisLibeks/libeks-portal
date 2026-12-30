@@ -18,14 +18,11 @@ import { Plan2D } from './Plan2D';
 import type { House, Variant } from './schema';
 import type { Selection } from './selection';
 
-// three.js (~0.5 MB) only loads when the 3D view is opened
 const House3D = lazy(() => import('./House3D'));
-// the panorama viewer only loads when Skati is opened
 const Skati = lazy(() => import('./Skati'));
 
 type Tab = '2d' | '3d' | 'skati' | 'drawings' | 'ideas' | 'pains' | 'maint';
 
-/** Plāns: the house in 2D and 3D; tap anything to see what it is and how it is built. */
 export function PlansPage() {
   const p = t.plans;
   const house = useHouse();
@@ -54,7 +51,6 @@ export function PlansPage() {
         </Link>
         <h1 className="flex-1 text-2xl font-semibold tracking-tight">{p.title}</h1>
       </div>
-      {/* six tabs: a segmented control that scrolls sideways on a phone */}
       <div className="no-scrollbar -mx-1 overflow-x-auto px-1">
         <Segmented
           value={tab}
@@ -107,7 +103,6 @@ function Viewer({
   house: House;
   mode: '2d' | '3d';
   onShowDrawing: (id: string) => void;
-  /** element ids from an idea's targets (Rādīt plānā) */
   highlight: string[];
   onClearHighlight: () => void;
 }) {
@@ -117,7 +112,6 @@ function Viewer({
   const [levelId, setLevelId] = useState<string>(() => { const q = qp.get('plan'); return q && (q === 'site' || levels.some((l) => l.id === q)) ? q : levels[0]?.id ?? 'site'; });
   const [show3dLevel, setShow3dLevel] = useState<string | null>(() => qp.get('level'));
   const narrow = useNarrow();
-  // on a phone the dimension chains crowd the plan: off until asked for
   const [dims, setDims] = useState(() => !window.matchMedia(NARROW).matches);
   const [optsOpen, setOptsOpen] = useState(false);
   const [full, setFull] = useState(() => qp.get('full') === '1');
@@ -132,7 +126,6 @@ function Viewer({
   const [sel, setSel] = useState<Selection | null>(null);
   const [fitKey, setFitKey] = useState(0);
 
-  // ?heat=1, ?walk=1 (or x,y,heading° in plan mm), ?sun=2026-06-21T15:30 — for links and screenshots
   const [heat, setHeat] = useState(() => qp.get('heat') === '1');
   const [walk, setWalk] = useState(() => qp.has('walk'));
   const [sunOpen, setSunOpen] = useState(false);
@@ -141,7 +134,6 @@ function Viewer({
   const [sunHour, setSunHour] = useState(() => (sunParam ? Number(sunParam[2]) + Number(sunParam[3]) / 60 : 13));
   const [furniture, setFurniture] = useState(() => qp.get('furniture') !== '0');
 
-  // design variants
   const variants = asBuilt.variants ?? [];
   const [variantId, setVariantId] = useState<string | null>(() => qp.get('variant'));
   const [compare, setCompare] = useState(false);
@@ -166,7 +158,6 @@ function Viewer({
   const onArrange = (id: string, dx: number, dy: number) => {
     const c = fixtureCentre(id);
     if (!c) return;
-    // the edit's centre is absolute; its turn is relative to the piece before arranging
     setEdits((e) => ({ ...e, [id]: { x: c[0] + dx, y: c[1] + dy, turn: e[id]?.turn ?? 0 } }));
   };
   const rotateSel = () => {
@@ -274,7 +265,6 @@ function Viewer({
       </>
     );
   const optionsActive = mode === '2d' ? arrange || !labels || (narrow ? dims : !dims) || highlight.length > 0 : roofOff || !furniture || heat || sunOpen;
-  /** One row: (phone: variant menu) · levels · (phone: "Skats" menu, else the options inline) */
   const toolbar = (
     <>
       <div className="flex items-center gap-2">
@@ -401,7 +391,6 @@ function Viewer({
 }
 
 const NARROW = '(max-width: 639px)';
-/** true on a phone-width screen; follows rotation and window resizes */
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
   useEffect(() => {

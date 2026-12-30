@@ -262,14 +262,11 @@ test('no open proxy: traversal and encoded tricks never leave /budget', async ()
     '/budget//evil.example/x',
     '/budget/./../api/me',
   ]) {
-    // (the inject client may normalise "..", landing on the portal's own routes - never the budget app)
     const res = await app.inject({ url, headers: h });
     assert.notEqual(res.body, '<!doctype html><p>budget</p>', url);
-    // the raw path as it could arrive over the wire is refused by the proxy itself
     assert.equal(budgetTarget(upstreamUrl, url), null, url);
   }
   assert.equal(seen.length, 0);
-  // /budgetX is not the budget app
   const other = await app.inject({ url: '/budgetx', headers: h });
   assert.equal(other.statusCode, 404);
   assert.equal(seen.length, 0);
@@ -295,9 +292,7 @@ test('502 with a friendly message when the budget app is down', async () => {
 
 test('502 on upstream response timeout', async () => {
   const { app } = setup();
-  respond = () => {
-    /* never answers */
-  };
+  respond = () => {};
   const res = await app.inject({ url: '/budget/slow', headers: await auth('user@example.com') });
   assert.equal(res.statusCode, 502);
 });

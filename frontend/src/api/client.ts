@@ -10,19 +10,12 @@ export class ApiError extends Error {
 const RELOAD_KEY = 'libeks:auth-reload-at';
 const RELOAD_COOLDOWN_MS = 30_000;
 
-/**
- * 401 means the Cloudflare Access session expired: a full reload lets Access log the user in again.
- * Guarded so a misconfigured backend can't cause an endless reload loop.
- * Returns true if a reload was triggered.
- */
 export function reloadForLogin(): boolean {
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) ?? 0);
     if (Date.now() - last < RELOAD_COOLDOWN_MS) return false;
     sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
-  } catch {
-    // storage unavailable: still try once
-  }
+  } catch {}
   window.location.reload();
   return true;
 }
@@ -61,9 +54,7 @@ async function handle<T>(res: Response): Promise<T> {
     try {
       const body = (await res.json()) as { error?: string };
       if (body.error) code = body.error;
-    } catch {
-      // non-JSON error body
-    }
+    } catch {}
     if (res.status === 401) reloadForLogin();
     throw new ApiError(res.status, code);
   }

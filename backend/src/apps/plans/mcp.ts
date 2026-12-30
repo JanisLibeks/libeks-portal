@@ -4,11 +4,6 @@ import { cleanVariantInput, createVariant, listVariants, loadHouse, publicVarian
 import type { House, Level, Pt } from './types.js';
 import { cleanIdeaInput, cleanTaskInput, createIdea, createTask, listIdeas, listMaintenance, listPainPoints } from './care.js';
 
-/**
- * MCP tools for Plāns (the house as built). Read-only, except plans_propose_variant, which only creates a
- * PROPOSED design variant the user accepts or rejects in the app. The as-built house is never changed.
- */
-
 export const PLANS_INSTRUCTIONS =
   'Libeks Plāns (the house as built): rooms, walls, windows/doors, roofs, layer build-ups and the site, from the ' +
   'architecture drawings plus as-built notes. Units: millimetres; areas m²; z = level relative to ±0.000 (ground ' +
@@ -43,7 +38,6 @@ function house(db: DatabaseSync): House | null {
 
 const levelRef = (l: Level) => ({ id: l.id, name: l.name, z: l.z });
 
-/** Where a piece of furniture is and how big it is, in the terms plans_propose_variant uses (place / size). */
 export function fixturePlacement(poly: Pt[]): { centre: Pt; width: number; depth: number; turn: number } {
   const [a, b, c] = poly;
   const r = (n: number) => Math.round(n);
@@ -57,7 +51,6 @@ export function fixturePlacement(poly: Pt[]): { centre: Pt; width: number; depth
   };
 }
 
-/** Finds any element by id, with the things it refers to resolved. */
 export function findElement(h: House, id: string): Record<string, unknown> | null {
   if (h.buildups[id]) return { type: 'buildup', buildup: h.buildups[id] };
   if (h.specs[id]) return { type: 'spec', spec: h.specs[id] };
@@ -89,7 +82,6 @@ export function findElement(h: House, id: string): Record<string, unknown> | nul
   return null;
 }
 
-/** Plain text search over names, notes, materials and ids. */
 export function search(h: House, query: string): { type: string; id: string; name: string; level?: string }[] {
   const q = fold(query.trim());
   if (!q) return [];

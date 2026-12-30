@@ -6,10 +6,6 @@ import { useHold } from './useHold';
 
 const HOLD_MS = 1_200;
 
-/**
- * Remote access switch for admins: hold to switch OFF (from anywhere); switching ON again only
- * works on the home network. Everyone else only sees it while it is off.
- */
 export function RemoteSwitch({ remote, onMessage, className = '' }: { remote: RemoteAccess; onMessage: (m: string) => void; className?: string }) {
   const set = useSetRemoteAccess();
   const send = (enabled: boolean) =>

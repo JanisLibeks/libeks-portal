@@ -10,13 +10,9 @@ export type HaStatus = 'ok' | 'unreachable' | 'not_configured';
 export interface HaApi {
   ping(): Promise<HaStatus>;
   getStates(): Promise<HaState[]>;
-  /** null when the entity does not exist */
   getState(entityId: string): Promise<HaState | null>;
-  /** Returns the states that changed during the call (as Home Assistant reports them). */
   callService(domain: string, service: string, data: Record<string, unknown>): Promise<HaState[]>;
-  /** Renders a Jinja template in Home Assistant (POST /api/template) and returns the text. */
   renderTemplate(template: string): Promise<string>;
-  /** Daily forecast of a weather entity (weather.get_forecasts); optional in fakes. */
   getForecast?(entityId: string): Promise<ForecastDay[]>;
 }
 
@@ -29,7 +25,6 @@ export interface ForecastDay {
 
 export class HaUnavailableError extends Error {}
 
-/** Minimal Home Assistant REST client. Inside the add-on it talks to http://supervisor/core. */
 export class HaClient implements HaApi {
   constructor(
     private readonly baseUrl: string,

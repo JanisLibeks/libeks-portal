@@ -38,7 +38,6 @@ function Spinner({ className = 'size-4' }: { className?: string }) {
   return <span className={`${className} animate-spin rounded-full border-2 border-current border-t-transparent`} aria-hidden />;
 }
 
-/** Ticks every 15 s (clock, "rīt"/"šodien"). */
 export function useNow(): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -48,7 +47,6 @@ export function useNow(): Date {
   return now;
 }
 
-/** Section: plain on the phone, a card on the wall display (design concept C). */
 export function Section({
   title,
   aside,
@@ -70,8 +68,6 @@ export function Section({
     </section>
   );
 }
-
-// ---- header: clock, weather ---------------------------------------------------------------
 
 export function Clock({ now }: { now: Date }) {
   return (
@@ -106,7 +102,6 @@ interface ForecastDay {
   templow?: number;
 }
 
-/** 5-day forecast (wall display only; fetched every 30 min). */
 export function Forecast({ entityId }: { entityId: string }) {
   const q = useQuery({
     queryKey: ['ha', 'forecast', entityId],
@@ -171,9 +166,6 @@ export function WasteList({ items, now }: { items: HaEntity[]; now: Date }) {
   );
 }
 
-// ---- lights -------------------------------------------------------------------------------
-
-/** Light tile; amber when on (design). Tap toggles; "⋯" opens brightness. */
 export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boolean; onTap: () => void; onMore: () => void }) {
   const on = e.state === 'on';
   const off = unavailable(e);
@@ -224,12 +216,9 @@ export function LightTile({ e, busy, onTap, onMore }: { e: HaEntity; busy: boole
   );
 }
 
-// ---- blinds -------------------------------------------------------------------------------
-
 const ROUND_BTN =
   'tap grid size-11 shrink-0 place-items-center rounded-xl bg-surface-2 text-text active:bg-line disabled:opacity-40 wall:size-12 wall:rounded-btn wall:bg-surface-2';
 
-/** One blind row: name + state, (wall: position bar), ▲ ■ ▼. Tapping the name opens the sheet. */
 export function CoverRowView({
   row,
   busy,
@@ -274,8 +263,6 @@ export function CoverRowView({
   );
 }
 
-// ---- heating ------------------------------------------------------------------------------
-
 const isHeating = (z: HaEntity) => z.attributes.hvac_action === 'heating';
 
 export function heatAside(zones: HaEntity[]): string | undefined {
@@ -285,7 +272,6 @@ export function heatAside(zones: HaEntity[]): string | undefined {
   return [heating > 0 ? t.ha.heat.heating(heating) : undefined, avg].filter(Boolean).join(' · ') || undefined;
 }
 
-/** Phone: one card for all zones (opens the zone list). */
 export function HeatCard({ zones, onOpen }: { zones: HaEntity[]; onOpen: () => void }) {
   const heating = zones.some(isHeating);
   const aside = heatAside(zones);
@@ -311,7 +297,6 @@ export function HeatCard({ zones, onOpen }: { zones: HaEntity[]; onOpen: () => v
   );
 }
 
-/** Wall: every zone visible (2 columns); tap opens that zone's controls. Also used in the phone sheet. */
 export function HeatGrid({ zones, onPick, columns = 2 }: { zones: HaEntity[]; onPick: (e: HaEntity) => void; columns?: 1 | 2 | 3 }) {
   return (
     <div className={`grid gap-2 ${columns === 3 ? 'grid-cols-3' : columns === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
@@ -338,14 +323,8 @@ export function HeatGrid({ zones, onPick, columns = 2 }: { zones: HaEntity[]; on
   );
 }
 
-// ---- gates --------------------------------------------------------------------------------
-
 const HOLD_MS = 900;
 
-/**
- * Gate button. Phone: round icon, tap (fingerprint). Wall: big button; where the backend wants a
- * confirmation (wall display, guests), HOLD for ~1 s instead of a dialog — the hold is the confirmation.
- */
 export function GateButton({
   e,
   busy,
@@ -356,11 +335,9 @@ export function GateButton({
 }: {
   e: HaEntity;
   busy: boolean;
-  /** confirmed = the user held the button */
   onRun: (confirmed: boolean) => void;
   onHint: () => void;
   wide?: boolean;
-  /** HUD wall ("orb"): pill button with the icon in a circle */
   round?: boolean;
 }) {
   const off = unavailable(e) || e.controls.length === 0;
@@ -386,7 +363,6 @@ export function GateButton({
     if (holding && !fired.current) onHint();
     setHolding(false);
   };
-  /** finger moved away / the page started scrolling (touch-pan-y): drop the hold quietly, no hint */
   const abort = () => {
     clearTimeout(timer.current);
     setHolding(false);
@@ -406,7 +382,6 @@ export function GateButton({
       onPointerCancel={abort}
       onContextMenu={(ev) => hold && ev.preventDefault()}
       onClick={(ev) => {
-        // hold buttons act on the hold; a keyboard "click" (detail 0) goes through the dialog
         if (!hold || ev.detail === 0) onRun(false);
       }}
       className={
@@ -455,7 +430,6 @@ export function GateButton({
   );
 }
 
-/** Rows inside a blind group's sheet. */
 export function CoverChildren({
   rows,
   busyIds,

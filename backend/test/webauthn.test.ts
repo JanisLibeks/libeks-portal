@@ -27,10 +27,7 @@ const STATES: HaState[] = [
   { entity_id: 'switch.pagalma_varti', state: 'off', attributes: { friendly_name: 'Pagalma' }, last_changed: T },
 ];
 
-// ---------- fakes ----------
-
 let seq = 0;
-/** Fake crypto: a response is valid when it echoes the expected challenge (and isn't marked bad). */
 const fakeCrypto: WebAuthnCrypto = {
   registrationOptions: async (i) =>
     ({ challenge: `reg-${++seq}`, rp: { id: i.rpId, name: i.rpName }, excludeCredentials: i.exclude }) as never,
@@ -110,14 +107,11 @@ async function req(app: App, method: 'GET' | 'POST', url: string, email: string,
 const enrolled = (db: ReturnType<typeof setup>['db'], email = 'admin@example.com', id = 'cred-1') =>
   addCredential(db, { id, email, publicKey: new Uint8Array([9]), counter: 5, transports: ['internal'], deviceName: 'Pixel' });
 
-/** stepup/options → fake authenticator response for that challenge */
 async function stepUp(app: App, email: string, binding: { entityId: string; action: string; value?: number }, id = 'cred-1') {
   const res = await req(app, 'POST', '/api/webauthn/stepup/options', email, binding);
   assert.equal(res.statusCode, 200, res.body);
   return { id, challenge: res.json().options.challenge as string };
 }
-
-// ---------- unit: store ----------
 
 test('ChallengeStore: single use, expiry, pruning', () => {
   const s = new ChallengeStore(1000);
@@ -168,8 +162,6 @@ test('cleanDeviceName', () => {
   assert.equal([...cleanDeviceName('ā'.repeat(60))].length, 40);
 });
 
-// ---------- API: enrolment ----------
-
 test('full enrolment: code in HA → options → verify → stored, code consumed, notice sent', async () => {
   const { app, db, calls, notices } = setup();
   const start = await req(app, 'POST', '/api/webauthn/enroll/start', 'admin@example.com', {});
@@ -196,7 +188,6 @@ test('full enrolment: code in HA → options → verify → stored, code consume
   assert.equal(notices.length, 1);
   assert.match(notices[0]!, /Pixel 9/);
 
-  // code is consumed
   const again = await req(app, 'POST', '/api/webauthn/register/options', 'admin@example.com', { code });
   assert.equal(again.statusCode, 410);
 
@@ -238,8 +229,6 @@ test('credentials can be removed, only your own', async () => {
   assert.deepEqual(res.json(), { credentials: [] });
   assert.equal(listCredentials(db, 'user@example.com').length, 1);
 });
-
-// ---------- API: step-up gate on HA actions ----------
 
 const action = (app: App, email: string, body: Record<string, unknown>) => req(app, 'POST', '/api/apps/ha/actions', email, body);
 
@@ -301,20 +290,15 @@ test('valid fingerprint → action runs, counter + last use updated; response ca
 test('fingerprint is bound to the exact action and expires after 60 s', async () => {
   const { app, db, calls, clock } = setup();
   enrolled(db);
-  // approved "open", tries "close"
   const forOpen = await stepUp(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open' });
   assert.equal((await action(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'close', stepUp: forOpen })).statusCode, 403);
-  // approved for another entity
   const forSwitch = await stepUp(app, 'admin@example.com', { entityId: 'switch.pagalma_varti', action: 'toggle' });
   assert.equal((await action(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open', stepUp: forSwitch })).statusCode, 403);
-  // expired
   const late = await stepUp(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open' });
   clock.now += 61_000;
   assert.equal((await action(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open', stepUp: late })).statusCode, 403);
-  // bad signature
   const bad = await stepUp(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open' });
   assert.equal((await action(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open', stepUp: { ...bad, bad: true } })).statusCode, 403);
-  // someone else's credential id
   enrolled(db, 'user@example.com', 'cred-user');
   const other = await stepUp(app, 'admin@example.com', { entityId: 'cover.garazas', action: 'open' });
   assert.equal(

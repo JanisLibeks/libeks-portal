@@ -18,10 +18,6 @@ const FINAL_SHOWN_MS = 6_000;
 export const approvalMessage = (status: ApprovalStatus): string =>
   status === 'pending' ? ta.guest.waiting : ta.guest[status];
 
-/**
- * Guest side of approvals: remembers pending requests, polls their status and refreshes the
- * device list once one is approved.
- */
 export function useGuestApprovals() {
   const [items, setItems] = useState<Tracked[]>([]);
   const qc = useQueryClient();

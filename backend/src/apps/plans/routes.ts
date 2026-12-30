@@ -19,12 +19,6 @@ import type { Variant } from './types.js';
 import { registerCareRoutes } from './careRoutes.js';
 import { registerSkatiRoutes, type RenderQueue } from './renders.js';
 
-/**
- * "Plāns": the house as built (2D/3D viewer data), photographed drawings and design variants.
- * Admins, plus users an admin granted the app; never guests or the wall display (kiosk listener).
- * Role 'viewer' can look but not create or decide variants.
- */
-
 export interface PlansRouteDeps {
   db: DatabaseSync;
   now: () => Date;

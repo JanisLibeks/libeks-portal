@@ -59,10 +59,6 @@ export interface NewGuest {
   needsApprovalSecure: boolean;
 }
 
-/**
- * Creates a guest. A grant with a gate / garage / door needs the admin's fingerprint: the server answers
- * 409 stepup_required, then the phone signs a challenge bound to the guest's email and we send again.
- */
 export async function createGuest(g: NewGuest, sign: typeof fingerprintFor = fingerprintFor): Promise<{ guest: Guest }> {
   try {
     return await apiPost<{ guest: Guest }>('/api/admin/guests', g);

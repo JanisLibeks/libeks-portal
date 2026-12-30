@@ -116,7 +116,6 @@ function GuestForm({
   const groups = useMemo(() => guestGroups(ents.data?.entities ?? []), [ents.data]);
   const until = preset === 'custom' ? fromLocalInput(custom) : presetUntil(preset, new Date());
 
-  /** Earlier guest: fill name + email and tick the devices of their last grant that still exist. */
   const pick = (p: PastGuest) => {
     const existing = new Set((ents.data?.entities ?? []).map((e) => e.entityId));
     setEmail(p.email);
@@ -330,7 +329,6 @@ function ShareCard({ guest, onDone }: { guest: Guest; onDone: () => void }) {
   );
 }
 
-/** HUD: live / planned guests as cards with a time-left ring, ended ones as one line. */
 function GuestListHud({ guests, onRevoke }: { guests: Guest[]; onRevoke: (g: Guest) => void }) {
   const now = useNow().getTime();
   const live = guests.filter((g) => g.status === 'active' || g.status === 'scheduled');

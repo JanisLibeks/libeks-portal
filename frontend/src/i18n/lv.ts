@@ -1,7 +1,5 @@
-/** All UI strings (Latvian). */
 import { greet } from './vocative';
 
-/** Shēmas GitHub sync errors (backend codes) in plain words. */
 const SYNC_ERRORS: Record<string, string> = {
   github_bad_token: 'GitHub token nav derīgs vai beidzies — ieliec jaunu Libeks Portal opcijās',
   github_forbidden_or_rate_limited: 'GitHub atteica (tokenam nav piekļuves vai par daudz pieprasījumu)',
@@ -18,7 +16,6 @@ export const t = {
   launcherSubtitle: 'Izvēlies lietotni',
   noApps: 'Tev vēl nav piešķirta neviena lietotne. Sazinies ar administratoru.',
 
-  /** remote access switch (input_boolean.portal_remote_access) */
   remote: {
     label: 'Attālā piekļuve',
     on: 'ieslēgta',
@@ -35,7 +32,6 @@ export const t = {
     seenIp: (ip: string) => `portāls redz: ${ip}`,
   },
 
-  /** launcher "today" cards and orb readouts */
   launcher: {
     today: 'Šodien',
     apps: 'Lietotnes',
@@ -485,7 +481,6 @@ export const t = {
     noDrawings: 'Rasējumi vēl nav sinhronizēti.',
     drawingKinds: { plan: 'Plāni', section: 'Griezumi', facade: 'Fasādes', site: 'Ģenplāns', schedule: 'Specifikācijas', buildup: 'Konstrukcijas' } as Record<string, string>,
 
-    // Ieteikumi / Problēmas / Apkope
     ideasTab: 'Ieteikumi',
     painsTab: 'Problēmas',
     maintTab: 'Apkope',
@@ -659,6 +654,7 @@ export const t = {
         fa: 'FA maiņa',
       } as Record<string, string>,
       autoBadge: 'Automātiski',
+      addedByClaude: 'Pievienoja Claude',
       self: 'Pats',
       shop: 'Serviss',
       parts: 'Detaļas',
@@ -702,33 +698,6 @@ export const t = {
       removeConfirm: (name: string) => `Atsaukt „${name}” atslēgu? Šis tālrunis vairs nevarēs sūtīt datus.`,
       lastSeen: (when: string) => `pēdējoreiz ${when}`,
       never: 'vēl nav sūtījis',
-    },
-    gates: {
-      title: 'Vārti no Android Auto',
-      none: 'Neviens tālrunis vēl nav lūdzis piekļuvi. Tālrunī: Libeks Car → Setup → Gates in Android Auto → Register this phone.',
-      status: { pending: 'gaida apstiprinājumu', approved: 'apstiprināts' } as Record<string, string>,
-      approve: 'Apstiprināt',
-      change: 'Mainīt',
-      revoke: 'Atsaukt',
-      revokeConfirm: (name: string) => `Atsaukt vārtus tālrunim „${name}”? No auto ekrāna tos vairs nevarēs atvērt.`,
-      sheetTitle: (name: string) => `Vārti: ${name}`,
-      code: 'Tālruņa kods',
-      codeHint: 'Salīdzini ar kodu tālrunī (Libeks Car → Setup). Ja atšķiras — neapstiprini.',
-      rules: { 'near-home': 'Tuvu mājām', fingerprint: 'Pirksta nospiedums' } as Record<string, string>,
-      rulesHint: '„Tuvu mājām” — pietiek ar pieskārienu auto ekrānā, ja tālrunis ir pie mājām. „Pirksta nospiedums” — katru reizi jāapstiprina tālrunī.',
-      off: 'Nē',
-      showAll: 'Rādīt arī citas ierīces',
-      save: 'Apstiprināt ar pirksta nospiedumu',
-      saving: 'Apstiprina …',
-      errors: {
-        fingerprint_mismatch: 'Tālrunis pa šo laiku izveidoja jaunas atslēgas. Aizver, atver vēlreiz un salīdzini kodu.',
-        no_keys: 'Šis tālrunis vēl nav lūdzis piekļuvi.',
-        invalid_grants: 'Kādu no izvēlētajām ierīcēm vairs nevar atļaut.',
-        stepup_enrollment_required: 'Vispirms reģistrē šo tālruni pirksta nospiedumam (Konts).',
-        stepup_failed: 'Pirksta nospiedums netika apstiprināts.',
-      } as Record<string, string>,
-      failed: 'Neizdevās saglabāt. Mēģini vēlreiz.',
-      cancelled: 'Atcelts.',
     },
   },
 

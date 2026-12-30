@@ -9,7 +9,6 @@ import { Badge, Button, Card, Field, Pill, areaCls, inputCls } from './ui';
 
 const SEASONS = ['winter', 'summer', 'all'] as const;
 
-/** Problēmas: the owner's own pain points, most annoying first, with the ideas that address them. */
 export function PainPoints({ house }: { house: House | undefined }) {
   const p = t.plans;
   const pains = usePainPoints();

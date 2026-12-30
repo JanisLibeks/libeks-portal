@@ -1,24 +1,15 @@
 import type { HaApi } from '../../ha/client.js';
 
-/** Room and device of an entity, as configured in Home Assistant. */
 export interface EntityMeta {
-  /** HA area name ('' = none) */
   area: string;
-  /** device name ('' = no device) */
   device: string;
-  /** HA entity aliases (voice assistants), only set when there are any */
   aliases?: string[];
 }
 
 const NO_META: EntityMeta = { area: '', device: '' };
 
-/** Entity aliases per ID (HA entity registry); missing IDs have none. */
 export type AliasSource = (ids: string[]) => Promise<Map<string, string[]>>;
 
-/**
- * Parses the answer of `config/entity_registry/get_entries` ({ "<id>": { aliases: [...] } | null }).
- * Only non-empty strings are kept (newer HA versions may put `null` = "the entity name" in the list).
- */
 export function parseAliases(result: unknown): Map<string, string[]> {
   const out = new Map<string, string[]>();
   if (!result || typeof result !== 'object') return out;
@@ -31,13 +22,11 @@ export function parseAliases(result: unknown): Map<string, string[]> {
   return out;
 }
 
-/** Reads aliases through HA's WebSocket API (one request for all IDs). */
 export const registryAliases =
   (ws: { command<T>(msg: Record<string, unknown>): Promise<T> }): AliasSource =>
   async (ids) =>
     parseAliases(await ws.command({ type: 'config/entity_registry/get_entries', entity_ids: ids.filter((id) => SAFE_ENTITY_ID.test(id)) }));
 
-/** Only plain entity IDs are put into the template (nothing that could break out of the Jinja string). */
 export const SAFE_ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
 export function metaTemplate(ids: string[]): string {
@@ -51,7 +40,6 @@ export function metaTemplate(ids: string[]): string {
   ].join('');
 }
 
-/** Parses `[[id, area, device], …]`; anything malformed is skipped. */
 export function parseMeta(text: string): Map<string, EntityMeta> {
   const out = new Map<string, EntityMeta>();
   try {
@@ -65,16 +53,10 @@ export function parseMeta(text: string): Map<string, EntityMeta> {
         });
       }
     }
-  } catch {
-    // keep empty
-  }
+  } catch {}
   return out;
 }
 
-/**
- * HA builds names of device entities as "<device> <entity>" (e.g. "Output 1 Virtuve").
- * The portal shows only the entity part; the device's main entity (name = device name) stays as is.
- */
 export function shortName(name: string, device: string): string {
   const d = device.trim();
   if (!d || name.length <= d.length + 1) return name;
@@ -82,10 +64,6 @@ export function shortName(name: string, device: string): string {
   return name;
 }
 
-/**
- * IDs whose short name would clash with another entity's name (e.g. two gate devices whose
- * entities are both called "Home"): these keep their full "<device> <entity>" name.
- */
 export function ambiguousShortNames(entries: { id: string; name: string; device: string }[]): Set<string> {
   const byName = new Map<string, { id: string; shortened: boolean }[]>();
   for (const e of entries) {
@@ -102,13 +80,10 @@ export function ambiguousShortNames(entries: { id: string; name: string; device:
 }
 
 export interface MetaSource {
-  /** Makes sure these entities are resolved (cached; never throws). */
   load(ids: string[]): Promise<void>;
-  /** Last known meta (synchronous, for the live stream). */
   get(id: string): EntityMeta;
 }
 
-/** Resolves area/device through HA's template API, at most once per `refreshMs` (or when new IDs appear). */
 export class MetaResolver implements MetaSource {
   private cache = new Map<string, EntityMeta>();
   private fetchedAt = -Infinity;
@@ -120,7 +95,6 @@ export class MetaResolver implements MetaSource {
     private readonly log: { warn(obj: object, msg: string): void } = { warn: () => {} },
     private readonly refreshMs = 5 * 60_000,
     private readonly now: () => number = Date.now,
-    /** optional: HA entity aliases (voice commands match them too) */
     private readonly aliases?: AliasSource,
   ) {}
 
@@ -148,7 +122,6 @@ export class MetaResolver implements MetaSource {
     this.fetchedAt = this.now();
   }
 
-  /** Aliases are optional: on errors the last known ones are kept (one warning). */
   private async refreshAliases(ids: string[]): Promise<void> {
     if (!this.aliases) return;
     try {
@@ -165,12 +138,10 @@ export class MetaResolver implements MetaSource {
   private async refreshMeta(ids: string[]): Promise<void> {
     try {
       const next = parseMeta(await this.ha.renderTemplate(metaTemplate(ids)));
-      // IDs HA didn't answer for are remembered as "no meta" so we don't ask again every request
       for (const id of ids) if (!next.has(id)) next.set(id, NO_META);
       this.cache = next;
       this.warned = false;
     } catch (err) {
-      // keep what we know; new IDs get plain names until the next refresh (no retry storm)
       for (const id of ids) if (!this.cache.has(id)) this.cache.set(id, NO_META);
       if (!this.warned) {
         this.warned = true;

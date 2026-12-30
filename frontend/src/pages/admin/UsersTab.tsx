@@ -22,7 +22,6 @@ function RoleSelect({ value, onChange, label }: { value: RoleChoice; onChange: (
   );
 }
 
-/** Grant/revoke the budget app (one level: the budget app has no viewer role in the portal). */
 function BudgetToggle({ checked, onChange, label }: { checked: boolean; onChange: (on: boolean) => void; label: string }) {
   return (
     <label className="tap flex h-11 items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 text-sm" title={label}>
@@ -39,7 +38,6 @@ export function UsersTab({ onError }: { onError: (m: string) => void }) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<RoleChoice>('user');
   const [budget, setBudget] = useState(false);
-  // Admins see every enabled app in /api/me, so this tells whether the budget app is switched on.
   const budgetEnabled = useMe().data?.apps.some((a) => a.id === 'budget') ?? false;
 
   const fail = (err: unknown) => onError(err instanceof ApiError ? (ta.admin.errors[err.code] ?? ta.admin.failed) : ta.admin.failed);

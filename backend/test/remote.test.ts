@@ -10,11 +10,11 @@ test('parseNetwork / inNetwork: IPv4 exact + CIDR, IPv6 /64 by default', () => {
   assert.equal(inNetwork('203.0.113.200', parseNetwork('203.0.113.0/24')!), true);
   assert.equal(inNetwork('203.0.114.1', parseNetwork('203.0.113.0/24')!), false);
 
-  const v6 = parseNetwork('2001:db8:1:2:aaaa::1')!; // the Pi's address → its /64
+  const v6 = parseNetwork('2001:db8:1:2:aaaa::1')!;
   assert.equal(inNetwork('2001:db8:1:2:ffff:1:2:3', v6), true);
   assert.equal(inNetwork('2001:db8:1:3::1', v6), false);
   assert.equal(inNetwork('2001:db8:1:3::1', parseNetwork('2001:db8:1::/56')!), true);
-  assert.equal(inNetwork('203.0.113.7', v6), false); // families never mix
+  assert.equal(inNetwork('203.0.113.7', v6), false);
   assert.equal(inNetwork('::ffff:203.0.113.7', parseNetwork('::ffff:203.0.113.0/120')!), true);
 
   assert.equal(parseNetwork('nonsense'), null);
@@ -35,17 +35,17 @@ test('HomeNetwork: detected IPs + fixed networks; failed detection keeps the las
     return body ? new Response(body) : new Response('', { status: 502 });
   }) as unknown as typeof fetch;
   const net = new HomeNetwork(['198.51.100.0/24'], fetchImpl);
-  assert.equal(net.isHome('203.0.113.7'), false); // nothing detected yet
+  assert.equal(net.isHome('203.0.113.7'), false);
   await net.refresh();
   assert.deepEqual(net.addresses, ['203.0.113.7']);
   assert.equal(net.isHome('203.0.113.7'), true);
-  assert.equal(net.isHome('198.51.100.9'), true); // fixed option
+  assert.equal(net.isHome('198.51.100.9'), true);
   assert.equal(net.isHome('192.0.2.1'), false);
   assert.equal(net.isHome(undefined), false);
   assert.equal(net.isHome('not-an-ip'), false);
   answer = null;
   await net.refresh();
-  assert.equal(net.isHome('203.0.113.7'), true); // kept
+  assert.equal(net.isHome('203.0.113.7'), true);
 });
 
 test('RemoteSwitch caches, survives HA errors, missing entity = enabled', async () => {
@@ -65,16 +65,16 @@ test('RemoteSwitch caches, survives HA errors, missing entity = enabled', async 
   assert.equal(await sw.enabled(), false);
   t = 500;
   assert.equal(await sw.enabled(), false);
-  assert.equal(reads, 1); // cached
+  assert.equal(reads, 1);
   t = 2_000;
   fail = true;
-  assert.equal(await sw.enabled(), false); // last known kept while HA is down
+  assert.equal(await sw.enabled(), false);
   fail = false;
   state = null;
   t = 4_000;
-  assert.equal(await sw.enabled(), true); // entity gone = no switch
+  assert.equal(await sw.enabled(), true);
   await sw.set(false);
-  assert.equal(await sw.enabled(), false); // remembered at once
+  assert.equal(await sw.enabled(), false);
   assert.equal(await new RemoteSwitch(ha, '').enabled(), true);
 });
 
@@ -89,16 +89,16 @@ test('RemoteSwitch fails closed: unavailable/unknown state or HA down since star
     callService: async () => [],
   };
   const sw = new RemoteSwitch(ha, 'input_boolean.x', 0);
-  assert.equal(await sw.enabled(), false); // HA never answered
+  assert.equal(await sw.enabled(), false);
   fail = false;
-  assert.equal(await sw.enabled(), false); // unavailable
+  assert.equal(await sw.enabled(), false);
   state = { ...state!, state: 'unknown' };
   assert.equal(await sw.enabled(), false);
   state = { ...state, state: 'on' };
   assert.equal(await sw.enabled(), true);
   fail = true;
-  assert.equal(await sw.enabled(), true); // last known kept
-  assert.equal(switchAllows(null), true); // no such entity = no switch
+  assert.equal(await sw.enabled(), true);
+  assert.equal(switchAllows(null), true);
   assert.equal(switchAllows({ state: 'off' }), false);
 });
 
@@ -133,13 +133,13 @@ test('HomeNetwork: a phone on the home Wi-Fi over IPv6 counts as home via HA ada
   });
   await net.refresh();
   assert.equal(net.isHome('203.0.113.7'), true);
-  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), false); // HA not reachable yet
+  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), false);
   lanUp = true;
   await net.refresh();
   assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), true);
   assert.equal(net.isHome('2001:db8:1:3::1'), false);
   lanUp = false;
   await net.refresh();
-  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), true); // last known kept while HA is down
+  assert.equal(net.isHome('2001:db8:1:2:1111:2222:3333:4444'), true);
   assert.equal(net.isHome('203.0.113.7'), true);
 });

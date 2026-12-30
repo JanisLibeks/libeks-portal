@@ -6,13 +6,6 @@ import type { CarSummary } from '../../apps/car/api';
 import { pcTone, STATUS_KEY, type FotoStatus, type PcTone } from '../../apps/foto/api';
 import { daysUntil, dashboard, insideAverage, parseHaTime, WEATHER_TEXT } from '../../apps/ha/dashboard';
 
-/**
- * Live one-liners for the launcher (HUD "orb"): each app's data comes from the API that app already
- * uses, and only for apps the user has. Nothing is fetched while remote access is off and the
- * device is away from home (every call would be 503 anyway).
- */
-
-/** Libeks Budget /api/status, only the fields the launcher shows. Money is in CENTS (the budget web API). */
 interface BudgetStatus {
   period: { days: number; elapsed: number };
   left: { today: number; week: number; todayInWeek?: number };
@@ -24,7 +17,6 @@ interface PendingApprovals {
 }
 
 export interface LauncherSummary {
-  /** remote access off and this device is not at home */
   blocked: boolean;
   ha?: {
     offline: boolean;
@@ -35,15 +27,11 @@ export interface LauncherSummary {
     inside?: number;
     outside?: number;
     weather?: string;
-    /** average open position of the blinds (0–100) */
     blinds?: number;
-    /** next waste pick-up today / tomorrow */
     waste?: { name: string; today: boolean };
   };
-  /** leftToday in euros */
   budget?: { leftToday: number; periodPct: number };
   car?: { name: string; faults: number; lastScanAt: number | null };
-  /** Libeks Foto: PC on/off (admins) */
   foto?: { tone: PcTone; offlineSince: string | null; lastUploadAt: string | null };
   approvals: number;
 }
@@ -85,7 +73,6 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
 
   const out: LauncherSummary = { blocked, approvals: approvals.data?.approvals.length ?? 0 };
 
-  // nothing until the first answer (no '0 lights' flash)
   if (has(me, 'ha') && !blocked && (ha.data || ha.isError)) {
     const entities = ha.data?.entities ?? [];
     const d = dashboard(entities, now);
@@ -131,7 +118,6 @@ export function useLauncherSummary(me: Me, now: Date): LauncherSummary {
   return out;
 }
 
-/** Whole euros like the budget app ("25 €"), but cents below 10 € so a small amount doesn't read as 0 or 1 €. */
 export const eur = (v: number) => {
   const a = Math.abs(v);
   const digits = a < 10 && a !== Math.round(a) ? 2 : 0;

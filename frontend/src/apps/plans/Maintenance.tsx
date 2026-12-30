@@ -12,7 +12,6 @@ const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
 const ORDER: TaskGroup[] = ['proposed', 'overdue', 'month', 'later'];
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Apkope: maintenance grouped Overdue / This month / Later, "done" log, own tasks, AI proposals. */
 export function Maintenance() {
   const p = t.plans;
   const q = useMaintenance();

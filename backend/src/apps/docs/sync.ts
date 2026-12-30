@@ -1,29 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { DOC_NAME, MAX_DOC_BYTES, MAX_DOCS } from './routes.js';
 
-/**
- * Keeps Shēmas in step with a private GitHub repository: every `*.html` in the repo's root becomes a page.
- * Runs at start, every hour and on "Sinhronizēt tagad".
- *
- * - The token should be a fine-grained token for that one repository with Contents: read-only.
- *   It is only sent to api.github.com and never logged.
- * - The repository wins for pages it provides (source 'github'); pages an admin uploaded by hand
- *   (source 'upload') are left alone unless the repo has a page with the same name.
- * - A page removed from the repo is removed here. If the listing fails or has no pages at all, nothing
- *   is deleted (a wrong repo or token must not wipe the pages).
- */
-
 export const GITHUB_API = 'https://api.github.com';
 export const DOCS_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 export const DOCS_SYNC_FIRST_DELAY_MS = 15 * 1000;
-/** "Sinhronizēt tagad" can't hammer GitHub. */
 export const DOCS_SYNC_MIN_GAP_MS = 10 * 1000;
 const TIMEOUT_MS = 30 * 1000;
 
 export const REPO_RE = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 
 export interface DocsSyncConfig {
-  /** "owner/name"; '' = off */
   repo: string;
   token: string;
 }
@@ -95,7 +81,6 @@ export class DocsSync {
     this.timers = [];
   }
 
-  /** Runs a sync (joins one that is already running; at most one start per DOCS_SYNC_MIN_GAP_MS). */
   run(): Promise<DocsSyncStatus> {
     if (!this.configured) return Promise.resolve(this.getStatus());
     if (this.current) return this.current;

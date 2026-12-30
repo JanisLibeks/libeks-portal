@@ -1,15 +1,5 @@
 import type { House, Level } from './types.js';
 
-/**
- * The private repo splits the house into several JSON files under `house/` (e.g. house.json with meta/grid/
- * buildups/specs, ground.json and upper.json with one level each, roofs.json, site.json, variants.json).
- * Each file is a partial House, a single Level (has `walls`), or an array of variants. They are merged in
- * FILE_ORDER, then the rest alphabetically:
- * - meta, grid.x, grid.y, buildups, specs: keys merged (later file wins)
- * - levels: by id — arrays (walls, openings, rooms, stairs, fixtures) appended, other fields replaced
- * - roofs, variants, ideas, maintenance: appended; site: arrays appended, other fields replaced
- */
-
 export const FILE_ORDER = ['house.json', 'site.json', 'ground.json', 'upper.json', 'roofs.json', 'ideas.json', 'maintenance.json', 'variants.json'];
 
 export function orderFiles(names: string[]): string[] {
@@ -45,7 +35,6 @@ function mergeLevel(levels: Level[], part: Obj, file: string): void {
   }
 }
 
-/** Merges one parsed file into `acc` (mutates). Throws `bad_file:<name>` / `bad_level:<name>` on a wrong shape. */
 export function mergePart(acc: House, part: unknown, file: string): void {
   if (Array.isArray(part)) {
     acc.variants = [...(acc.variants ?? []), ...(part as House['variants'] & unknown[])];

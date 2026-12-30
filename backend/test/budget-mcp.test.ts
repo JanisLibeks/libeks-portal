@@ -12,7 +12,7 @@ import { makeKeys, sign } from './helpers.js';
 
 const KEY = 'budget-shared-secret-0123456789';
 const MCP_AUD = 'mcp-aud';
-const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'];
+const CAR_TOOLS = ['list_cars', 'get_last_scan', 'list_faults', 'get_live_recordings', 'get_history', 'explain_fault', 'list_service_history', 'get_service_entry', 'propose_service_entry', 'costs_summary', 'list_app_sessions', 'get_app_log'];
 const BUDGET_TOOLS = [
   'budget_periods',
   'budget_status',
@@ -45,7 +45,6 @@ let verifier: AccessVerifier;
 let upstream: http.Server;
 let upstreamUrl: string;
 let seen: Seen[];
-/** fake budget app: path (without query) → [status, JSON body] */
 let routes: Record<string, [number, unknown]>;
 
 beforeEach(async () => {
@@ -101,8 +100,7 @@ test('MCP registry: server "libeks"; budget tools only when the budget proxy is 
   assert.match(init.body.result.instructions, /PENDING/);
   const list = (await rpc(withBudget, 'tools/list')).body.result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean } }[];
   assert.deepEqual(list.map((t) => t.name), [...CAR_TOOLS, ...BUDGET_TOOLS]);
-  // only propose_plan_change writes, and it is not destructive
-  assert.deepEqual(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_plan_change']);
+  assert.deepEqual(list.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ['propose_service_entry', 'propose_plan_change']);
   assert.ok(list.every((t) => !t.annotations.destructiveHint));
   const propose = list.find((t) => t.name === 'propose_plan_change') as unknown as { description: string };
   assert.match(propose.description, /PENDING/);
@@ -111,7 +109,6 @@ test('MCP registry: server "libeks"; budget tools only when the budget proxy is 
   const without = setup({ budget: false });
   const names = ((await rpc(without, 'tools/list')).body.result.tools as { name: string }[]).map((t) => t.name);
   assert.deepEqual(names, CAR_TOOLS);
-  // unknown tool there → JSON-RPC error
   assert.equal((await rpc(without, 'tools/call', { name: 'budget_status', arguments: {} })).body.error.code, -32602);
   assert.equal(seen.length, 0);
 });
@@ -169,7 +166,7 @@ test('MCP budget read tools: right upstream path + query, shared key and admin i
     assert.equal(x.headers['x-budget-key'], KEY);
     assert.equal(x.headers['x-portal-user'], 'admin@example.com');
     assert.equal(x.headers['x-portal-user-agent'], 'claude-test');
-    assert.equal(x.headers['cf-access-jwt-assertion'], undefined); // the Access JWT never goes to the budget app
+    assert.equal(x.headers['cf-access-jwt-assertion'], undefined);
   }
 });
 

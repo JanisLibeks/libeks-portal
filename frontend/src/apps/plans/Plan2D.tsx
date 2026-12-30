@@ -19,7 +19,6 @@ const C = {
   ok: 'var(--color-ok)',
 };
 
-/** Parse data-sel="kind:id" from the tapped element or its ancestors. */
 function selFrom(el: Element): Selection | null {
   const s = el.closest('[data-sel]')?.getAttribute('data-sel');
   if (!s) return null;
@@ -27,10 +26,6 @@ function selFrom(el: Element): Selection | null {
   return { kind: s.slice(0, i) as Selection['kind'], id: s.slice(i + 1) };
 }
 
-/**
- * 2D plan of one level (or the site), drawn in millimetres inside a pan/zoom transform.
- * Every tappable shape carries data-sel; the tap handler turns it into a Selection.
- */
 export function Plan2D({
   house,
   levelId,
@@ -43,17 +38,13 @@ export function Plan2D({
   onArrange,
 }: {
   house: House;
-  /** a level id, or 'site' */
   levelId: string;
   showDims: boolean;
   showLabels: boolean;
   sel: Selection | null;
   onSelect: (s: Selection | null) => void;
-  /** change to re-fit the view */
   fitKey: number;
-  /** element ids (or their spec / build-up ids) to highlight, e.g. an idea's targets */
   highlight?: string[];
-  /** arrange mode: furniture can be dragged; called with the move in mm when a drag ends */
   onArrange?: (id: string, dx: number, dy: number) => void;
 }) {
   const level = house.levels.find((l) => l.id === levelId);
@@ -66,17 +57,14 @@ export function Plan2D({
   const b = useMemo(() => houseBounds(house, isSite ? undefined : level), [house, level, isSite]);
   useEffect(() => {
     const pad = showDims && !isSite ? 2500 : 600;
-    // plan +y is drawn up: dimension chains sit above (max y) and left (min x)
     fit(...flippedRect(b.minX - pad, b.minY - 600, b.maxX + 600, b.maxY + pad));
   }, [b, fit, fitKey, showDims, isSite]);
 
-  const px = (n: number) => n / view.s; // n screen pixels in mm
+  const px = (n: number) => n / view.s;
   const hl = useMemo(() => new Set(highlight), [highlight]);
-  // selected, or highlighted by its own id or a referenced spec / build-up id (alt)
   const isSel = (kind: Selection['kind'], id: string, ...alt: string[]) => (sel?.kind === kind && sel.id === id) || hl.has(id) || alt.some((a) => hl.has(a));
   const selStroke = (kind: Selection['kind'], id: string, ...alt: string[]) => (isSel(kind, id, ...alt) ? { stroke: C.accent, strokeWidth: px(3) } : {});
 
-  // The site view shows the ground floor walls for context
   const ctxLevel = isSite ? [...house.levels].sort((a, b2) => a.z - b2.z)[0] : level;
 
   return (
@@ -119,7 +107,6 @@ export function Plan2D({
                     onPointerMove: (e: React.PointerEvent) => {
                       if (drag?.id !== f.id) return;
                       e.stopPropagation();
-                      // screen px → plan mm (plan +y is drawn up), snapped to 10 mm
                       const snap = (v: number) => Math.round(v / 10) * 10;
                       setDrag({ ...drag, dx: snap((e.clientX - drag.sx) / view.s), dy: snap(-(e.clientY - drag.sy) / view.s) });
                     },
@@ -146,7 +133,6 @@ export function Plan2D({
             !isSite &&
             level?.rooms.map((r) => {
               const [cx, cy] = centroid(r.polygon);
-              // shrink the name to fit the room (down to 9 px); hide it until zoomed in if it still does not fit
               const xs = r.polygon.map((q) => q[0]);
               const ys = r.polygon.map((q) => q[1]);
               const rw = Math.max(...xs) - Math.min(...xs);
@@ -175,10 +161,6 @@ export function Plan2D({
   );
 }
 
-/**
- * Text that stays upright inside the y-flipped plan group. (x, y) = plan mm; dy = offset in screen
- * direction (down positive, in the same units as fontSize); rotate = degrees, screen sense.
- */
 function UText({ x, y, dy = 0, rotate, children, ...rest }: { x: number; y: number; dy?: number; rotate?: number; children: React.ReactNode } & Omit<React.SVGProps<SVGTextElement>, 'x' | 'y' | 'dy' | 'rotate'>) {
   return (
     <text transform={`translate(${x} ${y}) scale(1 -1)${rotate ? ` rotate(${rotate})` : ''}`} x={0} y={dy} {...rest}>
@@ -252,7 +234,6 @@ function WallOpenings({ house, level, wall, px, selStroke }: { house: House; lev
 function StairLines({ poly, steps, w }: { poly: Pt[]; steps: number; w: number }) {
   if (poly.length !== 4 || steps < 2) return null;
   const [a, b, c, d] = poly as [Pt, Pt, Pt, Pt];
-  // treads run across the longer pair of sides
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.hypot(d[0] - a[0], d[1] - a[1]);
   const [p0, p1, q0, q1] = long ? [a, b, d, c] : [a, d, b, c];
   return (
@@ -267,7 +248,6 @@ function StairLines({ poly, steps, w }: { poly: Pt[]; steps: number; w: number }
   );
 }
 
-/** Grid axes with bubbles + dimension chains above (max plan y, drawn up) and to the left, like the drawings. */
 function Dims({ house, px, b }: { house: House; px: Helpers['px']; b: { minX: number; minY: number; maxX: number; maxY: number } }) {
   const xs = sortedAxes(house.grid.x);
   const ys = sortedAxes(house.grid.y);
@@ -319,7 +299,6 @@ function Chain({ axes, fixed, horizontal, px }: { axes: [string, number][]; fixe
     const u = axes[i - 1]![1];
     const [x1, y1] = P(u, fixed);
     out.push(<line key={`l${i}`} x1={x1} y1={y1} x2={x} y2={y} stroke={C.muted} strokeWidth={sw} />);
-    // value above a horizontal chain (screen up), left of a vertical one (reads bottom to top)
     const [tx, ty] = horizontal ? P((u + v) / 2, fixed) : P((u + v) / 2, fixed - fs * 0.4);
     out.push(
       <UText key={`v${i}`} x={tx} y={ty} dy={horizontal ? -fs * 0.4 : 0} rotate={horizontal ? undefined : -90} fontSize={fs} textAnchor="middle">
@@ -361,7 +340,6 @@ function Site({ house, px, selStroke }: { house: House } & Helpers) {
   );
 }
 
-/** North arrow in screen space (top right). */
 function Compass({ northDeg }: { northDeg: number }) {
   return (
     <svg width={44} height={44} viewBox="-22 -22 44 44" className="pointer-events-none absolute top-2 right-2" aria-label={t.plans.north}>

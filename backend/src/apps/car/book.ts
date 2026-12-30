@@ -1,13 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { BOOK_ENTRY, type PhoneRecord } from './store.js';
 
-/**
- * The Libeks Car service book as the phone syncs it: one record per book entry (kind 'book-entry',
- * id "book-<entry id>"), `data.entry` = the entry (work, km, parts, costs, notes, attachments with small
- * previews; full-size photos stay on the phone), `data.total` = its cost in EUR. Read-only here.
- * The phone sends the newest version of an entry; an entry deleted on the phone stays here.
- */
-
 export interface BookPart {
   name: string;
   number?: string;
@@ -28,18 +21,28 @@ export interface BookEntryView {
   total: number;
   automatic: string | null;
   hidden: boolean;
+  status: 'saved' | 'pending';
+  addedBy?: 'claude';
   parts: number;
   photos: number;
 }
 
 type Entry = Record<string, unknown>;
 
+export interface BookRow {
+  rec: PhoneRecord;
+  e: Entry;
+  pending?: boolean;
+}
+
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-function entries(db: DatabaseSync, carId: string): { rec: PhoneRecord; e: Entry }[] {
+const addedBy = (e: Entry) => (e['addedBy'] === 'claude' ? { addedBy: 'claude' as const } : {});
+
+function entries(db: DatabaseSync, carId: string): BookRow[] {
   const rows = db
     .prepare(`SELECT body FROM car_records WHERE car_id = ? AND kind = '${BOOK_ENTRY}' AND demo = 0 ORDER BY created_at DESC LIMIT 2000`)
     .all(carId) as { body: string }[];
@@ -58,7 +61,7 @@ function total(rec: PhoneRecord, e: Entry): number {
   return Math.round((parts + (num(e['labour']) ?? 0)) * 100) / 100;
 }
 
-function view(rec: PhoneRecord, e: Entry): BookEntryView {
+function view({ rec, e, pending }: BookRow): BookEntryView {
   const atts = arr(e['attachments']);
   return {
     id: rec.id,
@@ -71,6 +74,8 @@ function view(rec: PhoneRecord, e: Entry): BookEntryView {
     total: total(rec, e),
     automatic: str(obj(e['auto'])['kind']) ?? null,
     hidden: e['hidden'] === true,
+    status: pending ? 'pending' : 'saved',
+    ...addedBy(e),
     parts: arr(e['parts']).length,
     photos: atts.length,
   };
@@ -94,27 +99,25 @@ function text(e: Entry): string {
 export interface BookQuery {
   category?: string;
   query?: string;
-  /** Include the app's automatic entries (scans, cleared faults, coding…). Default true. */
   automatic?: boolean;
   includeHidden?: boolean;
   limit?: number;
+  pending?: BookRow[];
 }
 
-/** Service book entries of a car, newest first. */
 export function serviceHistory(db: DatabaseSync, carId: string, q: BookQuery = {}): BookEntryView[] {
   const words = (q.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const limit = Math.min(Math.max(1, Math.floor(q.limit ?? 50)), 500);
-  return entries(db, carId)
+  return [...(q.pending ?? []), ...entries(db, carId)]
     .filter(({ e }) => q.includeHidden || e['hidden'] !== true)
     .filter(({ e }) => q.automatic !== false || !e['auto'])
     .filter(({ e }) => !q.category || e['category'] === q.category)
     .filter(({ e }) => words.length === 0 || words.every((w) => text(e).includes(w)))
-    .map(({ rec, e }) => view(rec, e))
+    .map(view)
     .sort((a, b) => b.date - a.date)
     .slice(0, limit);
 }
 
-/** One entry in full (parts, notes, coding changes, attachment captions + previews). */
 export function serviceEntry(db: DatabaseSync, carId: string, id: string): Record<string, unknown> | null {
   const key = id.startsWith('book-') ? id : `book-${id}`;
   const row = db.prepare(`SELECT body FROM car_records WHERE id = ? AND car_id = ? AND kind = '${BOOK_ENTRY}' AND demo = 0`).get(key, carId) as { body: string } | undefined;
@@ -164,9 +167,6 @@ export function costsSummary(db: DatabaseSync, carId: string, now = new Date()):
   };
 }
 
-// ---------------------------------------------------------------- the Auto page (web UI)
-
-/** One book entry as the Auto page shows it: everything except the photo previews (served one by one). */
 export interface BookEntryFull {
   id: string;
   date: number;
@@ -174,7 +174,6 @@ export interface BookEntryFull {
   category: string;
   title: string;
   notes?: string;
-  /** 'self' | 'shop' as the phone stores it. */
   doneBy?: string;
   shop?: string;
   parts: BookPart[];
@@ -185,6 +184,7 @@ export interface BookEntryFull {
   auto: { kind: string; ok?: boolean; details: string[]; changes: { moduleId: string; keyword: string; from: string; to: string }[] } | null;
   attachments: { id: string; kind: 'photo' | 'receipt'; caption?: string; w?: number; h?: number; preview: boolean }[];
   appVersion?: string;
+  addedBy?: 'claude';
 }
 
 const PREVIEW_RE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
@@ -247,13 +247,13 @@ function fullView(rec: PhoneRecord, e: Entry): BookEntryFull {
         preview: PREVIEW_RE.test(str(a['preview']) ?? ''),
       })),
     ...(rec.app?.version ? { appVersion: rec.app.version } : {}),
+    ...addedBy(e),
   };
 }
 
 export interface KmPoint {
   date: number;
   km: number;
-  /** 'book' = a book entry's km, 'mileage' = a mileage check read from the car. */
   source: 'book' | 'mileage';
   title: string;
 }
@@ -261,15 +261,26 @@ export interface KmPoint {
 export interface BookPage {
   entries: BookEntryFull[];
   costs: CostsSummary & { parts: number; labour: number; other: number };
-  /** km over time, oldest first (book entries + mileage checks). */
   km: KmPoint[];
 }
 
-/**
- * Everything the Auto page's "Servisa grāmata" shows for one car: the visible entries (newest first),
- * costs (incl. parts vs labour, split like the phone app does) and the km line.
- * Reminders and CBS data are not synced by the phone, so they are not here.
- */
+export function kmPoints(db: DatabaseSync, carId: string): KmPoint[] {
+  const kmBook: KmPoint[] = entries(db, carId)
+    .filter(({ e }) => e['hidden'] !== true)
+    .map(({ rec, e }) => fullView(rec, e))
+    .filter((v) => v.km != null && v.km > 0 && v.auto?.kind !== 'mileage')
+    .map((v) => ({ date: v.date, km: v.km!, source: 'book' as const, title: v.title }));
+  const kmCar: KmPoint[] = (
+    db.prepare(`SELECT created_at, json_extract(body, '$.data.analysis.clusterKm') AS km FROM car_records WHERE car_id = ? AND kind = 'mileage' AND demo = 0 ORDER BY created_at DESC LIMIT 500`).all(carId) as {
+      created_at: number;
+      km: unknown;
+    }[]
+  )
+    .filter((r) => typeof r.km === 'number' && r.km > 0)
+    .map((r) => ({ date: r.created_at, km: r.km as number, source: 'mileage' as const, title: 'Mileage check' }));
+  return [...kmBook, ...kmCar].sort((a, b) => a.date - b.date || a.km - b.km);
+}
+
 export function bookPage(db: DatabaseSync, carId: string, now = new Date()): BookPage {
   const list = entries(db, carId)
     .filter(({ e }) => e['hidden'] !== true)
@@ -284,25 +295,13 @@ export function bookPage(db: DatabaseSync, carId: string, now = new Date()): Boo
     parts += Math.min(v.partsCost, v.total);
     labour += Math.min(v.labour ?? 0, Math.max(0, v.total - v.partsCost));
   }
-  const kmBook: KmPoint[] = list
-    .filter((v) => v.km != null && v.km > 0 && v.auto?.kind !== 'mileage')
-    .map((v) => ({ date: v.date, km: v.km!, source: 'book' as const, title: v.title }));
-  const kmCar: KmPoint[] = (
-    db.prepare(`SELECT created_at, json_extract(body, '$.data.analysis.clusterKm') AS km FROM car_records WHERE car_id = ? AND kind = 'mileage' AND demo = 0 ORDER BY created_at DESC LIMIT 500`).all(carId) as {
-      created_at: number;
-      km: unknown;
-    }[]
-  )
-    .filter((r) => typeof r.km === 'number' && r.km > 0)
-    .map((r) => ({ date: r.created_at, km: r.km as number, source: 'mileage' as const, title: 'Mileage check' }));
   return {
     entries: list,
     costs: { ...costsSummary(db, carId, now), parts: r2(parts), labour: r2(labour), other: r2(all - parts - labour) },
-    km: [...kmBook, ...kmCar].sort((a, b) => a.date - b.date || a.km - b.km),
+    km: kmPoints(db, carId),
   };
 }
 
-/** One attachment's small preview as image bytes (null when there is none or it is not a plain image). */
 export function bookPreview(db: DatabaseSync, carId: string, entryId: string, attachmentId: string): { mime: string; bytes: Buffer } | null {
   const row = db
     .prepare(`SELECT body FROM car_records WHERE id = ? AND car_id = ? AND kind = '${BOOK_ENTRY}' AND demo = 0`)
@@ -314,7 +313,6 @@ export function bookPreview(db: DatabaseSync, carId: string, entryId: string, at
   return m ? { mime: m[1]!, bytes: Buffer.from(m[2]!, 'base64') } : null;
 }
 
-/** Book entries per car (for the car list). */
 export function bookCounts(db: DatabaseSync): Map<string, { n: number; last: number | null }> {
   const rows = db
     .prepare(`SELECT car_id, COUNT(*) AS n, MAX(created_at) AS last FROM car_records WHERE kind = '${BOOK_ENTRY}' AND demo = 0 GROUP BY car_id`)

@@ -128,7 +128,6 @@ test('stream: app.close() ends open streams promptly', async () => {
   await app.close();
   assert.ok(Date.now() - started < 2000, 'close should not wait for the stream');
   assert.equal(events.states.size, 0);
-  // afterEach calls close again — make it a no-op-safe re-listen
   app = buildApp({ db: openDb(':memory:'), verifier, ha, haEntities: [], version: 't' });
 });
 

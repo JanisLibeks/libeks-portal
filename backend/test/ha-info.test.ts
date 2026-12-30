@@ -81,6 +81,5 @@ test('forecast: only for visible weather entities, cached', async () => {
 test('script gate: secure → fingerprint path; runs script.turn_on', async () => {
   const { app } = setup();
   const res = await app.inject({ method: 'POST', url: '/api/apps/ha/actions', payload: { entityId: 'script.ciemata', action: 'turn_on' } });
-  // no WebAuthn configured in this setup: secure falls back to the confirmation dialog
   assert.equal(res.statusCode, 409);
 });

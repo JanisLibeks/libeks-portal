@@ -13,7 +13,6 @@ import { mergeHouse, orderFiles } from '../src/apps/plans/merge.js';
 import { addMonths } from '../src/apps/plans/care.js';
 import { makeKeys, sign, API_AUD, PORTAL_AUD } from './helpers.js';
 
-// An invented test house (not a real one): only what the suggestions / maintenance need.
 const ha: HaApi = { ping: async () => 'ok', getStates: async () => [], getState: async () => null, callService: async () => [], renderTemplate: async () => '[]' };
 const MCP_AUD = 'mcp-aud';
 const REPO = 'me/house';
@@ -115,7 +114,7 @@ test('pain points: owner CRUD, viewer read-only, guests out', async () => {
   const upd = (await post(app, `/api/plans/pain-points/${a.id}`, { title: 'Karsti augšā vasarā', priority: 1, status: 'solved' })).json().painPoint;
   assert.equal(upd.status, 'solved');
   list = (await get(app, '/api/plans/pain-points')).json().painPoints;
-  assert.deepEqual(list.map((p: { id: string }) => p.id), [b.id, a.id]); // solved sink to the bottom
+  assert.deepEqual(list.map((p: { id: string }) => p.id), [b.id, a.id]);
   assert.equal((await post(app, `/api/plans/pain-points/${b.id}/delete`)).statusCode, 200);
   assert.equal((await post(app, `/api/plans/pain-points/${b.id}/delete`)).statusCode, 404);
 });
@@ -137,7 +136,6 @@ test('ideas: repo ideas with owner status, own ideas, AI proposals accepted in t
   const own = (await post(app, '/api/plans/ideas', { title: 'Aizkari', category: 'comfort', effort: 'easy', costPro: [100, 300], why: 'Karsti', how: [] })).json().idea;
   assert.deepEqual([own.source, own.status], ['user', 'idea']);
 
-  // AI: read pain points, propose an idea linked to one — proposed only
   const p = (await post(app, '/api/plans/pain-points', { title: 'Karsti augšā' })).json().painPoint;
   const pains = await tool(app, 'plans_list_pain_points');
   assert.equal(pains.structuredContent.painPoints[0].id, p.id);
@@ -162,7 +160,7 @@ test('maintenance: due dates, done log, own tasks, AI proposals', async () => {
   assert.deepEqual([tasks[0].origin, tasks[0].status, tasks[0].nextDue, tasks[0].due, tasks[0].overdue], ['repo', 'active', null, true, false]);
 
   assert.equal((await post(app, '/api/plans/maintenance/gutters/done', {}, 'viewer@example.com')).statusCode, 403);
-  assert.equal((await post(app, '/api/plans/maintenance/gutters/done', { date: '2026-06-16' })).statusCode, 400); // future
+  assert.equal((await post(app, '/api/plans/maintenance/gutters/done', { date: '2026-06-16' })).statusCode, 400);
   assert.equal((await post(app, '/api/plans/maintenance/gutters/done', { date: '2026-02-30' })).statusCode, 400);
   let t = (await post(app, '/api/plans/maintenance/gutters/done', { date: '2025-11-01', note: 'Pilnas ar lapām' })).json().task;
   assert.deepEqual([t.lastDone, t.nextDue, t.due, t.overdue], ['2025-11-01', '2026-05-01', true, true]);

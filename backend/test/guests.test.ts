@@ -34,7 +34,6 @@ beforeEach(async () => {
 });
 
 let challengeSeq = 0;
-/** Fake WebAuthn: a response is valid when it echoes the challenge. Registration is never used here. */
 const adminOnlyCrypto = {
   authenticationOptions: async () => ({ challenge: `c-${++challengeSeq}` }),
   verifyAuthentication: async (i: { response: unknown; expectedChallenge: string; credential: { counter: number } }) => ({
@@ -81,7 +80,6 @@ function setup(opts: { guard?: ApprovalGuard; killSwitchOff?: boolean; webauthn?
     notifier,
     accessSync,
     approvalGuard: opts.guard,
-    // only the admin's fingerprint (guest invitations) reaches this fake; guests never do
     webauthn: opts.webauthn ? { rpId: 'libeks.eu', origin: 'https://libeks.eu', crypto: adminOnlyCrypto } : undefined,
     now: () => now,
     version: 't',
@@ -103,7 +101,6 @@ async function req(app: ReturnType<typeof setup>['app'], email: string, method: 
   return { status: res.statusCode, body: res.body ? res.json() : undefined };
 }
 
-/** The admin's phone answers the step-up for inviting `email` (registers a fake credential first). */
 async function adminFingerprint(s: { app: ReturnType<typeof setup>['app']; db: ReturnType<typeof setup>['db'] }, email = GUEST) {
   if (!(s.db.prepare('SELECT 1 FROM webauthn_credentials WHERE email = ?').get(ADMIN))) {
     addCredential(s.db, { id: 'admin-phone', email: ADMIN, publicKey: new Uint8Array([1]), counter: 0, transports: ['internal'], deviceName: 'Pixel' });
@@ -123,8 +120,6 @@ async function invite(app: ReturnType<typeof setup>['app'], extra: Record<string
   });
 }
 
-// ---------------- validation
-
 test('parseGuestInput validates email, name, devices and window', () => {
   const exposed = new Set(['switch.a', 'switch.b']);
   const base = { email: ' Guest@Example.com ', name: 'Pēteris', entities: ['switch.a'], validUntil: new Date(T0.getTime() + HOUR).toISOString() };
@@ -132,7 +127,7 @@ test('parseGuestInput validates email, name, devices and window', () => {
   assert.equal(ok.ok, true);
   if (ok.ok) {
     assert.equal(ok.value.email, 'guest@example.com');
-    assert.equal(ok.value.needsApprovalSecure, true); // default on
+    assert.equal(ok.value.needsApprovalSecure, true);
     assert.equal(ok.value.validFrom.getTime(), T0.getTime());
   }
   const err = (b: object) => {
@@ -158,8 +153,6 @@ test('guestStatus: scheduled → active → expired; revoked wins', () => {
   assert.equal(guestStatus({ ...r, revoked_at: 'x' }, new Date('2026-12-01T11:00:00Z')), 'revoked');
 });
 
-// ---------------- guest lifecycle
-
 test('unknown email → 403 forbidden; guest sees only their devices; window enforced on every request', async () => {
   const s = setup();
   assert.equal((await req(s.app, GUEST, 'GET', '/api/me')).status, 403);
@@ -167,7 +160,7 @@ test('unknown email → 403 forbidden; guest sees only their devices; window enf
   const created = await invite(s.app);
   assert.equal(created.status, 201);
   assert.equal(created.body.guest.status, 'active');
-  assert.deepEqual(s.cf.set.at(-1), [GUEST]); // Access group synced right away
+  assert.deepEqual(s.cf.set.at(-1), [GUEST]);
   assert.match(s.sent.at(-1)!.message, /Pievienots viesis Pēteris/);
 
   const me = await req(s.app, GUEST, 'GET', '/api/me');
@@ -180,9 +173,7 @@ test('unknown email → 403 forbidden; guest sees only their devices; window enf
   assert.deepEqual(ents.body.entities.map((e: { entityId: string }) => e.entityId).sort(), ['switch.light_a', 'switch.pagalma_varti']);
   assert.ok(ents.body.entities.every((e: { controls: string[] }) => e.controls.length > 0));
 
-  // a device outside the grant is forbidden
   assert.equal((await req(s.app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.light_b', action: 'toggle' })).status, 403);
-  // guests can't rename themselves or use admin APIs
   assert.equal((await req(s.app, GUEST, 'GET', '/api/admin/users')).status, 403);
 
   s.advance(24 * HOUR);
@@ -222,8 +213,6 @@ test('admin guest creation rejects non-exposed devices, too long windows and exi
   assert.equal((await invite(s.app, { email: 'user@example.com' })).status, 409);
 });
 
-// ---------------- approvals
-
 async function requestGate(s: ReturnType<typeof setup>) {
   await invite(s.app);
   const r = await req(s.app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.pagalma_varti', action: 'turn_on', confirm: true });
@@ -235,14 +224,13 @@ async function requestGate(s: ReturnType<typeof setup>) {
 test('secure device: guest action becomes a pending approval with a link for the admin', async () => {
   const s = setup();
   const id = await requestGate(s);
-  assert.equal(s.calls.length, 0); // nothing executed yet
+  assert.equal(s.calls.length, 0);
   const last = s.sent.at(-1)!;
   assert.equal(last.url, `https://libeks.eu/approve/${id}`);
   assert.match(last.message, /Pēteris \(viesis\) grib: pagalma_varti — ieslēgt/);
 
   const poll = await req(s.app, GUEST, 'GET', `/api/apps/ha/approvals/${id}`);
   assert.equal(poll.body.approval.status, 'pending');
-  // another user can't see it
   assert.equal((await req(s.app, 'user@example.com', 'GET', `/api/apps/ha/approvals/${id}`)).status, 404);
   const pending = await req(s.app, ADMIN, 'GET', '/api/admin/approvals?status=pending');
   assert.equal(pending.body.approvals.length, 1);
@@ -294,7 +282,6 @@ test('approval is refused when the guest expired meanwhile or the kill switch is
   const k = setup();
   await invite(k.app);
   k.states.find((x) => x.entity_id === 'input_boolean.portal_remote_access')!.state = 'off';
-  // kill switch off → the guest's own request is already refused
   const r = await req(k.app, GUEST, 'POST', '/api/apps/ha/actions', { entityId: 'switch.pagalma_varti', action: 'turn_on', confirm: true });
   assert.equal(r.status, 503);
 });
@@ -305,7 +292,6 @@ test('approvalGuard (fingerprint hook) can refuse an approval', async () => {
   const a = await req(s.app, ADMIN, 'POST', `/api/admin/approvals/${id}/approve`);
   assert.deepEqual([a.status, a.body.error], [403, 'step_up_required']);
   assert.equal(s.calls.length, 0);
-  // still pending, deny works
   assert.equal((await req(s.app, ADMIN, 'POST', `/api/admin/approvals/${id}/deny`)).status, 200);
 });
 
@@ -316,8 +302,6 @@ test('guest without approval requirement acts directly on secure devices (after 
   assert.equal(r.status, 200);
   assert.equal(s.calls.length, 1);
 });
-
-// ---------------- admin users
 
 test('admin API: users CRUD, non-admins get 403, admins cannot be deleted', async () => {
   const s = setup();
@@ -339,8 +323,6 @@ test('admin API: users CRUD, non-admins get 403, admins cannot be deleted', asyn
   assert.equal(del.status, 200);
   assert.ok(!del.body.users.some((u: { email: string }) => u.email === 'newuser@example.com'));
 });
-
-// ---------------- Cloudflare + notifications
 
 test('groupInclude: unique sorted emails, placeholder when empty', () => {
   assert.deepEqual(groupInclude(['B@x.lv', 'a@x.lv', 'b@x.lv']), [{ email: { email: 'a@x.lv' } }, { email: { email: 'b@x.lv' } }]);
@@ -394,8 +376,6 @@ test('notifyPayload: companion-app link in data, persistent notification gets th
   });
 });
 
-// ---------------- guests + fingerprint step-up together (merge regression)
-
 test('with fingerprint step-up enabled, guests get approval requests, never step-up errors', async () => {
   const s = setup({ webauthn: true });
   const { app } = s;
@@ -426,20 +406,15 @@ test('with step-up enabled, a guest without approval requirement confirms secure
 test('with step-up enabled, inviting a guest with a secure device needs the admin fingerprint', async () => {
   const s = setup({ webauthn: true });
   const { app, db } = s;
-  // no phone registered yet
   assert.deepEqual((await invite(app)).body, { error: 'stepup_enrollment_required' });
-  // phone registered, but no fingerprint sent / a forged one
   await adminFingerprint(s);
   assert.equal((await invite(app)).body.error, 'stepup_required');
   assert.equal((await invite(app, { stepUp: { id: 'admin-phone', challenge: 'forged' } })).body.error, 'stepup_failed');
-  // a fingerprint for another guest's email does not count
   const other = await adminFingerprint(s, 'someone@example.com');
   assert.equal((await invite(app, { stepUp: other })).status, 403);
-  // garage cover (device_class garage) counts as secure too, also with approval required
   const garage = await invite(app, { entities: ['cover.garaza'], needsApprovalSecure: true });
   assert.equal(garage.body.error, 'stepup_required');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM guests').get()!['n'], 0);
-  // the right fingerprint: created; it is single use
   const fp = await adminFingerprint(s);
   assert.equal((await invite(app, { stepUp: fp })).status, 201);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM guests').get()!['n'], 1);

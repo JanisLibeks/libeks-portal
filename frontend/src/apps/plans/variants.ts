@@ -1,33 +1,6 @@
 import { centroid, insidePolygon } from './geometry';
 import type { Layer, Fixture, House, Pt, Variant } from './schema';
 
-/**
- * Design variants: a list of overrides on top of the as-built house. The as-built data is never changed;
- * applyVariant returns a new house.
- *
- * Targets:
- *   "<kind>:<id>"  kind = room | wall | opening | fixture | stair | roof | level   (searched on every level)
- *   "spec:<id>"    an opening spec (window/door type)
- *   "buildup:<id>"
- *   "style"        house-wide look: facade, roof, trim (window frames), plinth colours
- *   "meta" | "site"
- * Field: a dotted path inside that object, e.g. "color", "finishes.floor", "covering".
- *
- * Furniture (target "fixture:<id>"), applied in order:
- *   place   "x,y" or "x,y,turn"  move the piece's centre to x,y (mm); turn = degrees counter-clockwise
- *   size    "w,d" or "w,d,h"      new width × depth (× height) in mm, same centre and direction
- *   remove  any value             take the piece out
- * New piece (target "level:<id>"):
- *   addFixture  JSON {"id","kind","name","x","y","w","d","h"?,"turn"?,"z"?,"color"?,"category"?,"link"?}
- *
- * Render targets (Skati; here only their colour shows): "material:<room>/<floor|wall>" (library id or #hex →
- * floorColor / wallColor), "furniture:<id>" color / hidden, "kitchen:<id>" front → that fixture's colour.
- *
- * Extra insulation outside (target "buildup:<id>"):
- *   addOutside  mm, or JSON {"mm", "layers"?: [{name, thickness?, material}], "at"?: index}
- *               every exterior wall with this build-up grows outward by mm (the inside face stays put,
- *               windows move out with the wall centre); the layers go into the build-up at index "at"
- */
 export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> | null | undefined): House {
   if (!variant || variant.overrides.length === 0) return house;
   const h = structuredClone(house) as House;
@@ -57,7 +30,6 @@ export function applyVariant(house: House, variant: Pick<Variant, 'overrides'> |
 const nums = (s: string) => s.split(',').map((x) => Number(x.trim()));
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-/** A library id or #rrggbb → the colour to show in 2D/3D. */
 export function swatchOf(h: House, value: string | number): string | null {
   if (typeof value !== 'string') return null;
   if (HEX.test(value)) return value;
@@ -85,7 +57,6 @@ function renderTarget(h: House, target: string, field: string, value: string | n
   }
 }
 
-/** Turn a polygon by deg (counter-clockwise) around c, then move c to `to`. */
 export function placePolygon(poly: Pt[], c: Pt, to: Pt, deg: number): Pt[] {
   const a = (deg * Math.PI) / 180;
   const cos = Math.cos(a);
@@ -97,12 +68,10 @@ export function placePolygon(poly: Pt[], c: Pt, to: Pt, deg: number): Pt[] {
   });
 }
 
-/** A w × d rectangle centred at c, its width along direction deg (0 = plan +x). */
 export function rectAt(c: Pt, w: number, d: number, deg = 0): Pt[] {
   return placePolygon([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]], [0, 0], c, deg);
 }
 
-/** Direction of a polygon's first edge in degrees (the "width" direction of a rectangle). */
 export function polygonTurn(poly: Pt[]): number {
   const [a, b] = poly;
   if (!a || !b) return 0;
@@ -202,7 +171,6 @@ function addOutside(h: House, buildupId: string, value: string | number) {
       if (len === 0) continue;
       const [ux, uy] = [dx / len, dy / len];
       const [nx, ny] = [-uy, ux];
-      // the side with a room is inside; the other one is where the new layer goes
       const probe = (s: number) => {
         let n = 0;
         for (const k of [0.25, 0.5, 0.75]) {
@@ -217,7 +185,6 @@ function addOutside(h: House, buildupId: string, value: string | number) {
       if (plus === minus) continue;
       const out = plus > minus ? -1 : 1;
       const shift = mm / 2;
-      // centre moves out by half, ends reach out by half as well so the corners stay closed
       w.a = [Math.round(w.a[0] + nx * out * shift - ux * shift), Math.round(w.a[1] + ny * out * shift - uy * shift)];
       w.b = [Math.round(w.b[0] + nx * out * shift + ux * shift), Math.round(w.b[1] + ny * out * shift + uy * shift)];
       w.thickness += mm;
@@ -248,7 +215,6 @@ function findTarget(h: House, target: string): Record<string, unknown> | null {
 }
 
 const UNSAFE = new Set(['__proto__', 'prototype', 'constructor']);
-/** Geometry changes only through the operations above, never by a raw field write. */
 const PROTECTED = new Set(['id', 'polygon', 'a', 'b', 'footprint', 'ridge', 'walls', 'rooms', 'openings', 'fixtures', 'stairs', 'levels']);
 
 function setPath(obj: Record<string, unknown>, path: string, value: string | number) {
@@ -264,7 +230,6 @@ function setPath(obj: Record<string, unknown>, path: string, value: string | num
   cur[keys[keys.length - 1]!] = value;
 }
 
-/** Ids of the furniture a variant moves, resizes or adds (highlighted in 2D). */
 export function changedFixtures(variant: Pick<Variant, 'overrides'> | null | undefined): string[] {
   const ids = new Set<string>();
   for (const o of variant?.overrides ?? []) {
@@ -273,9 +238,7 @@ export function changedFixtures(variant: Pick<Variant, 'overrides'> | null | und
       try {
         const v = JSON.parse(String(o.value)) as { id?: unknown } | null;
         if (v && typeof v.id === 'string') ids.add(v.id);
-      } catch {
-        /* not JSON: ignored by applyVariant as well */
-      }
+      } catch {}
     }
   }
   return [...ids];

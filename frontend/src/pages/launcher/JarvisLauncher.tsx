@@ -11,13 +11,6 @@ import { greetingName, isPortalRoute } from '../profile';
 import { eur, useLauncherSummary, type LauncherSummary } from './summary';
 import { when } from '../../apps/foto/api';
 
-/**
- * HUD launcher ("JARVIS"): the apps sit as glowing orbs on a multi-ring dial with live readouts in
- * the core; left = greeting, weather and the remote access switch, right = today's one-liners.
- * Wide screens get three columns; phones stack dial → today → the rest.
- */
-
-/** One colour per app, shared by its orb, its arc on the dial and its "today" card. */
 const APP_COLOR: Record<string, string> = { ha: '#39d0ff', budget: '#46f0b0', car: '#ffb347', docs: '#8b9dff', plans: '#ff8fb1', foto: '#46f0b0' };
 const colorOf = (id: string) => APP_COLOR[id] ?? '#39d0ff';
 const rgba = (hex: string, a: number) => {
@@ -25,11 +18,10 @@ const rgba = (hex: string, a: number) => {
   return `rgb(${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255} / ${a})`;
 };
 
-const C = 290; // dial centre (viewBox 580)
+const C = 290;
 const circ = (r: number) => 2 * Math.PI * r;
 
 function AppLink({ app, className, style, children, label }: { app: AppManifest; className: string; style?: React.CSSProperties; children: ReactNode; label?: string }) {
-  // Separate apps behind the portal (e.g. /budget/) need a full page load, not a client-side route.
   return isPortalRoute(app.path) ? (
     <Link to={app.path} className={className} style={style} aria-label={label}>
       {children}
@@ -41,7 +33,6 @@ function AppLink({ app, className, style, children, label }: { app: AppManifest;
   );
 }
 
-/** Short status under an app orb / in its card. */
 function appLine(id: string, s: LauncherSummary): { title?: string; sub?: string; short?: string } {
   if (id === 'ha' && s.ha) {
     if (s.ha.offline) return { title: t.launcher.homeOffline, short: '—' };
@@ -111,7 +102,6 @@ function Dial({ apps, s, now }: { apps: AppManifest[]; s: LauncherSummary; now: 
           <circle cx={C} cy={C} r="278" fill="none" stroke="rgb(57 208 255 / 0.45)" strokeWidth="8" strokeDasharray="1.2 6" />
         </g>
         <circle cx={C} cy={C} r="266" fill="none" stroke="rgb(57 208 255 / 0.2)" />
-        {/* one arc per app, following its orb */}
         <g transform={`rotate(-90 ${C} ${C})`} fill="none" strokeWidth="5" strokeLinecap="round">
           {apps.map((a, i) => {
             const len = ((step - 2 * arcGap) / 360) * circ(R_ARC);
@@ -134,7 +124,6 @@ function Dial({ apps, s, now }: { apps: AppManifest[]; s: LauncherSummary; now: 
         <g className="hud-spin">
           <circle cx={C} cy={C} r="236" fill="none" stroke="rgb(57 208 255 / 0.3)" strokeWidth="3" strokeDasharray="60 14 8 14" />
         </g>
-        {/* live progress rings: lights on, budget period, heating zones */}
         <g transform={`rotate(-90 ${C} ${C})`} fill="none" strokeLinecap="round">
           {rings.map((g) => (
             <g key={g.r}>
@@ -159,7 +148,6 @@ function Dial({ apps, s, now }: { apps: AppManifest[]; s: LauncherSummary; now: 
         <circle cx={C} cy={C} r="112" fill="none" stroke="rgb(57 208 255 / 0.25)" strokeDasharray="2 4" />
       </svg>
 
-      {/* core: clock, overall status, ring legend */}
       <div className="absolute inset-[30%] flex flex-col items-center justify-center text-center">
         <span className="hud-label text-[9px] tracking-[0.35em] text-accent sm:text-[10px]">LIBEKS</span>
         <span className="hud-glow text-[clamp(28px,9vw,64px)] leading-[1.05] font-extralight tabular-nums">
@@ -187,7 +175,6 @@ function Dial({ apps, s, now }: { apps: AppManifest[]; s: LauncherSummary; now: 
         )}
       </div>
 
-      {/* app orbs around the dial */}
       {apps.map((a, i) => {
         const ang = (i * step * Math.PI) / 180;
         const x = 50 + 39.66 * Math.sin(ang);
@@ -261,7 +248,6 @@ export function JarvisLauncher({ me, onMessage }: { me: Me; onMessage: (m: strin
 
   return (
     <div className="flex flex-col gap-6 pb-6 lg:grid lg:grid-cols-[250px_minmax(0,1fr)_270px] lg:items-stretch">
-      {/* left: greeting, weather, remote access */}
       <div className="order-3 flex flex-col gap-4 lg:order-1">
         <div className="hidden lg:block">
           <h1 className="text-[32px] font-light">{t.greeting(greetingName(me))}</h1>
@@ -289,7 +275,6 @@ export function JarvisLauncher({ me, onMessage }: { me: Me; onMessage: (m: strin
         {me.remote && <RemoteSwitch remote={me.remote} onMessage={onMessage} className="lg:mt-auto" />}
       </div>
 
-      {/* centre: the dial */}
       <div className="order-1 flex flex-col gap-4 lg:order-2 lg:justify-center">
         <div className="lg:hidden">
           <h1 className="text-[28px] font-light">{t.greeting(greetingName(me))}</h1>
@@ -299,7 +284,6 @@ export function JarvisLauncher({ me, onMessage }: { me: Me; onMessage: (m: strin
         <Dial apps={me.apps} s={s} now={now} />
       </div>
 
-      {/* right: today */}
       <div className="order-2 flex flex-col gap-2.5 lg:order-3">
         <h2 className="hud-label text-[11px] text-muted">{t.launcher.today}</h2>
         {me.isAdmin && s.approvals > 0 && (

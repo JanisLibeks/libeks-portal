@@ -1,8 +1,6 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 
-// ---------- registered phones ----------
-
 export interface StoredCredential {
   id: string;
   email: string;
@@ -30,9 +28,7 @@ const toCredential = (r: CredentialRow): StoredCredential => {
   try {
     const parsed = JSON.parse(r.transports) as unknown;
     if (Array.isArray(parsed)) transports = parsed.filter((t): t is string => typeof t === 'string');
-  } catch {
-    // ignore malformed transports
-  }
+  } catch {}
   return {
     id: r.id,
     email: r.email,
@@ -77,7 +73,6 @@ export function touchCredential(db: DatabaseSync, id: string, counter: number): 
   db.prepare("UPDATE webauthn_credentials SET counter = ?, last_used_at = datetime('now') WHERE id = ?").run(counter, id);
 }
 
-/** 1–40 visible characters; falls back to "Tālrunis". */
 export function cleanDeviceName(input: unknown): string {
   if (typeof input !== 'string') return 'Tālrunis';
   const name = input.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
@@ -85,14 +80,11 @@ export function cleanDeviceName(input: unknown): string {
   return [...name].slice(0, 40).join('');
 }
 
-// ---------- enrolment codes (proof of access to Home Assistant) ----------
-
 export const CODE_TTL_MS = 10 * 60_000;
 export const MAX_CODE_ATTEMPTS = 5;
 
 const hashCode = (code: string) => createHash('sha256').update(code).digest('hex');
 
-/** Creates (or replaces) the user's 6-digit code; only its hash is stored. */
 export function newEnrollmentCode(db: DatabaseSync, email: string, now = Date.now()): string {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   db.prepare(
@@ -108,10 +100,6 @@ export function deleteEnrollmentCode(db: DatabaseSync, email: string): void {
 
 export type CodeCheck = 'ok' | 'invalid' | 'expired' | 'locked';
 
-/**
- * Checks a code without consuming it (it is deleted once a phone is registered).
- * Constant-time comparison; after MAX_CODE_ATTEMPTS wrong tries the code is destroyed.
- */
 export function checkEnrollmentCode(db: DatabaseSync, email: string, code: unknown, now = Date.now()): CodeCheck {
   const row = db
     .prepare('SELECT code_hash, expires_at, attempts FROM enrollment_codes WHERE email = ?')
@@ -137,9 +125,6 @@ export function checkEnrollmentCode(db: DatabaseSync, email: string, code: unkno
   return 'invalid';
 }
 
-// ---------- short-lived challenges (in memory) ----------
-
-/** Single-use challenges with a TTL, stored under a key that encodes what they are bound to. */
 export class ChallengeStore<T = undefined> {
   private readonly entries = new Map<string, { challenge: string; data: T; expires: number }>();
 
@@ -150,7 +135,6 @@ export class ChallengeStore<T = undefined> {
     this.entries.set(key, { challenge, data, expires: now + this.ttlMs });
   }
 
-  /** Returns and removes the entry (single use); null when missing or expired. */
   take(key: string, now = Date.now()): { challenge: string; data: T } | null {
     const e = this.entries.get(key);
     if (!e) return null;
@@ -170,6 +154,5 @@ export interface StepUpBinding {
   value?: number;
 }
 
-/** The key a step-up challenge is bound to: user + entity + action + value. */
 export const stepUpKey = (email: string, b: StepUpBinding) =>
   `step:${email.toLowerCase()}|${b.entityId}|${b.action}|${b.value === undefined ? '' : String(b.value)}`;

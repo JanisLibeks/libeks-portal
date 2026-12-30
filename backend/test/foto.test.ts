@@ -17,7 +17,6 @@ beforeEach(async () => {
 
 const IMMICH = 'http://immich.lan:2283';
 
-/** fake Immich on the LAN; `up` = the PC is on */
 function fakeImmich(state: { up: boolean; calls: string[] }) {
   const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } });
   return (async (input: string | URL | Request, init?: RequestInit) => {
@@ -71,7 +70,6 @@ class FakeTokens implements FotoTokenApi {
     return t;
   }
   async remove(id: string) {
-    // like Cloudflare: a token still referenced by the Access group cannot be deleted
     if (this.group?.includes(id)) throw new TokenApiError('Cloudflare API DELETE failed (400)', 400);
     this.tokens.delete(id);
   }
@@ -89,7 +87,7 @@ function setup(opts: { foto?: Partial<NonNullable<AppDeps['foto']>> | null; ha?:
   const db = openDb(':memory:');
   ensureAdmins(db, ['admin@example.com']);
   addUser(db, 'user@example.com');
-  grantApp(db, 'user@example.com', 'foto'); // even a grant must not open it (admin only)
+  grantApp(db, 'user@example.com', 'foto');
   const state = { up: opts.up ?? true, calls: [] as string[] };
   const tokens = new FakeTokens();
   const haCalls: unknown[] = [];
@@ -154,7 +152,6 @@ test('PC on: status with numbers; PC off: "since" + last known numbers kept', as
   assert.deepEqual(on.known.lastUpload, { at: '2026-12-27T07:30:00Z', file: 'IMG_2.jpg' }, 'newest PHONE upload (external library skipped)');
   assert.deepEqual(on.known.sessions, [{ deviceType: 'Android', deviceOS: 'Android 16', lastActiveAt: '2026-12-27T09:00:00Z' }]);
 
-  // cached for 20 s: no new ping
   const pings = state.calls.filter((c) => c.endsWith('/ping')).length;
   clock = new Date('2026-12-27T10:00:10Z');
   await app.inject({ url: '/api/apps/foto/status', headers: h });
@@ -305,8 +302,8 @@ test('Cloudflare client: token create, group include list, 404 on delete is fine
   await cf.setGroupTokens(['T2', 'T1', 'T1']);
   assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ service_token: { token_id: 'T1' } }, { service_token: { token_id: 'T2' } }]);
   await cf.setGroupTokens([]);
-  assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ ip: { ip: '192.0.2.1/32' } }]); // Service Auth refuses identity rules
-  await cf.remove('T1'); // 404 = already gone
+  assert.deepEqual((seen.at(-1)!.body as { include: unknown[] }).include, [{ ip: { ip: '192.0.2.1/32' } }]);
+  await cf.remove('T1');
   const err = await cf.list().catch((e: Error) => e);
   assert.ok(err instanceof TokenApiError);
   assert.equal(String(err.message).includes('CFTOKEN'), false);

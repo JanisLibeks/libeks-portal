@@ -1,28 +1,18 @@
 import type { HaEntity } from '../../api/types';
 
-/**
- * Splits the exposed entities into the sections of the Māja design
- * (canvas concepts A = phone, C = wall): lights, blinds, heating, gates, waste, weather, phones.
- */
 export interface Dashboard {
   weather?: HaEntity;
-  /** phone batteries (sensor, device_class battery) */
   batteries: HaEntity[];
-  /** waste collection calendars, next pick-up first */
   waste: HaEntity[];
   lights: HaEntity[];
-  /** top-level blind rows; groups may hold nested children */
   covers: CoverRow[];
   climate: HaEntity[];
-  /** gates, garage, doors, gate scripts (secure devices) */
   gates: HaEntity[];
-  /** anything else (sensors, …) */
   other: HaEntity[];
 }
 
 export interface CoverRow {
   e: HaEntity;
-  /** blinds shown inside this group's sheet instead of the main list */
   children: HaEntity[];
 }
 
@@ -32,10 +22,6 @@ const firstWord = (s: string) => s.trim().split(/\s+/)[0]?.toLocaleLowerCase('lv
 
 export const isCoverGroup = (e: HaEntity) => e.domain === 'cover' && Array.isArray(e.attributes.entity_id);
 
-/**
- * A blind is nested under a group when it is a member of that group AND shares the group's first word
- * ("Ēdamzona kreisā" under "Ēdamzona visas"), so "Lielās uz ielu" stays visible next to "Abas lielās".
- */
 export function coverTree(covers: HaEntity[]): CoverRow[] {
   const groups = covers.filter(isCoverGroup);
   const parentOf = new Map<string, string>();
@@ -45,13 +31,9 @@ export function coverTree(covers: HaEntity[]): CoverRow[] {
     );
     if (parent) parentOf.set(c.entityId, parent.entityId);
   }
-  // groups first ("Visas 1. stāvs" on top), then single blinds
   const top = covers
     .filter((c) => !parentOf.has(c.entityId))
     .sort((a, b) => (Number(isCoverGroup(b)) - Number(isCoverGroup(a))) || (b.attributes.entity_id?.length ?? 0) - (a.attributes.entity_id?.length ?? 0) || byName(a, b));
-  // A group that owns at least one blind lists ALL its hidden member blinds, also those owned by a
-  // sub-group ("Ēdamzona visas" shows kreisā + labā from "Ēdamzona sāni" and vidus: 3, not 1).
-  // Groups that own none ("Visas 1. stāvs", "Abas lielās") stay plain group rows.
   const owns = new Set(parentOf.values());
   return top.map((e) => ({
     e,
@@ -61,7 +43,6 @@ export function coverTree(covers: HaEntity[]): CoverRow[] {
   }));
 }
 
-/** Waste calendars with no pick-up within this many days are hidden (e.g. bio paused for winter). */
 export const WASTE_HORIZON_DAYS = 30;
 
 export function dashboard(entities: HaEntity[], now: Date = new Date()): Dashboard {
@@ -82,7 +63,6 @@ export function dashboard(entities: HaEntity[], now: Date = new Date()): Dashboa
   }
   d.lights.sort(byName);
   d.climate.sort(byName);
-  // design: Garāžas, Pagalma, then the village barrier (wide, at the bottom)
   d.gates.sort((a, b) => Number(gateIcon(a) === 'barrier') - Number(gateIcon(b) === 'barrier') || byName(a, b));
   d.batteries.sort(byName);
   d.other.sort(byName);
@@ -91,12 +71,9 @@ export function dashboard(entities: HaEntity[], now: Date = new Date()): Dashboa
   return d;
 }
 
-// ---- texts ---------------------------------------------------------------------------------
-
 const WEEKDAY_AT = ['svētdien', 'pirmdien', 'otrdien', 'trešdien', 'ceturtdien', 'piektdien', 'sestdien'];
 const MONTH_SHORT = ['janv', 'febr', 'marts', 'apr', 'maijs', 'jūn', 'jūl', 'aug', 'sept', 'okt', 'nov', 'dec'];
 
-/** HA calendar start_time "2026-12-01 00:00:00" (local time) → Date, or undefined. */
 export function parseHaTime(s: string | undefined): Date | undefined {
   if (!s) return undefined;
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(s);
@@ -106,13 +83,11 @@ export function parseHaTime(s: string | undefined): Date | undefined {
 
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-/** Days from today to the date (0 = today), or undefined. */
 export function daysUntil(when: Date | undefined, now: Date): number | undefined {
   if (!when) return undefined;
   return Math.round((dayStart(when) - dayStart(now)) / 86_400_000);
 }
 
-/** "šodien", "rīt", "ceturtdien" (within a week), else "9. dec". */
 export function whenText(when: Date | undefined, now: Date): string {
   const n = daysUntil(when, now);
   if (when === undefined || n === undefined) return '—';
@@ -122,7 +97,6 @@ export function whenText(when: Date | undefined, now: Date): string {
   return `${when.getDate()}. ${MONTH_SHORT[when.getMonth()]}`;
 }
 
-/** Colour dot of a waste calendar, from its name. */
 export function wasteColor(name: string): string {
   const n = name.toLocaleLowerCase('lv');
   if (n.includes('bio')) return '#f9a825';
@@ -131,10 +105,8 @@ export function wasteColor(name: string): string {
   return '#5b9cff';
 }
 
-/** "Bio atkritumi" → "Bio" for chips; full name stays in the list. */
 export const wasteShort = (name: string) => name.replace(/\s*atkritumi\s*/i, '').trim() || name;
 
-/** "SM-S938B Battery level" → "SM-S938B"; renamed sensors ("Jānis") stay as they are. */
 export const batteryName = (name: string) => name.replace(/\s*(battery( level)?|akumulator\w*( līmenis)?)\s*$/i, '').trim() || name;
 
 export function batteryTone(pct: number): 'danger' | 'warn' | 'ok' {
@@ -186,7 +158,6 @@ export function weatherIcon(condition: string | undefined): WeatherIcon {
   }
 }
 
-/** −4,2° (Latvian decimal comma, real minus sign). */
 export function degrees(v: number | undefined, digits = 1): string {
   if (typeof v !== 'number') return '—';
   const s = Math.abs(v).toLocaleString('lv-LV', { maximumFractionDigits: digits });
@@ -196,7 +167,6 @@ export function degrees(v: number | undefined, digits = 1): string {
 const WEEKDAY_SHORT = ['Sv', 'Pr', 'Ot', 'Tr', 'Ce', 'Pk', 'Se'];
 export const weekdayShort = (d: Date) => WEEKDAY_SHORT[d.getDay()]!;
 
-/** Which icon a light tile gets, from its name. */
 export function lightIcon(name: string): 'facade' | 'outdoor' | 'lamp' | 'outlet' | 'light' {
   const n = name.toLocaleLowerCase('lv');
   if (n.includes('fasād')) return 'facade';
@@ -206,7 +176,6 @@ export function lightIcon(name: string): 'facade' | 'outdoor' | 'lamp' | 'outlet
   return 'light';
 }
 
-/** Which icon a gate gets, from its name/domain. */
 export function gateIcon(e: HaEntity): 'garage' | 'barrier' | 'gate' {
   const n = e.name.toLocaleLowerCase('lv');
   if (n.includes('garāž') || n.includes('garaz')) return 'garage';
@@ -214,7 +183,6 @@ export function gateIcon(e: HaEntity): 'garage' | 'barrier' | 'gate' {
   return 'gate';
 }
 
-/** Average current temperature of the heating zones, or undefined. */
 export function insideAverage(zones: HaEntity[]): number | undefined {
   const temps = zones.map((z) => z.attributes.current_temperature).filter((v): v is number => typeof v === 'number');
   return temps.length ? temps.reduce((a, b) => a + b, 0) / temps.length : undefined;

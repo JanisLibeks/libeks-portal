@@ -1,9 +1,3 @@
-/**
- * The few Immich calls the portal makes (Libeks Foto on the home PC, reached on the LAN). Read-only: the
- * portal never changes photos or albums. Header x-api-key; the key should only have asset.read,
- * asset.statistics, album.read and session.read. Short timeouts: the PC is often off.
- */
-
 export interface ImmichSession {
   id: string;
   deviceType: string | null;
@@ -35,7 +29,6 @@ interface SearchPage {
   assets: { items: SearchAsset[] };
 }
 
-/** Albums the Libeks Foto sorter makes start with this (see libeks-foto/sorter). */
 export const SORTED_ALBUM_PREFIX = 'Šķirots: ';
 
 export class ImmichClient {
@@ -68,7 +61,6 @@ export class ImmichClient {
     return (await res.json()) as T;
   }
 
-  /** true = Immich answers (no key needed). */
   async ping(timeoutMs = 3000): Promise<boolean> {
     try {
       const r = await this.call<{ res?: string }>('GET', '/server/ping', undefined, timeoutMs);
@@ -99,10 +91,6 @@ export class ImmichClient {
     return this.call<ImmichAlbum[]>('GET', '/albums');
   }
 
-  /**
-   * Newest upload from a phone (createdAt = upload time; external-library files are skipped). Immich cannot sort
-   * by upload time, so it looks in growing windows: last day, week, month, year.
-   */
   async lastUpload(now: Date): Promise<{ at: string; file: string } | null> {
     for (const days of [1, 7, 31, 366]) {
       const createdAfter = new Date(now.getTime() - days * 86_400_000).toISOString();
@@ -116,7 +104,6 @@ export class ImmichClient {
     return null;
   }
 
-  /** CLIP smart search (MCP foto_search): file name, date taken, place. */
   async search(query: string, size: number) {
     const r = await this.call<SearchPage>('POST', '/search/smart', { query, size, withExif: true }, 15_000);
     return r.assets.items.map((a) => ({

@@ -3,19 +3,14 @@ import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequest
 import { apiGet, apiPost } from '../api/client';
 import type { FingerprintDevice, HaActionRequest } from '../api/types';
 
-/** The user dismissed the phone's fingerprint / screen-lock prompt (or it timed out). */
 export function isFingerprintCancel(err: unknown): boolean {
   const name = (err as { name?: unknown } | null)?.name;
   const code = (err as { code?: unknown } | null)?.code;
   return name === 'NotAllowedError' || name === 'AbortError' || code === 'ERROR_CEREMONY_ABORTED';
 }
 
-/**
- * Asks the phone for a fingerprint for exactly this action and returns the signed response.
- * The server binds the challenge to entity + action + value, valid for 60 s and single use.
- */
 export async function fingerprintFor(
-  req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'> | { entityId: string; action: 'create_guest' | 'grant_car_gates' },
+  req: Pick<HaActionRequest, 'entityId' | 'action' | 'value'> | { entityId: string; action: 'create_guest' },
 ): Promise<unknown> {
   const body: Record<string, unknown> = { entityId: req.entityId, action: req.action };
   if ('value' in req && req.value !== undefined) body.value = req.value;
@@ -23,7 +18,6 @@ export async function fingerprintFor(
   return startAuthentication({ optionsJSON: options });
 }
 
-/** Closes an open fingerprint prompt (the pending `fingerprintFor` rejects with an AbortError). */
 export const cancelFingerprint = () => WebAuthnAbortService.cancelCeremony();
 
 export const listFingerprintDevices = (signal?: AbortSignal) =>
@@ -34,10 +28,8 @@ export const removeFingerprintDevice = (id: string) =>
     (r) => r.credentials,
   );
 
-/** Step 1: a 6-digit code appears in Home Assistant's notifications. */
 export const startEnrollment = () => apiPost<{ ok: true }>('/api/webauthn/enroll/start', {});
 
-/** Steps 2+3: code → registration options → phone creates a key (fingerprint) → server stores it. */
 export async function registerThisPhone(code: string, deviceName: string): Promise<FingerprintDevice[]> {
   const { options } = await apiPost<{ options: PublicKeyCredentialCreationOptionsJSON }>('/api/webauthn/register/options', {
     code: code.trim(),
@@ -47,7 +39,6 @@ export async function registerThisPhone(code: string, deviceName: string): Promi
   return res.credentials;
 }
 
-/** A readable default name for this device, e.g. "Android tālrunis", "iPhone", "Windows dators". */
 export function deviceNameFromUA(ua: string, platform?: string): string {
   const p = (platform ?? '').toLowerCase();
   const s = ua.toLowerCase();
@@ -67,6 +58,5 @@ export function defaultDeviceName(): string {
   return deviceNameFromUA(navigator.userAgent, uaData?.platform);
 }
 
-/** WebAuthn needs a secure context and a platform authenticator API. */
 export const fingerprintSupported = () =>
   typeof window !== 'undefined' && window.isSecureContext && typeof window.PublicKeyCredential === 'function';
